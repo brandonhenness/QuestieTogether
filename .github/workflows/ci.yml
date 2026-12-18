@@ -1,0 +1,29 @@
+name: CI
+
+on: [push, pull_request, workflow_call]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install Lua 5.1 runtime
+        run: python -m pip install --only-binary=:all: lupa==2.8
+      - name: Compile runtime modules and run Lua tests
+        run: python tools/test.py
+      - name: Test release validation and publishing offline
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Verify the installable archive is reproducible
+        run: |
+          python tools/package.py
+          sha256sum dist/*.zip > "$RUNNER_TEMP/package.sha256"
+          python tools/package.py
+          sha256sum --check "$RUNNER_TEMP/package.sha256"
