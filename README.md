@@ -1,0 +1,228 @@
+# Questie Together
+
+**See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
+
+**0.1.0-alpha.35** targets World of Warcraft: Forever, interface `16001`. Local Lua tests pass. The live multiplayer, share-dialog and layout checks in [Testing](docs/testing.md) are still open.
+
+## Installation
+
+1. Enable compatible Forever builds of [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb). The local installation uses Questie 12.21.0 and QuestieDB 1.1.15.
+2. Extract `QuestieTogether-0.1.0-alpha.35.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
+3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
+4. Have your friends install the same version for full comparisons. Join a party of two to five.
+
+## Settings
+
+These menus edit the same per-character preferences. Changes take effect immediately.
+
+| Interface | Where to go |
+| --- | --- |
+| WoW | **Esc → Settings → AddOns → Questie Together** |
+| Questie | **Questie → Party** |
+| DaylightUI | **General → Plugins → Questie Together → Open** |
+
+Use **Test notification** repeatedly to preview loot, missed kills and turn-in readiness. **Party tools** lets you preview the tracker, compare quests, refresh progress or print sync status in chat. Automatic sharing and acceptance are off by default.
+
+[DaylightUI](https://github.com/dayightt/DaylightUI) is optional. Its settings page works with the core alone. Enable **Questie Together (DaylightUI Plugin)** in the AddOns list if you want that page. The optional DaylightUI Quests module keeps its own controls and styling. [Questie Zone Completion](https://github.com/brandonhenness/QuestieZoneCompletion) is also optional.
+
+## Tracker controls and map
+
+- **Party quests** appears above the regular zones by default. Click the heading to fold or expand the group. A tracked quest moves here when WoW or Questie confirms at least one teammate also has it, even if only you use Questie Together. Pinned goals and relevant catch-up steps can also appear here. Each quest appears once, and leaving the party restores your normal groups. Questie and DaylightUI keep their tracking filters.
+- **Quests only your teammates have** also appear here. QT names the players who need help, even if you finished the quest months ago. Their entries use no personal log slots. Once you accept a quest, your normal Questie or DaylightUI tracking settings apply. Questie-only players can provide a partial list. Install QT on everyone for full logs.
+- **Questie → Party → Tracker → Group Shared Quests at the Top** controls grouping separately from the progress lines. Use `/qtg section off` to keep your shared quests under their usual zones.
+- **Only Show Local Party Quests** is on by default. The tracker and map's **Party quests** sections follow your character. A quest qualifies if Questie places it in your zone or dungeon, or knows of an unfinished objective or ready turn-in there. A dungeon entrance on your city map is insufficient. Browsing another map leaves the filter unchanged. If Questie cannot identify your current area, all areas are shown until it can.
+- Other accepted quests stay under their usual headings, without extra tracker lines. Distant pins return when you enter their area. Use **`/qtg` → All party quests** for every area, including quests without a known location. To restore all areas permanently, uncheck **Questie → Party → Tracker → Only Show Local Party Quests**. Each player chooses independently.
+- **Quest titles** follow Questie's level and difficulty formatting when the database has a level. Questie's red **−** folds a party entry. Click **+** to expand it. Folding lasts for the current party or preview.
+- **Focus** opens a party objective's zone and highlights its Questie markers. Click again to clear the highlight. Your personal quest focus stays intact. **Pin party goal** controls recommendation order separately.
+- **Map and minimap** objective icons show party progress on hover. Start and turn-in icons keep their usual tooltips. Preview never places markers.
+- **DaylightUI journal** groups eligible accepted quests at the top under **Party quests**, even when untracked. Quests only your teammates have appear immediately below them and take no log slots. Use DaylightUI's usual controls to track or open accepted quests. Turning off **Group Shared Quests at the Top** returns accepted quests to their normal zones.
+- **DaylightUI tracker** follows your watch list and DaylightUI's area filter. You can fold a zone or **Ready to turn in** without hiding the party group. If the journal has more quests than the tracker, run `/qtg status` to check the party count, folds and filters. Tracking a shared quest in the journal makes it eligible for the tracker.
+- **Default map quest log and OpenMap** show eligible shared quests first under **Party quests**, including untracked ones. Quests you lack follow. Page through up to three at a time, hover for details or click for party actions. Your original entry stays under its zone for tracking and quest details. The summary uses no extra quest slots. It steps aside during search, quest details and combat.
+
+If a shared quest is missing from the tracker, hover its party entry in the map log or check **Party progress**. The tracker follows your watch list and the host's filters. In DaylightUI, Shift-click the quest in the journal to track it. For a specific quest, run `/qtg status 442` while grouped, replacing 442 with the quest ID. This shows who is on the quest, the source of each report and any detected filter. WoW can confirm a missing entry even when a teammate's synced quest list appeared complete. QT never fills in an unknown count with zero.
+
+### Party quest icons and areas
+
+**Show Extra Party Quest Icons** is under **Settings → AddOns → Questie Together → Tracker and map**. This one switch covers all map icons and areas added by QT. It defaults to on and keeps your previous choice. Turn it off to remove QT's additions without changing your own map settings or other addons' markers.
+
+| When the switch is on | What QT adds |
+| --- | --- |
+| Only WoW's **Quest Objectives** is on | Blizzard-style badges and estimated search areas on the world map |
+| Only Questie's party objective icons are on | Questie, pfQuest or Custom markers on the enabled world map and minimap |
+| Both are on | Both types of markers |
+| Both are off | Nothing |
+
+For both layers, first pick an **Objective Icon Theme** under **Questie → Icons**, enable icons and objectives, and check **Questie → General → Social Options → Show party members' tracked quest objectives**. Then check **Quest Objectives** in WoW. Choosing a Questie or pfQuest preset can turn that WoW setting off.
+
+If you finish at `8/8` and Mira still needs two kills, you can turn in the quest and still find her targets. QT keeps known locations for the quest until the last reported player finishes the objectives or leaves the quest. It fills gaps when a host marker disappears and steps aside if the host draws it again. Hover a marker to see progress. Hover a blue party badge or focus the quest to see an **estimated search area** based on known spawns or a previous objective location. WoW does not provide the party member's exact area outline.
+
+Run `/qtg status` while grouped to check each layer. QT uses local map data and respects Questie's tracking, focus, phase and icon limits when adding Questie markers. DaylightUI can enable **Hide icons of untracked quests**. With Questie-only teammates, tracking and visibility reports also affect the data available. Membership alone cannot locate a target. **Only Show Local Party Quests** filters the list and still lets you browse the map.
+
+## Past turn-ins
+
+Your character's WoW completion flags work across groups and sessions. If you turned in **Assault on Fenris Isle** and a new teammate needs Thule's Head, you can see **Help Mira · 0/1**. Hover for your **Already turned in** status. You contribute nothing to her quota and cannot accidentally ask for the quest again. This works even with **Report Past Turn-ins** off.
+
+With **Show Party Progress** enabled, hover a quest's map objective, tracker title or quest log entry. If Mira has already finished **Parts and Pieces**, you'll see **Already turned in · Mira** under the objectives. Your personal 0/5 stays unchanged. A teammate who is still holding the completed quest is ready to turn it in and continues to count toward shared progress.
+
+Seeing another player's past turn-ins requires Questie Together alpha.19 or later on both clients. **Settings → AddOns → Questie Together → Quest sharing → Report Past Turn-ins** is on by default. Turn it off to stop sending your matches while continuing to see other players' reports. The same setting is in Questie and DaylightUI.
+
+Turn-in reports cover quests active in the party and the specific goal of a catch-up chain observed in this group while a teammate still holds an earlier step. Repeatable, daily, weekly and monthly quests are excluded. A missing line means there's no confirmation. Questie alone, a quest disappearing from a log or a character being offline cannot establish a turn-in.
+
+## Party notifications
+
+Type **`/qtg toast`** while solo or grouped to try a loot notification. Use **`/qtg toast kill`** for missed credit and **`/qtg toast ready`** for turn-in readiness. These samples are local. Your tracker and party stay unchanged.
+
+The newest notification starts centered horizontally, 18% down from the top of the screen. You can move it outside combat, even while solo. Leave **Show Progress Notifications** enabled.
+
+- **DaylightUI** — Open **Unlock Frames** and drag **Questie Together notifications**. Scroll to resize, right-click to reset and lock frames when done. DaylightUI saves changes in your active profile. A new profile starts at your existing QT position.
+- **Default UI** — Open **Esc → Edit Mode** and drag the **Questie Together** sample. Each drop saves immediately for this character, independently of Blizzard's Save and Revert buttons. Right-click the sample to restore the 18% default. Close Edit Mode when done.
+
+**Move notifications** in the party menu and **`/qtg move`** remain available as shortcuts. On the default UI, the shortcut opens a one-time sample that closes on release or cancels on right-click.
+
+**DaylightUI** automatically styles live notifications, samples and the draggable preview when its compatible core is enabled. They follow your DaylightUI window style, text settings, accent, progress bars and motion preference. You can keep Questie's tracker and leave DaylightUI's Quests module disabled. With DaylightUI absent or incompatible, notifications use Questie's parchment and fonts.
+
+Live notifications let clicks pass through. Each shows the quest, an icon and the players involved. The bar follows the party's item total or the lowest confirmed kill count. Share requests tell you how to offer the quest manually.
+
+When everyone holding the quest finishes an objective, the notification turns green and says **Objective complete** (**Complete** at larger font sizes). If you both loot Riptear's Heart together, you'll see one green notification at `2/2`. If everyone is already confirmed ready, it says **Ready to turn in**.
+
+An asterisk marks partial or cached information. If all three known quest holders loot the Eye of Mugg, `3/3 *` turns green and says **Reported complete** (**3 done** at larger font sizes), even if QT can't read the other two dungeon members' logs. If a fourth player is known to have the quest but their count is missing, the toast stays in the usual progress color and says **3 reporting**.
+
+Up to two notifications can appear at once. Use **Questie → Party → Tracker → Show Progress Notifications** or `/qtg toasts off` to dismiss and mute them.
+
+## Nameplates and the target frame
+
+The glow behind the sword or bag shows **who still needs that kill or drop**. Read up to five marks underneath from left to right. Yours comes first, followed by WoW party slots 1–4. Custom party frames sorted by role may show a different order.
+
+- **Solid class color** means the player still needs credit.
+- **Green check** means the player finished the objective.
+- **Silver question mark** means progress is unknown.
+- **Dark gray** means the player has no matching quest.
+
+When you're catching up on **Southsea Freebooters**, a friend confirmed on **Stolen Booty** gets a green check for the earlier kills. Questie Together checks the required steps between the quests. For friends using Questie alone, WoW must confirm their later quest. These marks leave the quest totals unchanged.
+
+Under **Settings → AddOns → Questie Together → Tracker and map**, turn off **Show Checks and Question Marks** to restore the previous thin lines for completed and absent players and thick gray lines for unknown progress. **Use Class Colors for Party Marks** is independent. Turn it off to match active marks to the glow. Both settings are on by default.
+
+| Glow | Who still needs the kill or drop |
+| --- | --- |
+| Gold | Only you |
+| Blue | One or more teammates, after you finish or if you lack the quest |
+| Green | Everyone in the party |
+| Violet | You and some teammates |
+| Gray | At least one confirmed need, with incomplete information about others |
+
+At 5/5, 5/5 and 3/5 chicken kills, the first two players see blue with the late player's mark lit. The late player sees gold. The party cue clears after the last two kills. If a mob also drops a quest item, its loot icon tracks that item separately. Several objectives of the same kind still light each player's mark just once.
+
+Enable the desired icons in **Questie → Nameplates**. **Questie → Party → Tracker → Color Nameplate and Target Icons** is on by default. It follows Questie's position, scale and theme. It can keep the matching symbol visible for a teammate after yours disappears. The cues need a real party outside instances on Forever. Direct Questie Together updates and matching in-game counts can light each mark. A cached Questie report alone leaves that player's mark unknown. Ambiguous sources and noncombat icons are left alone.
+
+## Reading a goal
+
+| Quest | Individual counts | What the party sees |
+| --- | --- | --- |
+| Gather six bear meat | 6/6, 4/6, 2/6 | **Party total 12/18**. Six more units are needed across two people. |
+| Get five chicken kills | 5/5, 5/5, 3/5 | **Mira needs 2 more**. Hover to see 3/5 for the group and 2/3 players done. |
+| Complete an event | Two players finished | The number of holders with confirmed completion. No invented item or kill total. |
+
+If Questie hides a completed objective, the remaining party progress appears under the quest title. When everyone has the same kill count, the tracker skips the repeated number. If several players still need kills after someone finishes, the tracker shows how many. Right-click and choose **Party progress** for each player's count.
+
+Use **`/qtg`** to browse **Shared quests**, **Different progress** or **All party quests**, including quests held only by other players. Pinning lasts for the current roster. Local notifications combine nearby contributions to the same objective. There are no public chat announcements.
+
+## How Party quests are ordered
+
+**Prioritize Nearby Quests** is on by default under **Settings → AddOns → Questie Together → Tracker and map**. Questie and DaylightUI use the same rules. Each player sees the order from their own position. Your location and level stay local to QT.
+
+1. A visible **pinned quest** stays first.
+2. A party quest in your log with **two minutes or less left** comes next, earliest deadline first. QT reads only timers WoW associates with a quest ID.
+3. A **turn-in or delivery you can make within 30 yards** takes priority over ordinary work.
+4. **Minimum pickup level** comes before distance. If an online teammate is too low to accept an unfinished quest, it moves below other party work and loses its next-quest suggestion. Hover to see who needs to level up. You can still pin it.
+5. QT compares unfinished objectives and ready hand-ins in ranges up to **60, 150, 350 and 800 yards**. If you have finished a kill or drop, it still counts while a teammate needs it. Farther and unmapped targets use the remaining party priorities.
+6. **Difficulty** helps break ties. QT averages known effective levels for online players, excluding dead teammates and anyone confirmed over 100 yards away. A quest five levels above that average or short of WoW's recommended group size drops one range. A three-level gap or facing an elite alone matters within a range. Hand-ins are exempt. These estimates never hide quests or change sharing eligibility.
+7. At similar distances and difficulty, **Quest Priority** favors required catch-up steps by default. **Shared by everyone first** removes that boost. Quests everyone holds precede other shared quests, retained chains, teammate-only work and remaining ready hand-ins. Within a group, missed credit, more quest holders and goals with every unfinished count at least 80% complete break ties. Quest ID settles any remaining ties.
+
+For example, if a level 24 player has a quest requiring level 22 and Mira is level 20, the tooltip says **Mira needs level 22 to accept this quest.** QT checks each character's actual level about every five seconds outside combat. At level 22 the quest returns to normal priority. Sharing still depends on the group's settings and the other quest requirements. QT skips this delay for a player with unknown progress, a known past turn-in or an incompatible class or race.
+
+Hover a party quest or use `/qtg status 442` for estimated yardage and any difficulty warning. QT measures straight-line distance to known Questie locations. A spawn may be empty, and terrain can change the actual route. Dungeon entrances never stand in for enemies inside. If the game withholds your position, QT uses the other priorities.
+
+Movement checks run about every two seconds outside combat. A small margin at range boundaries keeps the list stable. Turn **Prioritize Nearby Quests** off to use the standard party order, including Questie's chosen sort within equal priorities for your accepted quests. The minimum pickup level still applies.
+
+### Catching up
+
+Hover a catch-up quest in the tracker or map quest log to see **Quest chain**. The list starts with the current quest, includes the known remaining prerequisites in order and ends with the quest where you'll join your teammate. **Ready** means you still need to turn that step in. The list shortens as you advance.
+
+For example, reaching **Stolen Booty** from **Southsea Freebooters** requires two quests named **The Missing Shipment**. Turn in the first to Wharfmaster Dizzywig and the second to Gazlowe. When Questie cannot distinguish identical titles by turn-in NPC, the tooltip uses quest IDs.
+
+### When a teammate finishes first
+
+**Keep Finished Party Chains** is on by default in **Settings → AddOns → Questie Together → Tracker and map**. If your friend turns in **Stolen Booty** while you're still on **The Missing Shipment**, your current tracked step stays under **Party quests**. Look for **Finish chain · Stolen Booty** and hover to see who finished. The next step appears when you accept and track it.
+
+Both players need alpha.21 or later while the catch-up is active. Your friend must have **Report Past Turn-ins** enabled. Finishing, abandoning or leaving the group clears the chain. It is held in memory, so reloading the UI also clears it. A chain finished before the addon saw it cannot be reconstructed from unrelated past turn-ins.
+
+## When only you have Questie Together
+
+For quests you share, Questie Together reads the same party progress that WoW supplies to Questie's tracker tooltip. It checks the player's identity and each objective's requirement before using the counts. If WoW only confirms who has a quest, the tracker shows **Shared with Mira** once for that quest. Hover or open **Party progress** for details.
+
+An **\*** marks incomplete information or a cached Questie report, which may lag. If three out of four quest holders have counts, **3 players 11/24 \*** covers those three. Missing players never contribute zeroes. **Not in log** requires a complete synced log for teammates. For your own character, WoW can also confirm an individual quest is missing. **Ready** means the player can turn in the quest. For complete log comparisons, earlier steps and direct requests, have your friends enable Questie Together too.
+
+After a zone change, the addon rechecks the party and your log automatically. **`/qtg status`** shows how many of your quests were read. For example, **37/37 quests read** means the addon found all 37 quests. **Partial log** marks an incomplete scan. The remaining lines show teammates' sync status and the counts available from WoW or Questie. **No QT sync** means no direct snapshot was received from that player. **`/qtg resync`** refreshes the local log and asks for updates from Questie Together and, when needed outside instances, Questie itself.
+
+## Sharing and requests
+
+Select a quest and click **Offer to party** to use the game's normal group-wide offer. WoW decides who can accept. If a synced player has a quest missing from your log, **Ask party** sends a rate-limited request to compatible peers. A holder can open `/qtg` to review the request and offer the quest manually. A request alone never sends or accepts a quest.
+
+**For automatic sharing with friends**, install alpha.33 or later on everyone. In **Settings → AddOns → Questie Together → Quest sharing**, each person chooses their own options. The same controls appear in Questie's Party tab and DaylightUI. Both default to off. Updating keeps your previous choices.
+
+| Auto-Share Local Quests | Auto-Accept Party Quests | What QT does |
+| --- | --- | --- |
+| On | On | Offer your eligible quests and accept coordinated offers |
+| On | Off | Offer your quests and let you review incoming offers |
+| Off | On | Accept coordinated offers without sending any of your own |
+| Off | Off | Keep the party on manual sharing |
+
+WoW sends offers to the whole group. QT waits for everyone to be online, fully synced and opted in with at least one switch. A Questie-only player, older QT client or opted-out member keeps the group on manual sharing. Matchmade instance groups, raids and battlegrounds are excluded. Private parties can coordinate local dungeon quests.
+
+- **Timing.** QT checks existing logs when you group or change areas and picks up new quests as you play. The sender and eligible recipients must have a known local match even when displaying all zones. Each recipient checks their log, level, quest history and Questie requirements. A full log or missing prerequisite can be checked again later.
+- **Pacing.** Holders choose one sender. QT waits for agreement and a short pause, then sends one native offer. It allows at least four seconds between automatic offers and waits for the requesting players' logs to update or a 15-second timeout. Open dialogs and combat pause the group. A decline or timeout ends that attempt. Manual offers retain a separate queue of up to five.
+- **Control.** Hold Shift at pickup to skip sharing that quest, or during an offer to review it. Use `/qtg stop` to pause outgoing offers for the group. Toggle Auto-Share off and on to resume. Use `/qtg status` to check the current wait.
+- **Game limits.** QT only accepts a matching live offer from the verified sender after rechecking eligibility. Manual shares, NPC or item dialogs, escort confirmations, known PvP and repeatable quests stay manual in QT. Questie's own auto-accept takes precedence and can act independently. WoW has the final say on range and shareability. QT never turns in or abandons quests, chooses rewards or automates gossip.
+
+## Commands
+
+| Command | Action |
+| --- | --- |
+| `/qtg` or `/questietogether` | Open the Party quests menu |
+| `/qtg preview` | Toggle solo sample data |
+| `/qtg toast`, `/qtg toast kill`, `/qtg toast ready` | Try a notification, including while grouped |
+| `/qtg move` | Open DaylightUI's Unlock Frames or a one-time draggable sample |
+| `/qtg reset` | Restore the 18% default and reset the notification handle in the active DaylightUI profile if present |
+| `/qtg toasts off` or `/qtg toasts on` | Mute or restore party notifications |
+| `/qtg options` | Open Questie's Party tab, with Blizzard's AddOns settings as a fallback |
+| `/qtg priority catchup` or `/qtg priority shared` | Change the next-step recommendation |
+| `/qtg nearby off` or `/qtg nearby on` | Switch between standard and nearby ordering. Both consider the minimum pickup level. |
+| `/qtg section off` or `/qtg section on` | Keep your shared quests in their usual zones or group them at the top |
+| `/qtg nameplates off` or `/qtg nameplates on` | Hide or show party cues on nameplates and the target frame |
+| `/qtg share 123` | Offer quest ID 123 to the party |
+| `/qtg stop` | Cancel queued offers and pause outgoing automatic offers for this group. Already sent offers cannot be recalled. |
+| `/qtg status` or `/qtg resync` | Inspect tracker and peer state or request a fresh snapshot |
+| `/qtg status 442` | Inspect the party and tracker filters for one quest ID |
+| `/qtg autoshare on` or `/qtg autoaccept on` | Opt into the named automation. Use `off` to disable it. |
+| `/qtg enabled off` | Stop party exchange, automation and tracker additions. Restore with `on`. |
+| `/qtg help` | List commands, including the `toasts`, `inline` and `focus` toggles |
+
+## Data and compatibility
+
+When enabled and grouped, the addon exchanges quest IDs, readiness, objective types and counts, sync control data and explicit quest requests via the current party or instance party addon channel. **Report Past Turn-ins** also sends matching completed quest IDs to that channel. Automatic sharing exchanges proposed quest IDs, the selected sender's party position and readiness responses on the party channel. Other addons in the group can read these messages. The payload excludes quest text, character names, inventory, coordinates and the full completion history. Only preferences are persisted in `QuestieTogetherDB`. The addon does not operate in raids.
+
+The TOC uses optional load-order entries so the addon can explain a missing Questie installation. Live features wait for Questie readiness. Some integration points are internal. If a tracker update breaks attachment, use `/qtg` and `/qtg status`. This alpha has English interface text. Localized quest names come from the client and Questie. A peer-only objective can appear as “Objective 1” until local wording is available.
+
+## Development
+
+From the repository root, with Python 3.12 or newer, run
+
+```shell
+python -m pip install --target .lua-deps lupa==2.8
+python tools/test.py
+python tools/package.py
+```
+
+To exercise the actual Questie buttons, level formatting and map tooltip code with simulated WoW frames, use `python tools/test.py --questie "path/to/Interface/AddOns/Questie"` with a trusted local installation.
+
+The build writes a runtime-only ZIP to `dist/`. CI tests changes and verifies deterministic packaging without publishing. See the [product goal](PROJECT_BRIEF.md), [research and sources](docs/research.md), [test matrix](docs/testing.md) and [changelog](CHANGELOG.md). Licensed under [GPL-3.0-only](LICENSE).

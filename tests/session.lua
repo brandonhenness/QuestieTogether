@@ -1,0 +1,548 @@
+-- A whole addon session in manifest order. Mock the game, not the modules.
+local time, queue, sent, frames = 0, {}, {}, {}
+local grouped, raid, online, personal = false, false, true, 6
+local function noop() end
+local function advance(dt)
+    local finish = time + dt
+    local loops = 0
+    repeat
+        loops = loops + 1
+        assert(loops < 1000, "unbounded timer")
+        table.sort(queue, function(a, b) return a.at < b.at end)
+        if not queue[1] or queue[1].at > finish then break end
+        local task = table.remove(queue, 1)
+        time = task.at
+        if not task.cancelled then
+            task.fn()
+            if task.interval then task.at = time + task.interval queue[#queue + 1] = task end
+        end
+    until false
+    time = finish
+end
+function GetTime() return time end
+function UnitLevel(unit) assert(unit == "player") return 38 end
+C_Timer = {
+    After = function(n, fn) queue[#queue + 1] = {fn = fn, at = time + n} end,
+    NewTicker = function(n, fn)
+        local t = {fn = fn, at = time + n, interval = n, Cancel = function(self) self.cancelled = true end}
+        queue[#queue + 1] = t
+        return t
+    end,
+}
+local function region()
+    local r = {SetPoint = noop, SetSize = noop, SetJustifyH = noop, SetJustifyV = noop, SetTextColor = noop,
+        SetWordWrap = noop, SetColorTexture = noop, SetWidth = noop, SetHeight = noop, SetAllPoints = noop,
+        SetShadowOffset = noop, SetShadowColor = noop, SetTexCoord = noop, SetVertexColor = noop,
+        SetBlendMode = noop, SetAlpha = noop, ClearAllPoints = noop}
+    function r:SetTexture(texture) self.texture = texture end
+    function r:SetText(str) self.text = str end
+    function r:SetFont(face, size, flags) self.font = {face, size, flags} return true end
+    function r:GetFont() return unpack(self.font or {STANDARD_TEXT_FONT, 12, ""}) end
+    function r:GetUnboundedStringWidth() return #(self.text or "") * 6 end
+    function r:SetShown(value) self.shown = value end
+    function r:Show() self:SetShown(true) end
+    function r:Hide() self:SetShown(false) end
+    return r
+end
+STANDARD_TEXT_FONT, BackdropTemplateMixin = "Fonts\\FRIZQT__.TTF", {}
+UIParent = {GetWidth = function() return 1600 end, GetHeight = function() return 900 end}
+UISpecialFrames, SlashCmdList = {}, {}
+GameTooltip = {SetOwner = function(self, f) self.owner = f end, GetOwner = function(self) return self.owner end,
+    SetText = noop, AddLine = noop, AddDoubleLine = noop, Show = noop, Hide = function(self) self.owner = nil end}
+function CreateFrame(kind, name, parent, template)
+    local f = {shown = true, events = {}, kind = kind, name = name, parent = parent, template = template,
+        CreateTexture = region, CreateFontString = region, SetSize = noop, SetPoint = noop, SetFrameStrata = noop,
+        SetMovable = noop, SetClampedToScreen = noop, EnableMouseWheel = noop, SetScale = noop,
+        RegisterForDrag = noop, SetAlpha = noop, ClearAllPoints = noop, SetBackdropColor = noop, SetBackdropBorderColor = noop}
+    function f:SetBackdrop(value) self.backdrop = value end
+    function f:EnableMouse(value) self.mouse = value end
+    function f:RegisterEvent(e) self.events[e] = true end
+    function f:SetScript(e, fn) self[e] = fn end
+    function f:SetEnabled(value) self.enabled = value end
+    function f:SetShown(value) if value then self:Show() else self:Hide() end end
+    function f:IsShown() return self.shown end
+    function f:Show() self.shown = true end
+    function f:Hide()
+        if not self.shown then return end
+        self.shown = false
+        if self.OnHide then self:OnHide() end
+    end
+    if name then _G[name] = f end
+    frames[#frames + 1] = f
+    return f
+end
+local function fire(event, ...)
+    for _, f in ipairs(frames) do if f.events[event] then f:OnEvent(event, ...) end end
+end
+local proxies = {}
+Settings = {
+    VarType = {Boolean = "boolean", String = "string"},
+    RegisterVerticalLayoutCategory = function() return {GetID = function() return 8 end} end,
+    RegisterAddOnCategory = noop, CreateCheckbox = noop, CreateDropdown = noop,
+    RegisterProxySetting = function(_, key, _, _, _, getter, setter)
+        proxies[key] = {get = getter, set = setter, NotifyUpdate = noop}
+        return proxies[key]
+    end,
+    OpenToCategory = function(id) assert(id == 8) end,
+}
+function InCombatLockdown() return false end
+function IsInGroup() return grouped end
+function IsInRaid() return raid end
+function GetNumGroupMembers() return grouped and 3 or 0 end
+function GetUnitName(unit) return ({player = "Ivy Leaf", party1 = "Rowan Moss", party2 = "Mira Vale"})[unit] end
+function UnitGUID(unit) return "Player-" .. unit end
+function GetNormalizedRealmName() return "Home" end
+function UnitIsConnected(unit) return unit ~= "party2" or online end
+C_ChatInfo = {
+    RegisterAddonMessagePrefix = function() return 0 end,
+    SendAddonMessage = function(p, packet, channel)
+        assert(p == "QTogether1" and channel == "PARTY" and grouped and not raid)
+        sent[#sent + 1] = packet
+        return 0
+    end,
+}
+C_QuestLog = {
+    GetNumQuestLogEntries = function() return 2, 2 end,
+    GetInfo = function(i) return {questID = i, title = i == 1 and "Bear meat" or "Chickens"} end,
+    GetQuestObjectives = function(id)
+        return {{type = id == 1 and "item" or "monster", numFulfilled = id == 1 and personal or 5,
+            numRequired = id == 1 and 6 or 5, text = id == 1 and "Bear meat" or "Chickens"}}
+    end,
+    IsComplete = function(id) return id == 2 or personal >= 6 end,
+}
+Questie = {API = {RegisterOnReady = function(fn) fn() end}, db = {profile = {autoAccept = {enabled = false}}}}
+local menu, messages = nil, {}
+UIErrorsFrame = {AddMessage = function(_, text) messages[#messages + 1] = text end}
+QuestieLoader = {_modules = {
+    QuestieMenuBuilder = {Show = function(entries) menu = entries end},
+    QuestieCompat = {ActionStatus_DisplayMessage = function(text, always)
+        assert(always)
+        messages[#messages + 1] = text
+    end},
+}}
+local function entry(items, what)
+    for _, e in ipairs(items) do if e.text and e.text:find(what, 1, true) then return e end end
+end
+QuestieTogetherDB = {priority = "bad", autoShare = "true", side = "right", players = {unwanted = "data"}}
+local uiEvents = {}
+EventRegistry = {RegisterCallback = function(_, event, callback, owner)
+    uiEvents[event] = function(...) callback(owner, ...) end
+end}
+local ns = {}
+for file in io.lines("QuestieTogether.toc") do
+    file = file:match("^([%a]+%.lua)%s*$")
+    if file then assert(loadfile(file))("QuestieTogether", ns) end
+end
+fire("PLAYER_LOGIN")
+local command = SlashCmdList.QUESTIETOGETHER
+assert(ns.ready and ns.transport and not ns.active)
+assert(QuestieTogetherDB == ns.settings and ns.settings.inline and not ns.settings.side and not ns.settings.players)
+assert(not ns.settings.autoShare and not ns.settings.autoAccept and ns.settings.priority == "catchup")
+assert(proxies.QuestieTogether_enabled.get())
+-- The layout control is usable immediately after login, even when solo.
+uiEvents["EditMode.Enter"]()
+local editCard = frames[#frames]
+assert(editCard.editor == "hud" and editCard:IsShown() and editCard.mouse)
+uiEvents["EditMode.Exit"]()
+assert(not editCard:IsShown())
+command("options")
+command("preview")
+assert(not QuestieTogetherDetails and #UISpecialFrames == 0)
+assert(ns.preview and not ns.active and ns.rows[1].id == 3)
+local function plain(s) return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function visibleToast(title, count, note)
+    for _, f in ipairs(frames) do
+        if f.parent == UIParent and f:IsShown() and f.title
+            and (not title or plain(f.title.text) == title) and (not count or plain(f.count.text or "") == count)
+            and (not note or f.note.text:find(note, 1, true)) then
+            assert(f.kind == "Frame" and not f.name and f.template == "BackdropTemplate" and f.backdrop)
+            assert(f.mouse == false and f.OnUpdate, "Toasts must be temporary and click-through")
+            return f
+        end
+    end
+end
+local function sampleToast()
+    local f = assert(visibleToast("Supper at the Lodge", "12/18"))
+    assert(f.objective.text:find("Bear Meat") and f.note.text:find("Mira"))
+    assert(#messages == 0, "The toast should replace the center-screen message")
+end
+assert(plain(ns:QuestTitle(ns.byID[3])) == "[37] Gather Kindling")
+assert(plain(ns:QuestTitle(ns.byID[2])) == "[38] The Runaway Flock")
+assert(plain(ns:SampleText(ns.byID[3])) == "Help Mira  ·  2/4 Kindling")
+assert(plain(ns:SampleText(ns.byID[2])) == "5/5 Chickens slain\nMira needs 2 more")
+assert(plain(ns:SampleText(ns.byID[1])) == "6/6 Bear Meat\nParty total 12/18")
+assert(ns.byID[4].previewHidden and entry(entry(menu, "All party quests").menuList, "The Beacon"))
+assert(entry(menu, "End preview") and not entry(menu, "Offer to party"))
+assert(entry(menu, "Shared quests").menuList[1].text:find("Runaway Flock"))
+sampleToast()
+entry(menu, "Prioritize earlier steps").func()
+advance(1)
+assert(ns.settings.priority == "shared" and ns.rows[1].id == 2)
+ns:Open(2)
+assert(entry(menu, "Mira needs 2") and not entry(menu, "Offer to party"))
+entry(menu, "Focus preview quest").func()
+advance(.4)
+assert(ns.PartyFocus:FocusedID() == 2)
+entry(menu, "Pin party goal").func()
+advance(1)
+assert(ns.pin == 2)
+command("")
+assert(#entry(menu, "Shared quests").menuList == 3)
+assert(#entry(menu, "Different progress").menuList == 4)
+entry(menu, "End preview").func()
+assert(not visibleToast(), "Ending preview must remove the sample immediately")
+advance(10)
+assert(not ns.preview and not ns.pin and not ns.active and #ns.members == 0 and #sent == 0)
+assert(not ns.PartyFocus:FocusedID() and not ns.MapLog.lastError and not ns.MapProgress.lastError)
+command("preview")
+sampleToast()
+grouped = true
+fire("GROUP_ROSTER_UPDATE")
+assert(not visibleToast(), "Grouping must clear the preview")
+advance(1.2)
+assert(ns.active and not ns.preview and #ns.rows == 2)
+assert(ns.byID[1].partial and #sent == 2 and sent[1] == "1?")
+local function packet(sender, message) fire("CHAT_MSG_ADDON", "QTogether1", message, "PARTY", sender) end
+packet("Rowan Moss", "1:200:1:1:1:1,0,1.4.6;2,1,5.5.5")
+packet("Mira Vale", "1:100:1:1:1:1,0,1.2.6;2,0,2.3.5")
+advance(.3)
+assert(ns.byID[1].main.count == "12/18" and ns.byID[2].main.count == "3/5")
+assert(ns.byID[2].summary:find("Mira Vale needs 2", 1, true))
+command("")
+assert(#entry(menu, "Shared quests").menuList == 2)
+local first = entry(menu, "Shared by everyone").menuList
+assert(entry(first, "Offer to party") and entry(first, "Mira Vale needs 2"))
+assert(plain(ns:PartyText(ns.byID[2], 1)) == "Mira Vale needs 2 more")
+assert(plain(ns:PartyText(ns.byID[2])) == "Mira Vale needs 2 more kills")
+assert(entry(first, "2/3 done") and entry(first, "3/5"))
+assert(ns:PartyText(ns.byID[1], 1):find("12/18"))
+-- A local sample can be viewed during a real session without changing
+-- the party, triggering an offer or sending a fresh snapshot.
+local traffic, liveRows = #sent, ns.rows
+command("toast")
+sampleToast()
+assert(#sent == traffic and ns.active and not ns.preview and ns.rows == liveRows)
+command("toasts off")
+assert(not ns.settings.toasts and not visibleToast())
+command("toast")
+assert(not visibleToast() and #sent == traffic)
+command("toasts on")
+assert(ns.settings.toasts and not visibleToast() and #sent == traffic)
+local originalToast, count = ns.Toast, 0
+function ns:Toast(...)
+    count = count + 1
+    originalToast(self, ...)
+end
+packet("Mira Vale", "1:101:3:1:1:2,0,2.4.5")
+advance(1.7)
+ns:Open(2)
+assert(count == 1 and entry(menu, "Mira Vale needs 1"))
+local progress = assert(visibleToast("Chickens", "4/5"))
+assert(progress.note.text:find("Mira Vale"))
+personal = 4
+fire("QUEST_LOG_UPDATE")
+fire("QUEST_LOG_UPDATE")
+advance(.75)
+assert(ns.byID[1].main.count == "10/18")
+-- A request changes the details, never the shared count or log selection.
+packet("Rowan Moss", "1:201:1:1:1:1,0,1.4.6;3,0,1.1.5")
+advance(.4)
+packet("Rowan Moss", "1:4:2")
+advance(.4)
+assert(count == 2, "one progress alert and one request")
+local request = assert(visibleToast("Chickens", nil, "/qtg"))
+assert(request.objective.text:find("Rowan Moss"))
+assert(ns.byID[2].requested == "Rowan Moss" and ns.byID[2].badge:find("4/5"))
+command("")
+assert(entry(menu, "Rowan Moss asked to share"))
+ns:Open(3)
+local ask = entry(menu, "Ask party")
+assert(ask and not ask.disabled and entry(menu, "Focus on map"))
+ask.func()
+assert(sent[#sent] == "1:4:3")
+-- Confirm a previous turn-in without changing the quest totals or
+-- counting the previous holder as a current quest participant.
+packet("Rowan Moss", "1:301:5:1:1:2")
+advance(.3)
+assert(ns.byID[2].hasTurnIns and ns.byID[2].players[2].turnedIn and ns.byID[2].holders == 2)
+assert(ns.byID[2].main.count == "4/5" and count == 2)
+assert(plain(ns:TurnInText(ns.byID[2])) == "Already turned in  ·  Rowan Moss")
+packet("Rowan Moss", "1:302:5:1:1:")
+advance(.3)
+assert(not ns.byID[2].hasTurnIns)
+online = false
+fire("UNIT_CONNECTION", "party2")
+assert(not visibleToast(), "Roster changes must dismiss active notifications")
+entry(menu, "Pin party goal").func()
+assert(not ns.pin)
+advance(.3)
+assert(ns.byID[1].partial and ns.byID[1].main.count == "8/12")
+assert(ns.byID[2].players[3].state == "Offline")
+proxies.QuestieTogether_enabled.set(false)
+assert(not ns.active and #ns.members == 0 and not next(ns.byID))
+local before = #sent
+advance(15)
+assert(#sent == before)
+command("enabled on")
+advance(1)
+assert(ns.active)
+raid = true
+fire("GROUP_ROSTER_UPDATE")
+advance(10)
+assert(not ns.active and #ns.rows == 0 and #queue == 0 and count == 2)
+assert(#messages == 0 and not visibleToast())
+for _, f in ipairs(frames) do
+    assert(f.kind == "Frame" and (f.parent == UIParent and f.title and not f:IsShown()
+        or not f.parent and not f.label), "Unexpected independent UI")
+end
+
+-- A four-person Forever group with only one QT installation. The game can
+-- report membership, numeric party counts, or a mix across the same party.
+raid, online, Questie.IsForever = false, true, true
+function GetNumGroupMembers() return 4 end
+function GetNormalizedRealmName() return "" end
+function GetUnitName(unit)
+    return ({player = "Ivy Leaf", party1 = "Rowan Moss", party2 = "Mira Vale", party3 = "Pat Ash"})[unit]
+end
+function C_QuestLog.GetQuestObjectives(id)
+    if id == 2 then return {{type = "monster", numFulfilled = 5, numRequired = 5}} end
+    return {{type = "item", numFulfilled = 8, numRequired = 8, text = "Sweetberry"},
+        {type = "item", numFulfilled = 0, numRequired = 12, text = "Riverweed"}}
+end
+function C_QuestLog.IsUnitOnQuest() return true end
+local chat, asks, reads, showing = {}, 0, 0, 0
+function Questie:Print(s) chat[#chat + 1] = s end
+function Questie:SendMessage(action)
+    assert(action == "QC_ID_REQUEST_FULL_QUESTLIST")
+    asks = asks + 1
+end
+local comms = {remoteQuestLogs = {}}
+function comms:GetQuest(id, name) return self.remoteQuestLogs[id][name] end
+QuestieLoader._modules.QuestieComms = comms
+Enum = {TooltipDataLineType = {QuestPlayer = 1, QuestObjective = 2}}
+C_TooltipInfo = {GetQuestPartyProgress = function(id)
+    reads = reads + 1
+    local lines = {}
+    for i = 1, showing do
+        lines[#lines + 1] = {type = 1, guid = UnitGUID("party" .. i)}
+        if id == 1 then
+            lines[#lines + 1] = {type = 2, numFulfilled = i, numRequired = 8}
+            lines[#lines + 1] = {type = 2, numFulfilled = 4, numRequired = 12}
+        else
+            lines[#lines + 1] = {type = 2, numFulfilled = i == 2 and 3 or 5, numRequired = 5}
+        end
+    end
+    return {lines = lines}
+end}
+fire("GROUP_ROSTER_UPDATE")
+advance(.4)
+assert(ns.members[2].key == "Rowan Moss" and reads == 2)
+assert(plain(ns:PartyText(ns.byID[1], 1)) == "Shared with 3 teammates")
+assert(ns.PartyFocus:ShouldGroup(ns.byID[1]), "WoW party membership alone should qualify")
+assert(not ns:PartyText(ns.byID[1], 2) and not ns.byID[1].main.count)
+ns:Open(1)
+assert(entry(menu, "On quest") and entry(menu, "Teammate counts unavailable"))
+command("status")
+assert(table.concat(chat, " "):find("No QT sync  ·  2 without counts", 1, true))
+command("resync")
+command("resync")
+assert(asks == 1)
+showing = 2
+advance(.4)
+local partial = ns.byID[1]
+assert(partial.partial and not partial.ready and partial.unreported == 1)
+assert(plain(ns:PartyText(partial, 1)) == "3 players  11/24 *")
+assert(plain(ns:PartyText(partial, 2)) == "3 players  8/36 *")
+showing = 3
+fire("UNIT_QUEST_LOG_CHANGED", "party3")
+advance(.4)
+assert(plain(ns:PartyText(ns.byID[1], 1)) == "Party total 14/32")
+assert(plain(ns:PartyText(ns.byID[1], 2)) == "Party total 12/48")
+assert(plain(ns:PartyText(ns.byID[2], 1)) == "Mira Vale needs 2 more")
+command("status")
+assert(table.concat(chat, " "):find("No QT sync  ·  2 from WoW", 1, true))
+-- Cache and native snapshots yield to a direct synced player independently.
+packet("Rowan Moss", "1:400:1:1:1:1,0,1.7.8,1.8.12;2,1,5.5.5")
+advance(.4)
+assert(ns.byID[1].main.count == "20/32" and ns.members[2].status == "live")
+assert(ns.byID[1].players[3].source == "native")
+-- Zone transitions can fire a roster event before WoW repopulates a unit.
+-- No second event is required to resume. Never use the old roster to act.
+local session = ns.session
+ns.pin = 1
+for _, api in ipairs({"GetUnitName", "UnitGUID", "GetNumGroupMembers", "UnitIsConnected"}) do
+    local saved, traffic = _G[api], #sent
+    _G[api] = function(unit, ...)
+        if api == "GetNumGroupMembers" then return 0 end
+        if unit == "party1" then return nil end
+        return saved(unit, ...)
+    end
+    fire("GROUP_ROSTER_UPDATE")
+    packet("Rowan Moss", "1:401:1:1:1:1,0,1.0.8")
+    advance(.7)
+    assert(not ns.active and not ns.Sharing:Share(1) and #sent == traffic)
+    _G[api] = saved
+    advance(1.3)
+    assert(ns.active and ns.session == session and ns.pin == 1, api)
+    assert(ns.byID[1].main.count == "20/32" and ns.members[2].status == "live", api)
+end
+-- A flight from the Barrens to Orgrimmar can leave native fallback data
+-- empty on arrival. Read it again after the game catches up.
+showing = 0
+local previousLog = ns.members[1].quests
+fire("ZONE_CHANGED_NEW_AREA")
+assert(previousLog and ns.members[1].quests == previousLog)
+advance(.4)
+assert(ns.byID[1].unreported == 2)
+showing = 3
+advance(2)
+assert(ns.byID[1].main.count == "20/32" and ns.session == session)
+-- Follow the player across zones without losing an off-zone pin or the
+-- independent party comparison. Switching the setting updates immediately.
+local here = 1637
+local modules = QuestieLoader._modules
+modules.ZoneDB = {}
+modules.QuestiePlayer = {GetCurrentZoneId = function() return here end}
+modules.QuestieDB = {QueryQuestSingle = function(id, key)
+    if key == "zoneOrSort" then return id == 1 and 17 or 1637 end
+end}
+fire("ZONE_CHANGED")
+advance(.4)
+assert(ns.byID[1].outOfArea and ns.PartyFocus:ShouldGroup(ns.byID[2]) and ns:IsPriority(ns.byID[2]))
+command("status")
+assert(table.concat(chat, " "):find("1/2 shared quests in this area", 1, true))
+command("")
+assert(#entry(menu, "All party quests").menuList == 2 and ns.pin == 1)
+proxies.QuestieTogether_localPartyQuests.set(false)
+advance(.4)
+assert(ns.PartyFocus:ShouldGroup(ns.byID[1]) and ns:IsPriority(ns.byID[1]))
+proxies.QuestieTogether_localPartyQuests.set(true)
+here = 17
+fire("ZONE_CHANGED_NEW_AREA")
+advance(2.4)
+assert(ns.pin == 1 and ns.session == session and ns.byID[2].outOfArea and ns:IsPriority(ns.byID[1]))
+modules.ZoneDB, modules.QuestiePlayer, modules.QuestieDB = nil, nil, nil
+-- An incomplete scan retried without another event must settle, even
+-- after a zone crossing. A permanent hole must not start a busy loop.
+local originalInfo, scans = C_QuestLog.GetInfo, 0
+local function partialInfo(i)
+    if i == 1 then
+        scans = scans + 1
+        return originalInfo(i)
+    end
+end
+C_QuestLog.GetInfo = partialInfo
+fire("QUEST_LOG_UPDATE")
+advance(.3)
+command("status")
+assert(not ns.members[1].complete and table.concat(chat, " "):find("1/2 quests read  ·  Partial log", 1, true))
+C_QuestLog.GetInfo = originalInfo
+advance(1.2)
+assert(ns.members[1].complete and ns.byID[2].shared)
+C_QuestLog.GetInfo = partialInfo
+scans = 0
+fire("QUEST_LOG_UPDATE")
+advance(12)
+assert(scans == 4 and not ns.members[1].complete)
+C_QuestLog.GetInfo = originalInfo
+fire("QUEST_LOG_UPDATE")
+advance(.4)
+-- A replacement during the gap must lose the old player's data and pin.
+local guid = UnitGUID
+function UnitGUID(unit) if unit ~= "party1" then return guid(unit) end end
+fire("GROUP_ROSTER_UPDATE")
+function UnitGUID(unit) return unit == "party1" and "Player-new" or guid(unit) end
+advance(1.3)
+assert(ns.active and ns.session ~= session and not ns.pin and ns.members[2].status ~= "live")
+-- A longer interruption clears cached rows, then recovers without an
+-- unrelated quest log change. Leaving during another gap cancels retries.
+local getName = GetUnitName
+GetUnitName = noop
+fire("GROUP_ROSTER_UPDATE")
+advance(3)
+assert(not ns.active and not next(ns.byID) and #ns.members == 0)
+GetUnitName = getName
+advance(6)
+assert(ns.active and ns.byID[1].main.count == "14/32")
+GetUnitName = noop
+fire("GROUP_ROSTER_UPDATE")
+grouped = false
+fire("GROUP_ROSTER_UPDATE")
+advance(2)
+assert(not ns.active and not next(ns.byID) and #queue == 0)
+
+-- Quest 442 started in a folded Silverpine header. An initial snapshot can
+-- look complete but omit it. WoW can confirm the other holder independently.
+grouped, C_TooltipInfo, GetUnitName = true, nil, getName
+function GetNumGroupMembers() return 2 end
+local holding, loaded = true, false
+function C_QuestLog.GetNumQuestLogEntries() return loaded and 2 or 1, loaded and 1 or 0 end
+function C_QuestLog.GetInfo(index)
+    if index == 1 then return {isHeader = true, title = "Silverpine Forest", isCollapsed = true} end
+    if index == 2 and loaded then return {questID = 442, title = "Assault on Fenris Isle", isCollapsed = true} end
+end
+function C_QuestLog.GetQuestObjectives()
+    return {{type = "item", numFulfilled = 0, numRequired = 1, text = "0/1 Thule's Head"}}
+end
+function C_QuestLog.IsComplete() return false end
+function C_QuestLog.IsUnitOnQuest(unit, id) return holding and unit == "party1" and id == 442 end
+modules.QuestiePlayer = {GetCurrentZoneId = function() return 130 end}
+modules.ZoneDB = {}
+modules.QuestieDB = {QueryQuestSingle = function(id, field)
+    if id == 442 and field == "zoneOrSort" then return 130 end
+end}
+fire("GROUP_ROSTER_UPDATE")
+advance(.5)
+assert(not ns.byID[442])
+loaded = true
+fire("UNIT_QUEST_LOG_CHANGED", "player")
+packet("Rowan Moss", "1:800:1:1:1:99,0,1.0.6")
+advance(.5)
+local fenris = assert(ns.byID[442])
+assert(fenris.shared and fenris.mine and ns.PartyFocus:ShouldGroup(fenris))
+assert(fenris.players[2].source == "membership" and not fenris.main.count)
+assert(not ns.Sync:Get("Rowan Moss")[442], "Inferred membership entered the peer snapshot")
+holding = false
+fire("UNIT_QUEST_LOG_CHANGED", "party1")
+advance(.4)
+assert(not ns.byID[442].shared)
+packet("Rowan Moss", "1:801:3:1:1:442,0,1.0.1")
+advance(.4)
+assert(ns.byID[442].main.count == "0/2" and ns.PartyFocus:ShouldGroup(ns.byID[442]))
+local tracked = false
+modules.TrackerData = {GetQuest = function(id) if id == 442 then return {Id = id} end end}
+modules.QuestieTracker = {IsTrackedByQuestie = function(id) return id == 442 and tracked end}
+command("status 442")
+assert(chat[#chat]:find("Untracked in Questie") and chat[#chat-3]:find("Assault on Fenris Isle"))
+tracked = true
+fire("QUEST_WATCH_LIST_CHANGED", 442, true)
+advance(.4)
+command("status 442")
+assert(not chat[#chat]:find("Untracked"))
+-- Walking around Silverpine should only change the recommendation.
+-- No quest events, log scan or new sync messages on a movement tick.
+local x, calls = 500, 0
+modules.ZoneDB.GetUiMapIdByAreaId = function(_, id) return id end
+modules.HBD = {GetPlayerWorldPosition = function() return x, 0, 0 end,
+    GetWorldCoordinatesFromZone = function(_, xx, yy) return xx * 1000, yy * 1000, 0 end}
+modules.QuestieDB.GetQuest = function(id)
+    return {Id = id, Objectives = {{Coordinates = {[130] = {{id == 442 and 50 or 10, 0}}}}}}
+end
+function C_QuestLog.IsOnQuest(id) return id == 442 end
+fire("ZONE_CHANGED")
+advance(.8)
+assert(ns.rows[1].id == 442 and ns.byID[99].distance == 400)
+local beforeMove, original = #sent, C_QuestLog.GetNumQuestLogEntries
+C_QuestLog.GetNumQuestLogEntries = function() calls = calls + 1 return original() end
+x = 100
+advance(3)
+assert(ns.rows[1].id == 99 and ns:IsPriority(ns.byID[99]))
+assert(#sent == beforeMove and calls == 0)
+proxies.QuestieTogether_nearby.set(false)
+advance(.4)
+assert(ns.rows[1].id == 442 and not ns.rows[1].order)
+grouped = false
+fire("GROUP_ROSTER_UPDATE")
+advance(3)
+assert(not ns.active and not next(ns.byID) and #queue == 0)
+print("Manifest, settings, UI and multiplayer session passed")

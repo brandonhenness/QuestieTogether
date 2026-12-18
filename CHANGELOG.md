@@ -1,0 +1,210 @@
+# Changelog
+
+## 0.1.0-alpha.35 · December 18, 2026
+
+- Party quests now move down the list when an online teammate is too low to pick one up. Hover to see the player's name and the minimum level. A pin, an urgent timer or an immediate personal hand-in can still take priority.
+- QT checks actual character levels even while standing still. The quest returns to normal ordering when the last waiting player reaches the minimum. Existing sharing preferences and prerequisite checks still apply.
+
+## 0.1.0-alpha.34 · December 18, 2026
+
+- Added **Prioritize Nearby Quests**, on by default in Questie, WoW and DaylightUI settings. Both trackers use the same order. Pins stay first, followed by urgent timers, immediate personal hand-ins and nearby party work.
+- Check each holder's unfinished objectives, including remaining kills and drops after your own turn-in. Hover for estimated yardage. Movement updates use cached locations and send no extra party messages.
+- Use average party level, known group size requirements, missed credit and nearly finished objectives to choose between tasks. The existing catch-up and shared preferences still apply. Turn off nearby ordering to restore the previous behavior.
+
+## 0.1.0-alpha.33 · December 18, 2026
+
+- Show teammates' local quests in the Questie and DaylightUI trackers and map journals, including quests you handed in during an earlier session. See who still needs credit and their progress. Prior completions use no quest slots and no longer offer **Ask party**.
+- Extended **Auto-Share Local Quests** to cover existing logs, new members, area changes and new pickups. **Auto-Accept Party Quests** is independent. Existing preferences carry over and both options default to off.
+- Coordinate one sender per quest in fully synced private parties. Each member needs an updated QT client and at least one sharing option enabled. Questie-only and mixed groups keep manual sharing.
+- Check eligibility on each receiving character. Pause during combat and open dialogs, wait for responses, and avoid repeating declined or abandoned offers. Run `/qtg status` to check automatic sharing.
+
+## 0.1.0-alpha.32 · December 18, 2026
+
+- Fixed the default WoW and OpenMap **Party quests** summary skipping shared quests already in your log. It lists eligible accepted quests first and preserves the original zone entries for tracking and quest actions.
+- Recheck missing shared quests against WoW's party membership data, even when a teammate's sync appeared complete. Reported counts and turn-ins take precedence. The tracker retries a skipped quest when Questie finishes loading it or its tracking filters allow it again.
+- Check the accepted quest's local zone heading and known delivery destinations when Questie files a quest elsewhere. Keep dungeon work separate from the outdoor entrance.
+- Added tracking hints in the party summary and a per-quest check such as `/qtg status 442` for **Assault on Fenris Isle**. The check reports the current party data and tracker filters.
+
+## 0.1.0-alpha.31 · December 18, 2026
+
+- Renamed **Fill Missing Party Map Icons** to **Show Extra Party Quest Icons**. The same saved switch controls all QT map additions across WoW, Questie and DaylightUI settings.
+- Added Blizzard-style party badges and estimated search areas on the world map and OpenMap. They follow WoW's **Quest Objectives** setting independently of Questie's icon theme and map switches. Both layers can appear together.
+- Kept known objective locations while another player still needs the quest, including after an early turn-in. QT leaves native markers alone and labels finished objectives on its own Questie tooltips.
+- Added separate Blizzard and Questie map information to `/qtg status`.
+
+## 0.1.0-alpha.30 · December 18, 2026
+
+- Fixed a timing bug that could remove another quest's markers during a Questie redraw. QT now keeps its extra markers separate from Questie's frame pool and quest list. It removes only its own markers.
+- Limited extra markers to the **Questie**, **pfQuest** and **Custom** objective icon themes. Switching to Blizzard or disabling icons cancels pending draws. The world map and minimap switches work independently.
+- Kept personal objectives above overlapping party markers and fixed focus cleanup. QT now checks Questie's tracking and focus filters before adding markers, including multi-target kills.
+
+## 0.1.0-alpha.29 · December 18, 2026
+
+- Fixed shared quests disappearing from DaylightUI's tracker when their zone or **Ready to turn in** heading was folded. **Party quests** has its own fold. DaylightUI's watch, area and combat filters still apply.
+- Moved **Party quests** to the top of DaylightUI's journal. Accepted shared quests, pins and catch-up steps keep their normal controls. Quests only your teammates have follow in the same section and take no log slots.
+- Fixed local item quests dropping out of the party list when Questie knew the drop source but hadn't populated the objective's map markers.
+- Added DaylightUI tracker details to `/qtg status`, including the party count, collapsed headings and active filters.
+
+## 0.1.0-alpha.28 · December 16, 2026
+
+- Fixed full objective counts staying gold when a dungeon group had missing quest logs or cached Questie counts. Once all known holders report completion, the toast turns green and says **Reported complete**. The asterisk stays visible for limited data.
+- A known holder with missing credit still prevents a green toast. **Ready to turn in** still requires verified readiness.
+
+## 0.1.0-alpha.27 · December 16, 2026
+
+- Added **Fill Missing Party Map Icons** to Questie, Blizzard and DaylightUI settings. It defaults to on. Unfinished objectives from QT peers can now appear on the map and minimap even when the peer untracks the quest or you finish first.
+- QT reuses Questie's icons, spawn data and focus controls. It can recover missing multi-target kills and item sources, shows teammates' progress on hover and removes its markers when native ones arrive. Use `/qtg status` to check coverage.
+- Verified that the alpha.26 green completion fix also covers shared kills at `8/8` and a late player catching up. Added regression tests for both cases.
+
+## 0.1.0-alpha.26 · December 16, 2026
+
+- Fixed simultaneous pickups showing the normal progress color at a confirmed `2/2`. Questie and DaylightUI now show **Objective complete** in green even if quest readiness arrives later.
+- A turn-in update that arrives while the final objective notification is visible no longer triggers a second notification. Partial or cached totals marked with an asterisk keep the normal progress color.
+
+## 0.1.0-alpha.25 · December 16, 2026
+
+- Added green checks for completed objectives and silver question marks for unknown progress under nameplate and target icons. Solid class colors show who still needs credit. Dark gray marks indicate no matching quest.
+- **Show Checks and Question Marks** is enabled by default. Turn it off to restore the previous lines. Both styles support up to five players in party order.
+
+## 0.1.0-alpha.24 · December 16, 2026
+
+- All party marks under the sword or bag now have equal width on nameplates and the target frame. A thick gray line means progress is unknown. A thin gray line means no matching quest when class colors are enabled.
+
+## 0.1.0-alpha.23 · December 16, 2026
+
+- Added **Only Show Local Party Quests**, enabled by default. The tracker, map journal and next quest suggestion follow the player's current zone or dungeon. Normal Questie headings still hold your other accepted quests.
+- A nearby open objective or turn-in can qualify a quest filed elsewhere. Dungeon entrances alone do not qualify. Traveling preserves pins and party progress.
+- Use **All party quests** in `/qtg` to see every area or `/qtg status` to check how many shared quests match your location.
+
+## 0.1.0-alpha.22 · December 16, 2026
+
+- Fixed a collapsed zone heading hiding the map's **Party quests** section. The scanner checks the quest count and can verify individual missing quests even during a partial scan.
+- Recheck shared quests after travel and retry temporary gaps in the quest log or party roster. WoW can confirm a shared quest omitted by an incomplete teammate update. Counts from a direct update still take precedence.
+- Added the number of quests read from your own log to `/qtg status`.
+
+## 0.1.0-alpha.21 · December 16, 2026
+
+- Added **Keep Finished Party Chains**, enabled by default. When a friend turns in a quest you were catching up to, your current tracked step stays below active shared quests. The tooltip lists the remaining steps and names the friend who finished.
+- Following a chain requires two updated clients and a confirmed turn-in from the friend. Questie Together remembers the chain only during the current party session. Finishing or abandoning the chain clears it.
+
+## 0.1.0-alpha.20 · December 16, 2026
+
+- The **Quest chain** tooltip now lists the remaining prerequisites in order and shows which quest you'll join your friend on. Ready quests stay on the list until turn-in.
+- Repeated titles show their turn-in NPCs when Questie has a single destination. Quest IDs distinguish steps when the NPCs are missing or identical.
+- DaylightUI's tracker now shows the same chain and confirmed past turn-ins on hover.
+
+## 0.1.0-alpha.19 · December 16, 2026
+
+- Hover a map objective, tracker quest or map log entry to see who has already turned it in. This works with Questie, Blizzard map pins, OpenMap and the DaylightUI journal. Confirmed turn-ins also use the dim completed mark on nameplates.
+- Both players need this update for past turn-ins. **Report Past Turn-ins** is on by default. Only confirmed matches for active party quests are sent. Repeating quests are excluded. Older versions keep their usual progress sync.
+
+## 0.1.0-alpha.18 · December 16, 2026
+
+- Fixed catch-up marks on nameplates and the target frame. A teammate on a verified later quest now gets a dim class-colored line for required earlier steps, even with a partial quest log.
+- For friends using Questie alone, the addon checks with WoW before using a reported later quest. Another unfinished objective for the same mob and icon still lights that player's line.
+
+## 0.1.0-alpha.17 · December 16, 2026
+
+- Replaced the square border around bag and sword icons with a soft glow behind Questie's artwork on nameplates and the target frame.
+- Party marks now use class colors by default, with a bright line for needed credit and a thin, dim line for completed credit. Up to five marks stay separated at small icon sizes. Your mark is on the left, followed by party slots 1–4.
+- Turn off **Use Class Colors for Party Marks** in WoW, Questie or DaylightUI to restore the original mark colors.
+
+## 0.1.0-alpha.16 · December 16, 2026
+
+- Added **Settings → AddOns → Questie Together** alongside Questie's **Party** tab.
+- Added **General → Plugins → Questie Together → Open** in DaylightUI. The optional settings plugin comes in the same ZIP and works with DaylightUI's core alone.
+- All three menus use the same per-character preferences. New controls cover tracker and notification previews, notification placement, the party quest list, refresh, sync status and canceling queued offers.
+
+## 0.1.0-alpha.15 · December 16, 2026
+
+- Added **Questie Together notifications** to DaylightUI's **Unlock Frames**. Drag, snap, resize and reset the toast with DaylightUI's own controls. DaylightUI saves the result in the active profile.
+- Added a draggable toast to the default HUD **Edit Mode**. Each drop saves the position for this character. Right-click the sample to reset it.
+- Both editors work while solo. Live alerts remain click-through, and a roster change leaves the editor open.
+
+## 0.1.0-alpha.14 · December 16, 2026
+
+- Moved **Required for …** below the last visible objective in Questie and DaylightUI. Per-objective progress stays with the relevant count.
+- Moved **Not on quest** rows below the objective list in Questie's tracker tooltip. The player colors, share shortcut and Quest chain section stay intact. Protected tooltip rows keep their native order.
+
+## 0.1.0-alpha.13 · December 15, 2026
+
+- Earlier steps in the tracker now name the later quest, for example **Required for Stolen Booty**. A teammate's quest without counts says who has it.
+- Tracker and quest log tooltips explain the chain in one sentence. When only one player has the earlier quest, the tooltip skips redundant party totals and keeps any objective counts with their labels.
+- Added the recommendation to matching Questie map objectives and the chain explanation to the optional DaylightUI journal.
+
+## 0.1.0-alpha.12 · December 15, 2026
+
+- Added automatic DaylightUI styling to progress, turn-in and share notifications, including previews and the draggable sample. Fonts, accents and motion settings follow DaylightUI's core even with its Quests module disabled.
+- Preserved the existing Questie appearance when DaylightUI is unavailable or incompatible. Both styles use the same saved position and 18% default.
+
+## 0.1.0-alpha.11 · December 15, 2026
+
+- Set the default center of the newest notification to 18% from the top. Existing custom positions are preserved.
+
+## 0.1.0-alpha.10 · December 15, 2026
+
+- Moved the default notification center to 15% from the top. Saved positions stay in place until you use `/qtg reset`.
+
+## 0.1.0-alpha.9 · December 15, 2026
+
+- Centered the newest notification 25% down from the top of the screen by default. A second notification stacks below it when the top edge is too close.
+- Added **Move notifications** in the party menu and `/qtg move`. Drag the sample to save a position for this character. Live notifications stay click-through. Use `/qtg reset` to restore the default position.
+
+## 0.1.0-alpha.8 · December 15, 2026
+
+- Replaced plain status text with framed, click-through notifications above screen center. The cards use Questie's fonts, Journey artwork and objective icons, with the actual item icon when available.
+- Added animated party progress, a missed-credit reminder, green turn-in confirmations and blue share requests. Nearby gains on the same objective still combine.
+- Added `/qtg toast`, `/qtg toast kill` and `/qtg toast ready` for local previews while solo or grouped.
+
+## 0.1.0-alpha.7 · December 15, 2026
+
+- Grouped shared tracked quests above the normal zones under one collapsible **Party quests** heading in Questie and DaylightUI. WoW or Questie can confirm a shared quest even if only one player uses Questie Together.
+- Kept the original quest rows, levels, item buttons, focus controls and progress lines. Pinned teammate quests and catch-up steps use the same heading.
+- Enabled grouping by default. Use `/qtg section off` to return to normal zones while keeping party progress visible.
+
+## 0.1.0-alpha.6 · December 15, 2026
+
+- Added WoW party objective counts when teammates have no direct Questie Together connection. If only quest membership is known, one **Shared with** line replaces repeated warnings. Partial totals identify how many players contributed counts.
+- Corrected direct party sync on Forever when the client supplies an empty realm name. Added source and message diagnostics to `/qtg status`. Manual resync can now request a Questie refresh.
+- Removed restricted frame measurements from nameplate and target markers. Matching WoW counts now support the colored marks.
+
+## 0.1.0-alpha.5 · December 15, 2026
+
+- Added color borders and per-player marks to Questie's kill and loot icons on nameplates and the target frame. A matching symbol remains visible when only teammates still need credit.
+- Kept personal drops separate from kill credit on the same creature. Limited reports show gray when a confirmed player still needs credit.
+- Added the color key and a toggle under **Questie → Party → Tracker** and the command `/qtg nameplates off`. The feature follows Questie's icon controls and stays off in solo preview and Forever instances.
+- Added tests for objective sources, recycled plates, partial party data, DaylightUI quest art and Questie's own nameplate code. Live party testing is still pending.
+
+## 0.1.0-alpha.4 · December 14, 2026
+
+- Added Questie's level formatting, difficulty colors, focus button and red minimize/expand controls to preview and party-only tracker entries. Existing accepted quests keep their usual controls.
+- Added map and minimap objective hover totals, missing-credit hints and map focus for party-only quests with tracked markers.
+- Added a collapsible, paged **Party quests** section to the map quest log and progress summaries to existing shared quest tooltips. Added support for DaylightUI's optional journal.
+- Isolated sample levels and focus from real quest IDs and personal focus. Added an optional local Questie test mode. Live gameplay checks are still pending.
+
+## 0.1.0-alpha.3 · December 14, 2026
+
+- Separated personal credit and party progress into two lines in Questie and DaylightUI. Item totals say **Party total**. A missed kill shows who needs more credit. Hover or right-click for all the numbers.
+- Stopped repeating matching kill counts and naming a single player when several are tied for the least credit.
+- Matched the preview to Questie's count-first objective style. Kept the three actionable examples in the tracker and moved the later chain step to the menu.
+- Added checks for the narrow tracker, long names, changing row heights, tied credit and DaylightUI progress bars.
+
+## 0.1.0-alpha.2 · December 14, 2026
+
+- Moved party counts onto Questie's existing objective lines. The quest title carries the group count when the main objective is hidden. Removed floating badges, the suggestion card and the comparison window.
+- Added summaries to Questie's tooltip and **Party progress** to its right-click menu. The **Party** tab in Questie now holds the display, priority and sharing settings.
+- Moved the solo preview and suggested quests missing from your log inside the tracker. Progress alerts use the game's status messages through Questie.
+- Added inline progress and party actions to the optional DaylightUI tracker. Preserved the previous visibility preference and retired the badge position setting.
+- Added tests for native menus, settings, layout changes, row reuse and restoration. Live game checks remain open.
+
+## 0.1.0-alpha.1 · December 14, 2026
+
+First local alpha for WoW Forever.
+
+- Added party badges, a suggested quest and a comparison panel for Questie and the optional DaylightUI Quests tracker.
+- Added independent item quotas, shared kill progress, per-member counters, late-player indicators and grouped local notifications.
+- Added chain catch-up and shared-first ordering, pinning, filters and solo preview.
+- Added party sync, limited Questie-only fallback, manual requests and offers, independently selectable automatic sharing and acceptance, and diagnostics.
+- Added Lua 5.1 tests and reproducible ZIP packaging.
+
+Live multiplayer and layout verification is pending. This build has not been published.

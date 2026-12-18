@@ -1,0 +1,310 @@
+-- Forever uses QuestScrollFrame.Contents (a VerticalLayoutFrame) both in
+-- Blizzard's window and when OpenMap positions the log next to the map.
+local combat, timers, handlers, events = false, {}, {}, nil
+local function noop() end
+function InCombatLockdown() return combat end
+function issecretvalue(value) return value == "restricted" end
+C_Timer = {After = function(_, fn) timers[#timers + 1] = fn end}
+local function drain()
+    local calls = 0
+    while #timers > 0 do
+        calls = calls + 1
+        assert(calls < 6, "recursive map refresh")
+        table.remove(timers, 1)()
+    end
+end
+EventRegistry = {RegisterCallback = function(_, name, callback, owner)
+    handlers[name] = function(...) callback(owner, ...) end
+end}
+local function frame(parent)
+    local f = {parent = parent, shown = true, width = 304, height = 452, children = {}, scripts = {}}
+    if parent then table.insert(parent.children, f) end
+    function f:GetParent() return self.parent end
+    function f:IsShown() return self.shown end
+    function f:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
+    function f:SetScript(key, fn) self.scripts[key] = fn end
+    function f:HookScript(key, fn) assert(not self.scripts[key]) self:SetScript(key, fn) end
+    function f:SetShown(value)
+        if self.shown == value then return end
+        self.shown = value
+        local script = self.scripts[value and "OnShow" or "OnHide"]
+        if script then script(self) end
+    end
+    function f:Hide() self:SetShown(false) end
+    function f:Show() self:SetShown(true) end
+    function f:GetWidth() return self.width end
+    function f:GetHeight() return self.height end
+    function f:SetHeight(h) self.height = h end
+    function f:SetSize(w, h) assert(not combat) self.width, self.height = w, h end
+    function f:SetText(s) self.text = s end
+    function f:GetText() return self.text or "" end
+    function f:SetEnabled(on) self.enabled = on end
+    function f:CreateFontString() return frame(self) end
+    f.SetWordWrap, f.SetPoint, f.SetTextColor, f.SetJustifyH = noop, noop, noop, noop
+    f.SetNormalTexture, f.SetPushedTexture, f.SetDisabledTexture, f.SetHighlightTexture = noop, noop, noop, noop
+    f.RegisterEvent, f.RegisterForClicks, f.SetHighlightAtlas = noop, noop, noop
+    return f
+end
+function CreateFrame(kind, _, parent, template)
+    assert(not combat)
+    local f = frame(parent)
+    if not parent then assert(kind == "Frame") events = f end
+    if template then
+        assert(template == "ListHeaderVisualTemplate,ListHeaderCodeTemplate")
+        f.SetHeaderText = f.SetText
+        function f:UpdateCollapsedState(value) self.collapsed = value end
+        function f:SetClickHandler(fn) self.click = fn end
+    end
+    return f
+end
+local tip = frame()
+GameTooltip = tip
+function tip:GetOwner() return self.owner end
+function tip:Hide() self.owner = nil end
+function tip:AddLine(s) self.lines[#self.lines + 1] = s end
+local ns = {settings = {inline = true, partySection = false}, active = true, session = {}, rows = {}, byID = {}}
+assert(loadfile("PartyFocus.lua"))("QuestieTogether", ns)
+assert(loadfile("UI.lua"))("QuestieTogether", ns)
+function ns:Open(id, anchor) self.open, self.anchor = id, anchor end
+function ns:ShowTooltip(owner, row) tip.owner, tip.id = owner, row.id end
+function ns:PartyText(row) return row.summary end
+function ns:QuestTitle(row) return "[42] " .. row.title end
+local lit
+local hover = {
+    HighlightQuest = function(id, source) assert(source == "QuestieTogetherMapLog") lit = id end,
+    ClearQuest = function(source) assert(source == "QuestieTogetherMapLog") lit = nil end,
+}
+function ns:Module(key) assert(key == "QuestMapHover") return hover end
+local function add(id, mine, unknown)
+    local row = {id = id, title = "Quest " .. id, shared = mine, mine = mine, summary = "Party total 12/18",
+        objectives = {{label = "Meat", summary = "12/18"}},
+        players = {{state = mine and "Active" or (unknown and "Unknown" or "Not in log")}}}
+    ns.rows[#ns.rows + 1], ns.byID[id] = row, row
+end
+add(1, true)
+add(2, false, true)
+for id = 3, 9 do add(id, false) end
+assert(loadfile("MapLog.lua"))("QuestieTogether", ns)
+local function refresh()
+    ns.MapLog:Refresh()
+    drain()
+    assert(not ns.MapLog.lastError, ns.MapLog.lastError)
+end
+refresh() -- Blizzard map loads later.
+local scroll, layouts = frame(), 0
+QuestMapFrame = {QuestsFrame = {ScrollFrame = scroll}}
+QuestScrollFrame = scroll
+local contents = frame(scroll)
+scroll.Contents, scroll.SearchBox = contents, frame(scroll)
+scroll.EmptyText, scroll.NoSearchResultsText = frame(scroll), frame(scroll)
+scroll.EmptyText:Hide()
+scroll.NoSearchResultsText:Hide()
+local personal = frame(contents)
+personal.layoutIndex, personal.height, personal.questID = 1, 22, 1
+function contents:Layout()
+    assert(not combat)
+    local lines, y = {}, 0
+    for _, f in ipairs(self.children) do if f:IsShown() then lines[#lines + 1] = f end end
+    table.sort(lines, function(a, b) return a.layoutIndex < b.layoutIndex end)
+    for _, f in ipairs(lines) do
+        f.y = y + (f.topPadding or 0)
+        y = f.y + f.height + (f.bottomPadding or 0)
+    end
+    self.height = y
+    layouts = layouts + 1
+end
+events.scripts.OnEvent(events, "ADDON_LOADED")
+drain()
+local block = assert(contents.children[2], ns.MapLog.lastError)
+assert(block:GetParent() == contents and personal.layoutIndex == 1 and personal.y > block.height)
+assert(block.header.text == "Party quests (7)" and block.items[1].title.text == "[42] Quest 3")
+ns.byID[3].turnedIn, ns.byID[3].players[1].state = true, "Already turned in"
+refresh()
+assert(block.header.text == "Party quests (7)" and block.items[1].id == 3)
+ns.byID[3].turnedIn, ns.byID[3].players[1].state = false, "Not in log"
+ns.byID[3].outOfArea = true
+refresh()
+assert(block.header.text == "Party quests (6)" and block.items[1].id == 4)
+ns.byID[3].outOfArea = nil
+refresh()
+assert(block.items[1].detail.text == "Party total 12/18" and block.counter.text == "1 / 3")
+assert(not block.back.enabled and block.next.enabled and block.items[3].id == 5)
+-- A Daylight journal replaces the visible Blizzard list when enabled.
+ns.DaylightJournal = {Visible = function() return true end}
+refresh()
+assert(not block.shown and personal.y == 0)
+ns.DaylightJournal = nil
+refresh()
+assert(block.shown)
+local count = layouts
+for _ = 1, 20 do refresh() end
+assert(layouts == count and #contents.children == 2)
+local b = block.items[1]
+b.scripts.OnEnter(b)
+assert(lit == 3 and tip.id == 3)
+b.scripts.OnClick(b)
+assert(ns.open == 3 and ns.anchor == b)
+-- With grouping disabled only missing quests use the extra section.
+local third = ns.byID[3]
+third.mine, third.shared, third.players[1].state = true, true, "Active"
+refresh()
+assert(not lit and not tip.owner and b.id == 4 and block.header.text == "Party quests (6)")
+third.mine, third.shared, third.players[1].state = false, false, "Not in log"
+refresh()
+assert(b.id == 3 and block.header.text == "Party quests (7)")
+block.next.scripts.OnClick()
+assert(not lit and not tip.owner and b.id == 6 and block.back.enabled)
+block.next.scripts.OnClick()
+assert(b.id == 9 and not block.items[2].shown and not block.next.enabled)
+block.header.click()
+assert(block.header.collapsed and not b.shown and not block.counter.shown and personal.y < 32)
+block.header.click()
+assert(b.shown and b.id == 9)
+local function titleHover(id)
+    tip.lines, tip.owner = {"Native"}, personal
+    handlers["QuestMapLogTitleButton.OnEnter"](personal, id)
+end
+titleHover(1)
+assert(tip.lines[1] == "Native" and tip.lines[3] == "Party progress" and tip.lines[4] == "Meat   12/18")
+local mine = ns.byID[1]
+mine.shared, mine.explanation = false, "You need this step to join Mira on Stolen Booty."
+titleHover(1)
+assert(#tip.lines == 4 and tip.lines[3] == "Quest chain" and tip.lines[4] == "   " .. mine.explanation)
+mine.explanation = nil
+titleHover(1)
+assert(#tip.lines == 1)
+mine.levelNote = "Mira needs level 22 to accept this quest."
+titleHover(1)
+assert(#tip.lines == 2 and tip.lines[2]:find(mine.levelNote, 1, true))
+mine.levelNote = nil
+ns.members = {}
+mine.hasTurnIns, mine.players[2], mine.players[3] = true, {name = "Rowan", turnedIn = true}, {name = "Mira", turnedIn = true}
+titleHover(1)
+assert(#tip.lines == 2 and tip.lines[2]:find("Already turned in") and tip.lines[2]:find("Rowan") and tip.lines[2]:find("Mira"))
+mine.hasTurnIns, mine.players[2], mine.players[3] = nil, nil, nil
+mine.shared = true
+titleHover("restricted")
+assert(#tip.lines == 1)
+ns.settings.inline = false
+titleHover(1)
+assert(#tip.lines == 1)
+ns.settings.inline = true
+scroll.SearchBox:SetText("search")
+scroll.SearchBox.scripts.OnTextChanged()
+drain()
+assert(not block.shown and personal.y == 0)
+scroll.SearchBox:SetText("")
+scroll:Hide()
+refresh()
+assert(not block.shown)
+scroll:Show()
+drain()
+assert(block.shown)
+scroll.EmptyText:Show()
+scroll.height = 300
+scroll.scripts.OnSizeChanged()
+drain()
+assert(block.height < 100 and not block.items[2].shown)
+ns.session, ns.preview, ns.active, ns.open = {}, true, false, nil
+b.scripts.OnClick(b)
+assert(not ns.open)
+ns.byID[2].previewHidden = true
+scroll.EmptyText:Hide()
+refresh()
+assert(block.header.text:find("Preview") and b.id == 1 and block.items[2].id == 3)
+b.scripts.OnEnter(b)
+assert(tip.id == 1 and not lit)
+titleHover(1)
+assert(#tip.lines == 1)
+combat = true
+ns.rows, ns.byID, ns.preview = {}, {}, false
+refresh()
+assert(not block.shown and not b.id)
+combat = false
+events.scripts.OnEvent(events, "PLAYER_REGEN_ENABLED")
+drain()
+assert(personal.y == 0 and contents.height == 22 and personal.questID == 1)
+
+-- Verify the real scan, goal and tracker filters against the same map.
+-- Orgrimmar stays open and the Barrens folds below it. Neither a fold
+-- nor dropping two unrelated quests should change the shared group.
+for _, name in ipairs({"QuestieAdapter", "Goals", "PartyFocus"}) do
+    assert(loadfile(name .. ".lua"))("QuestieTogether", ns)
+end
+ns.active, ns.settings.partySection, ns.session = true, true, {}
+local me = {unit = "player", key = "Me", status = "live"}
+local friend = {unit = "party1", name = "Mira", key = "Mira", status = "live", complete = true, quests = {}}
+for _, id in ipairs({1, 2, 3, 4, 35, 36, 81}) do friend.quests[id] = {objectives = {}} end
+local size, missing, absent
+C_QuestLog = {
+    GetNumQuestLogEntries = function() return 6, size end,
+    GetInfo = function(i)
+        if i == 1 then return {isHeader = true, title = "Orgrimmar"} end
+        if i == 6 then return {isHeader = true, title = "The Barrens", isCollapsed = true} end
+        local id = i < 6 and i - 1 or i - 2
+        if id <= size and id ~= missing then return {questID = id, title = "Quest " .. id} end
+    end,
+    IsOnQuest = function(id) if id == 81 then return absent end end,
+}
+local function compare()
+    me.quests, me.complete = ns.Adapter:LocalLog(me.quests)
+    ns.rows, ns.byID = ns.Goals.Build({me, friend}, ns.Adapter, "catchup")
+    refresh()
+end
+for _, n in ipairs({40, 39, 37}) do
+    size = n
+    compare()
+    assert(me.complete and block.shown and block.header.text == "Party quests (7)" and b.id == 1)
+    local grouped = 0
+    for _, row in ipairs(ns.rows) do
+        if ns.PartyFocus:ShouldGroup(row) then grouped = grouped + 1 end
+    end
+    assert(grouped == 6 and ns.byID[35].shared and ns.byID[36].shared)
+end
+-- Even with another row genuinely unreadable, this one can be verified.
+missing, absent = 37, false
+compare()
+assert(not me.complete and block.shown and block.header.text == "Party quests (7)")
+block.next.scripts.OnClick()
+block.next.scripts.OnClick()
+block.next.scripts.OnClick()
+assert(b.id == 81)
+for _, value in ipairs({true, "restricted"}) do
+    absent = value
+    compare()
+    assert(block.shown and block.header.text == "Party quests (6)" and ns.byID[81].players[1].state == "Unknown")
+end
+absent = nil
+compare()
+assert(block.shown and block.header.text == "Party quests (6)")
+missing, friend.quests[81] = nil, nil
+compare()
+assert(me.complete and block.shown and block.header.text == "Party quests (6)")
+ns.settings.partySection = false
+refresh()
+assert(not block.shown and personal.y == 0)
+
+-- Both players have Assault on Fenris Isle. No watch is required to
+-- compare it. Blizzard keeps its original entry and all quest controls.
+ns.session, ns.settings.partySection = {}, true
+local quest = {title = "Assault on Fenris Isle", header = "Silverpine Forest",
+    objectives = {{kind = "item", label = "Thule's Head", have = 0, need = 1}}}
+me.quests, friend.quests = {[442] = quest}, {[442] = quest}
+ns.rows, ns.byID = ns.Goals.Build({me, friend}, ns.Adapter, "catchup")
+refresh()
+assert(block.shown and b.id == 442 and block.header.text == "Party quests (1)")
+assert(b.title.text:find("Assault on Fenris Isle") and b.detail.text:find("0/2"))
+assert(personal.layoutIndex == 1 and personal.questID == 1 and personal.y > block.height)
+ns.Tracker = {Exclusion = function(_, row) assert(row.id == 442); return "Untracked in Questie" end}
+tip.lines = {}
+b.scripts.OnEnter(b)
+assert(tip.owner == b and tip.id == 442 and tip.lines[1] == "Untracked in Questie")
+tip.lines = {}
+refresh()
+assert(tip.lines[1] == "Untracked in Questie")
+b.scripts.OnClick(b)
+assert(ns.open == 442)
+ns.byID[442].outOfArea = true
+refresh()
+assert(not block.shown and not tip.owner and personal.y == 0)
+print("Map quest log sections, paging, search, native tooltip, hover and cleanup passed")

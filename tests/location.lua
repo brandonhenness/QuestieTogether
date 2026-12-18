@@ -1,0 +1,212 @@
+-- Synthetic quests use the Forever area / instance IDs from QuestieDB.
+local ns = {active = true, settings = {localPartyQuests = true, partySection = true, focus = true}}
+for _, file in ipairs({"QuestieAdapter", "Goals", "PartyLocation", "PartyFocus", "UI"}) do
+    assert(loadfile(file .. ".lua"))("QuestieTogether", ns)
+end
+local current, instance, name = 380, nil, nil
+local parents = {[380] = 17, [392] = 17, [10010] = 796}
+local zones = {[1] = 2437, [2] = 17, [3] = 392, [4] = 718, [5] = 1637,
+    [6] = -22, [7] = 17, [8] = 1637, [9] = 10010, [10] = 2437}
+local dungeonNames = {["Ragefire Chasm"] = 2437, ["The Barrens"] = 17}
+local function objective(area)
+    return {spawnList = {{Spawns = {[area] = {{0, 0}}}}}}
+end
+local data = {
+    [6] = {Objectives = {objective(17)}},
+    [7] = {Objectives = {objective(2437)}},
+    [8] = {Finisher = {NPC = {88}}},
+    [10] = {Objectives = {objective(2437)}},
+}
+local modules = {
+    QuestiePlayer = {GetCurrentZoneId = function() return current end},
+    ZoneDB = {
+        instanceIdToAreaId = {[389] = 2437, [43] = 718},
+        GetParentZoneId = function(_, id) return parents[id] end,
+        GetAreaIdByName = function(_, title) return dungeonNames[title] end,
+    },
+    QuestieDB = {
+        QueryQuestSingle = function(id, key) if key == "zoneOrSort" then return zones[id] end end,
+        GetQuest = function(id) return data[id] end,
+        GetNPC = function(_, id) if id == 88 then return {spawns = {[392] = {{1, 1}}}} end end,
+    },
+}
+QuestieLoader = {_modules = modules}
+function IsInInstance() return instance ~= nil end
+function GetInstanceInfo() return name, "party", 1, "Normal", 5, 0, false, instance end
+local mine, peer = {}, {}
+for i = 1, 12 do
+    local q = {ready = i == 8, objectives = {{kind = "monster", have = 0, need = 5}}}
+    if i ~= 10 then mine[i] = q end
+    peer[i] = q
+end
+mine[11].header = "The Barrens"
+local members = {
+    {key = "me", unit = "player", status = "live", complete = true, quests = mine},
+    {key = "friend", name = "Friend", unit = "party1", status = "live", complete = true, quests = peer},
+}
+local function refresh(expected)
+    ns.rows, ns.byID = ns.Goals.Build(members, ns.Adapter, "catchup", ns.pin)
+    ns.PartyLocation:Apply(ns.rows)
+    assert(not ns.PartyLocation.lastError, ns.PartyLocation.lastError)
+    local visible = {}
+    for i = 1, 12 do
+        local row = assert(ns.byID[i])
+        if not row.outOfArea then visible[#visible + 1] = i end
+        assert(ns.PartyFocus:ShouldGroup(row) == (not row.outOfArea and row.mine))
+    end
+    assert(table.concat(visible, ",") == expected, table.concat(visible, ","))
+end
+-- Ratchet and Crossroads share the Barrens parent. Include local work
+-- and a turn-in, ignore unknown locations and distant pins.
+ns.pin = 10
+refresh("2,3,6,7,8,11")
+assert(ns:IsPriority(ns.byID[2]) and not ns:IsPriority(ns.byID[10]))
+assert(#ns.PartyFocus:TrackerQuests(ns.rows, ns.byID) == 0)
+current = 1637
+refresh("5,8")
+-- The exterior map can still be reported while inside the dungeon.
+instance = 389
+refresh("1,7,10")
+assert(ns.pin == 10 and ns:IsPriority(ns.byID[10]))
+assert(ns.PartyFocus:TrackerQuests(ns.rows, ns.byID)[1] == ns.byID[10])
+instance = 43
+refresh("4")
+instance, name = 999, "Ragefire Chasm"
+refresh("1,7,10")
+mine[7].objectives[1].done = true
+refresh("1,10")
+-- A party member can still need a local event after our own credit.
+peer[7] = {objectives = {{kind = "monster", have = 1, need = 5}}}
+data[7] = {ObjectiveData = {{Type = "event", Coordinates = {[2437] = {{1, 1}}}}}}
+refresh("1,7,10")
+peer[7].objectives[1].done = true
+refresh("1,10")
+instance, name, current = nil, nil, 796
+refresh("9")
+
+-- A quest filed in Orgrimmar can require an item from a Barrens subzone.
+-- The player finished it already, so Questie only has an empty live row.
+local barrens, plus = "2,3,6,7,8,11", "2,3,6,7,8,11,12"
+local item = {Id = 123, Sources = {{Type = "monster", Id = 88}}}
+current, zones[12] = 380, 1637
+mine[12] = {ready = true, objectives = {{kind = "item", have = 1, need = 1, done = true}}}
+peer[12] = {objectives = {{kind = "item", have = 0, need = 1}}}
+modules.QuestieDB.GetItem = function(_, id) if id == item.Id then return item end end
+data[12] = {Objectives = {{Index = 1, Completed = true, spawnList = {}}},
+    ObjectiveData = {{Type = "item", Id = item.Id}}}
+refresh(plus)
+peer[12].objectives[1].done = true
+refresh(barrens)
+peer[12].objectives[1].done = false
+data[12].Objectives[1].spawnList = objective(2437).spawnList
+refresh(barrens) -- explicit Questie corrections win over generic item drops
+data[12].Objectives = {}
+mine[12] = nil
+refresh(plus) -- a party-only quest has no live objective at all
+item.Hidden = true
+refresh(barrens)
+item.Hidden = false
+modules.QuestieCorrections = {questNPCBlacklist = {[88] = true}}
+refresh(barrens)
+modules.QuestieCorrections = nil
+item.Sources[2] = {Type = "monster", Id = 88, Vendor = true}
+refresh(barrens) -- the same NPC also appears as a vendor
+item.Sources[3] = {Type = "object", Id = 88}
+modules.QuestieDB.QueryObjectSingle = function(id, field)
+    if id == 88 and field == "spawns" then return {[2437] = {{1, 1}}} end
+end
+refresh(barrens)
+instance = 389
+refresh("1,10,12") -- the object belongs in the dungeon, despite the matching NPC ID
+instance = nil
+
+-- The first display row can correspond to a later native objective.
+-- Keep its spawn correction separate from a missing native row.
+peer[12] = {objectives = {{kind = "monster", have = 0, need = 1}, {kind = "monster", have = 0, need = 1}}}
+data[12].ObjectiveData = {{Type = "monster", Id = 88}, {Type = "monster", Id = 88}}
+modules.TrackerData = {GetQuest = function(id)
+    if id == 12 then return {Objectives = {{NativeIndex = 2, enrichment = objective(2437)}}} end
+end}
+refresh(plus)
+peer[12].objectives[1].done = true
+refresh(barrens)
+data[12].Objectives[1] = {Index = 2, spawnList = {}}
+refresh(plus)
+
+-- Silverpine deliveries are filed under their origin in Forever's DB.
+-- A destination alone must not admit unfinished hunts or dungeon quests.
+do
+    current, parents[228], dungeonNames["Silverpine Forest"] = 228, 130, 130
+    dungeonNames["Tirisfal Glades"] = 85
+    modules.ZoneDB.IsDungeonZone = function(id) return id == 209 end
+    modules.ZoneDB.instanceIdToAreaId[33] = 209
+    local headings = {}
+    modules.TrackerData.GetQuest = function(id) return headings[id] end
+    modules.QuestieDB.GetNPC = function(_, id)
+        if id == 1937 or id == 8385 then return {spawns = {[130] = {{44, 40}}}} end
+    end
+    modules.QuestieDB.GetObject = function(_, id)
+        if id == 24776 then return {spawns = {[130] = {{54, 77}}}} end
+    end
+    local function shared(id, zone, itemID, finish)
+        zones[id] = zone
+        data[id] = {sourceItemId = itemID, ObjectiveData = {}, Finisher = finish}
+        mine[id], peer[id] = {objectives = {}}, {objectives = {}}
+    end
+    shared(445, 85, 3238, {NPC = {1937}})    -- Delivery to Silverpine Forest
+    shared(3301, 17, 10414, {NPC = {8385}}) -- Mura Runetotem
+    shared(264, 1638, 6145, {GameObject = {24776}}) -- Until Death Do Us Part
+    shared(1098, 209)
+    shared(13, 85)
+    mine[1098].header = "Silverpine Forest"
+    local function eligible(id, expected)
+        local rows, index = ns.Goals.Build(members, ns.Adapter, "shared")
+        ns.PartyLocation:Apply(rows)
+        assert(not ns.PartyLocation.lastError, ns.PartyLocation.lastError)
+        local row = assert(index[id])
+        assert(row.shared and row.finished == 0 and not row.ready)
+        assert(ns.PartyFocus:ShouldGroup(row) == expected, "Unexpected local status for " .. id)
+    end
+    eligible(445, true)
+    eligible(3301, true)
+    eligible(264, true)
+    eligible(1098, false)
+    eligible(13, false)
+    headings[13] = {zoneName = "Tirisfal Glades"}
+    mine[13].header = "Silverpine Forest"
+    eligible(13, true)
+    headings[13].zoneName, mine[13].header = "Silverpine Forest", "Tirisfal Glades"
+    eligible(13, false)
+    mine[13].header = nil
+    eligible(13, true)
+    data[445].ObjectiveData = nil
+    eligible(445, false) -- absent definitions cannot confirm a delivery
+    data[445].ObjectiveData = {{Type = "monster", Id = 1}}
+    eligible(445, false)
+    data[445].ObjectiveData, data[445].SpecialObjectives = {}, {objective(85)}
+    eligible(445, false)
+    data[445].SpecialObjectives = nil
+    peer[445].objectives = {{kind = "item", have = 0, need = 1}}
+    eligible(445, false)
+    instance = 33
+    eligible(3301, false)
+    eligible(1098, true)
+    instance = nil
+end
+
+-- When the player's zone is unavailable the filter steps aside.
+local all = "1,2,3,4,5,6,7,8,9,10,11,12"
+current = nil
+refresh(all)
+current, ns.settings.localPartyQuests = 17, false
+refresh(all)
+ns.settings.autoShare = true
+refresh(all)
+assert(ns.byID[2].localQuest and ns.byID[6].localQuest and ns.byID[1].localQuest == false)
+current = nil
+refresh(all)
+assert(ns.byID[2].localQuest == nil)
+ns.settings.localPartyQuests, ns.preview = true, true
+ns.PartyLocation:Apply(ns.rows)
+assert(not ns.byID[1].outOfArea)
+print("Zone and dungeon filtering, locations, priorities, pins and opt-out passed")
