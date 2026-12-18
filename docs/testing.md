@@ -2,7 +2,7 @@
 
 ## Local evidence
 
-Beta 1 was compiled and exercised with Lua 5.1 via Lupa 2.8. Run `python tools/test.py` from the project root. Each of the 25 suites uses a fresh Lua runtime. The checked-in fixtures simulate game APIs and host frames. No tests require reading a player's saved variables or writing to an installed addon.
+Run `python tools/test.py` from the project root. Each of the 26 suites uses a fresh Lua 5.1 runtime via Lupa 2.8. The checked-in fixtures simulate game APIs and host frames. No tests require reading a player's saved variables or writing to an installed addon.
 
 Run `python -m unittest discover -s tests -p "test_*.py" -v` to exercise release validation, channel selection, ZIP verification and upload recovery offline. These tests use simulated GitHub and CurseForge responses.
 
@@ -10,6 +10,7 @@ Run `python -m unittest discover -s tests -p "test_*.py" -v` to exercise release
 | --- | --- |
 | `tests/adapter.lua` | Questie readiness, safe cache reads, missing capability handling, sparse objectives, locale-independent identity, required and optional prerequisites, surnames and restricted values |
 | `tests/blizzardpins.lua` | WoW Quest Objectives, independent switches, personal markers, multiple sites, hand-in, estimated areas, map zoom, focus, OpenMap projection and cleanup |
+| `tests/compatibility.lua` | Four-part hotfixes, unfamiliar or missing version metadata, late Questie availability, stale callbacks, single registration and optional DaylightUI media |
 | `tests/config.lua` | Questie Party tab and Blizzard category, migration, cross-menu updates, optional DaylightUI loading, previews, disabled controls and actions |
 | `tests/daylight.lua` | DaylightUI layout, objective progress, menus, independent party, zone and ready folds, tracker filters, status messages and preview cleanup |
 | `tests/eligibility.lua` | Character level, log capacity, prior completion, active quest checks, Questie eligibility and restricted or missing data |

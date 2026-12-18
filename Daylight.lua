@@ -319,11 +319,11 @@ function Daylight:Selected()
 end
 
 local function connect()
-    if native then return native == selected end
     local a, n = DaylightUI.API, selected
     if a.major ~= 1 or type(a.For) ~= "function" or type(n.Layout) ~= "table" or not n.Rows
         or type(n.Layout.Build) ~= "function" or type(n.Tracker.Queue) ~= "function"
         or not n.Layout.OBJ_X or not n.Layout.LINE_GAP or not n.Layout.LEADING then return false end
+    if native then return native == selected end
     local me = a.For(addon)
     if not me or type(me.Wrap) ~= "function" or not me.Wrap(n.Layout, "Build", build) then return false end
     native = n
@@ -348,7 +348,8 @@ local function connect()
 end
 
 function Daylight:Refresh(ordered, map)
-    if not self:Selected() or not connect() then self:Hide(); return "DaylightUI layout unavailable" end
+    if not self:Selected() then self:Hide(); return end
+    if not connect() then self:Hide(); return "DaylightUI layout unavailable" end
     rows, byID = ordered, map
     queue()
     return "DaylightUI tracker"
@@ -373,8 +374,8 @@ function Daylight:Exclusion(id)
     if tracker.frames and not tracker.frames["quest:" .. id] then return "Outside the current DaylightUI layout" end
 end
 
-function Daylight:Hide()
+function Daylight:Hide(skipQueue)
     if not rows then return end
     rows, byID, partyOrder, detail = nil, nil, {}, nil
-    queue()
+    if not skipQueue then queue() end
 end

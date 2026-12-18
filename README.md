@@ -4,12 +4,12 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download the first beta](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.1)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.1.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download Beta 2](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.2)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.2.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
-1. Enable compatible Forever builds of [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb). The local installation uses Questie 12.21.0 and QuestieDB 1.1.15.
-2. Extract `QuestieTogether-0.1.0-beta.1.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
+1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
+2. Extract `QuestieTogether-0.1.0-beta.2.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
@@ -213,7 +213,11 @@ WoW sends offers to the whole group. QT waits for everyone to be online, fully s
 
 When enabled and grouped, the addon exchanges quest IDs, readiness, objective types and counts, sync control data and explicit quest requests via the current party or instance party addon channel. **Report Past Turn-ins** also sends matching completed quest IDs to that channel. Automatic sharing exchanges proposed quest IDs, the selected sender's party position and readiness responses on the party channel. Other addons in the group can read these messages. The payload excludes quest text, character names, inventory, coordinates and the full completion history. Only preferences are persisted in `QuestieTogetherDB`. The addon does not operate in raids.
 
-The TOC uses optional load-order entries so the addon can explain a missing Questie installation. Live features wait for Questie readiness. Some integration points are internal. If a tracker update breaks attachment, use `/qtg` and `/qtg status`. This beta has English interface text. Localized quest names come from the client and Questie. A peer-only objective can appear as “Objective 1” until local wording is available.
+QT checks the functions each integration provides. A new, unusual or missing addon version label alone cannot disable it. Questie checks its own database and tells QT when it is ready. If `/qtg status` keeps showing “Waiting for Questie and QuestieDB”, check that both addons are enabled and look for any startup error from Questie.
+
+DaylightUI's plugin API version is independent of its addon version. QT uses compatible API 1.x features. If the DaylightUI tracker cannot attach, QT can still use an already visible Questie tracker. The addon respects your tracker visibility settings.
+
+This beta has English interface text. Localized quest names come from the client and Questie. A peer-only objective can appear as “Objective 1” until local wording is available.
 
 ## Development
 

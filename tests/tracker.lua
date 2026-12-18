@@ -152,6 +152,45 @@ assert(not objective.label.text:find("3/5") and not objective.label.text:find("2
 assert(objective.height >= 24)
 assert(title.label.text == "The hunt" and first.point[5] == 0 and base.height == 120)
 local native = objective.label.text
+-- A selected Daylight tracker can lack a compatible layout after an update.
+-- Keep the visible Questie tracker usable and respect its own visibility.
+do
+    local probes, wraps, queued = 0, 0, 0
+    local layout = {Build = noop, OBJ_X = 24, LINE_GAP = 1, LEADING = 3}
+    local tracker = {built = true, Wanted = function() probes = probes + 1; return true end,
+        Queue = function() queued = queued + 1 end}
+    local host = {Tracker = tracker, Rows = {}, Layout = layout}
+    local function view()
+        return {Wrap = function() wraps = wraps + 1; return true end}
+    end
+    local api = {major = 2, For = view}
+    DaylightUI = {API = api, GetModule = function() return {ns = host} end}
+    update()
+    assert(objective.label.text == native and wraps == 0 and ns.Tracker:Status():find("Questie tracker"))
+    base.shown = false
+    update()
+    assert(not base.shown and objective.label.text == "Chickens 5/5")
+    assert(ns.Tracker:Status() == "DaylightUI layout unavailable")
+    base.shown = true
+    api.major, api.For = 1, nil
+    update()
+    assert(objective.label.text == native)
+    api.For = function() error("Daylight API still loading") end
+    update()
+    assert(objective.label.text == native and ns.Daylight.lastError:find("Daylight API still loading"))
+
+    -- Recover on the next refresh, probe once per pass and wrap only once.
+    api.For, probes = view, 0
+    update()
+    update()
+    assert(probes == 2 and wraps == 1 and queued == 2 and not ns.Daylight.lastError)
+    assert(ns.Tracker:Status() == "DaylightUI tracker" and objective.label.text == "Chickens 5/5")
+    tracker.Queue = function() queued = queued + 1; error("Daylight layout unavailable") end
+    update()
+    assert(queued == 3, "Do not call a failed queue again during cleanup")
+    assert(objective.label.text == native and ns.Tracker:Status():find("Questie tracker"))
+    DaylightUI = nil
+end
 for i = 1, 40 do
     pool.HideUnusedLines()
     assert(objective.label.text == "Chickens 5/5")

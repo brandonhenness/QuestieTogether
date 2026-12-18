@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.2 · December 18, 2026
+
+- Recover when Questie loads late or its startup callback is unavailable. QT waits for Questie's ready signal before starting party features.
+- Keep party progress on a visible Questie tracker if DaylightUI cannot attach or redraw. DaylightUI settings can load even if the optional icon is unavailable.
+- Added checks covering four-part hotfixes, development builds, missing release labels and delayed startup.
+
 ## 0.1.0-beta.1 · December 18, 2026
 
 - First public beta for WoW Forever. Track individual drops, missed kill credit and chain progress directly in Questie or DaylightUI.

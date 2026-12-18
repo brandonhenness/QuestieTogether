@@ -35,9 +35,10 @@ function view.Wrap(tbl, key, fn)
 end
 function view.AddQuestMenu(_, menu) state.menu = menu end
 DaylightUI = {
+    version = "v3.0.1.1-forever",
     Get = function(_, scope, key) assert(scope == "Quests" and key == "rowTips") return state.rowTips end,
     GetModule = function(_, scope) assert(scope == "Quests") return {ns = n} end,
-    API = {major = 1, IsModuleEnabled = function() return state.enabled end,
+    API = {major = 1, minor = 100, IsModuleEnabled = function() return state.enabled end,
         On = function(name, fn) if name == "SettingChanged" then state.changed = fn end end,
         For = function(addon) assert(addon == "QuestieTogether") return view end},
 }

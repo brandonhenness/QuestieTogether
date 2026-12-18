@@ -386,14 +386,20 @@ end
 
 local function render(rows)
     ns:ConnectMenus()
-    if ns.Daylight:Selected() then
+    -- A selected Daylight tracker may still be loading or missing a hook.
+    -- Release Questie's own rows only once Daylight can take them over.
+    local ok, daylight = pcall(ns.Daylight.Refresh, ns.Daylight, rows, ns.byID)
+    ns.Daylight.lastError = not ok and tostring(daylight) or nil
+    if not ok then
+        ns.Daylight:Hide(true) -- do not call a failing layout queue again
+        daylight = "DaylightUI layout unavailable"
+    elseif daylight == "DaylightUI tracker" then
         ns.QuestieRows:Hide()
         release()
         ns.QuestieRows:Group(nil)
-        status = ns.Daylight:Refresh(rows, ns.byID)
-        return status == "DaylightUI tracker"
+        status = daylight
+        return true
     end
-    ns.Daylight:Hide()
     local baseModule, quest = ns:Module("TrackerBaseFrame"), ns:Module("TrackerQuestFrame")
     local base, view = baseModule and baseModule.baseFrame, quest and quest.questFrame
     local db = Questie and Questie.db
@@ -403,7 +409,7 @@ local function render(rows)
         and db.profile.trackerEnabled and base:IsVisible() and view:IsVisible()) then
         ns.QuestieRows:Hide()
         release()
-        status = "Questie tracker hidden or unavailable"
+        status = daylight or "Questie tracker hidden or unavailable"
         return false
     end
     if baseModule.isSizing or baseModule.isMoving then return false end

@@ -312,7 +312,8 @@ end
 local options = {allQuests = true}
 local view, hidden = "normal", false
 function stitch.WorldPinsHidden(key) assert(key == "quests"); return hidden end
-OpenMap = {MapStitch = stitch, GetModule = function(_, module)
+-- The four-part OpenMap hotfix label must not disable the stitched view.
+OpenMap = {version = "v0.8.19.1", MapStitch = stitch, GetModule = function(_, module)
     assert(module == "worldmap")
     return {IsStitched = function() return view == "normal" end, db = options,
         PadViewOn = function() return view == "controller" end,

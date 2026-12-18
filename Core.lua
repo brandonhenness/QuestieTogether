@@ -384,6 +384,11 @@ local function setupPlacement()
     if not ok then ns.Alerts.lastError = tostring(err) end
 end
 
+local function questieReady()
+    ns.ready = true
+    ns:UpdateRoster()
+end
+
 local function start()
     if started then return end
     started = true
@@ -393,14 +398,25 @@ local function start()
     if not pcall(ns.Config.Register, ns.Config) then ns:Print("Settings unavailable. Use /qtg help.") end
     setupPlacement()
     ns.transport = ns.Sync:Start()
-    if not ns.Adapter:Connect(function() ns.ready = true ns:UpdateRoster() end) then
-        ns:Print("Enable compatible Forever builds of Questie and QuestieDB, then reload.")
+    if not ns.Adapter:Connect(questieReady) then
+        ns:Print("Waiting for Questie. Check that Questie and QuestieDB are enabled.")
     end
 end
 
 local function onEvent(_, event, ...)
     if event == "PLAYER_LOGIN" then start() return end
     if not started then return end
+    -- A late API or missed callback can recover on normal game events.
+    -- No polling or extra quest scans while the database is loading.
+    if event == "ADDON_LOADED" then
+        local name = ...
+        if not ns.ready and (name == "Questie" or name == "QuestieDB") then ns.Adapter:Connect(questieReady) end
+        return
+    end
+    if not ns.ready and (event == "PLAYER_ENTERING_WORLD" or event == "GROUP_ROSTER_UPDATE" or event == "QUEST_LOG_UPDATE") then
+        ns.Adapter:Connect(questieReady)
+        if ns.ready then return end -- questieReady already refreshed the roster.
+    end
     if event == "PLAYER_REGEN_ENABLED" then
         if ns.Config.pendingDaylight then ns.Config:Register() end
         setupPlacement()
@@ -439,7 +455,7 @@ local function onEvent(_, event, ...)
 end
 
 frame:SetScript("OnEvent", onEvent)
-for _, event in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "UNIT_CONNECTION",
+for _, event in ipairs({"PLAYER_LOGIN", "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "UNIT_CONNECTION",
     "UNIT_NAME_UPDATE", "PLAYER_REGEN_ENABLED", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
     "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_DETAIL",
     "QUEST_FINISHED", "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_LIST_CHANGED", "CHAT_MSG_ADDON", "CVAR_UPDATE"}) do

@@ -313,8 +313,9 @@ end
 local registeredDaylight
 local function registerDaylight()
     local dui = DaylightUI
-    if registeredDaylight or not (dui and dui.API and dui.API.major == 1 and dui.RegisterPlugin
-        and dui.RegisterModule and C_AddOns and C_AddOns.LoadAddOn) then return end
+    if registeredDaylight or not (type(dui) == "table" and type(dui.API) == "table" and dui.API.major == 1
+        and type(dui.RegisterPlugin) == "function" and type(dui.RegisterModule) == "function"
+        and C_AddOns and type(C_AddOns.LoadAddOn) == "function") then return end
     Config.pendingDaylight = InCombatLockdown()
     if Config.pendingDaylight then return end
     -- The companion owns the listing, never a second settings database.

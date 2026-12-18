@@ -27,18 +27,37 @@ local function validID(id)
     return count(id) and id > 0
 end
 
+-- Questie owns the QuestieDB compatibility check. Wait for its public
+-- readiness signal, independent of either addon's release label.
+local subscribed
 function Adapter:Connect(ready)
-    local api = Questie and Questie.API
-    if not (api and type(api.RegisterOnReady) == "function") then return false end
-    return pcall(api.RegisterOnReady, function()
-        if ns.ready then return end
+    if ns.ready then return true end
+    local api = type(Questie) == "table" and Questie.API
+    if type(api) ~= "table" then return false end
+    local available = clean(api.isReady) == true
+    if not available then
+        if subscribed == api then return true end
+        if type(api.RegisterOnReady) ~= "function" then return false end
+    end
+    local function onReady()
+        if ns.ready or type(Questie) ~= "table" or Questie.API ~= api then return end
+        subscribed = nil
         if type(api.RegisterForQuestUpdates) == "function" then
             pcall(api.RegisterForQuestUpdates, function()
                 if ns.active then ns:RequestRefresh(true) end
             end)
         end
         ready()
-    end)
+    end
+    if available then
+        onReady()
+        return true
+    end
+    local ok, result = pcall(api.RegisterOnReady, onReady)
+    if ns.ready then return true end -- The callback can run synchronously.
+    if not ok or clean(result) == false then return false end
+    subscribed = api
+    return true
 end
 
 local function field(id, key)
