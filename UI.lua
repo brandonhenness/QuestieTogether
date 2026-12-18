@@ -5,36 +5,76 @@ local function color(hue, text)
     return hue .. text .. "|r"
 end
 
--- Real remote quests use Questie's level tags, localized title, difficulty,
--- and special quest colors. Never look up a sample ID in a real database.
-function ns:QuestTitle(row, tooltip)
+local function read(fn, ...)
+    if type(fn) ~= "function" then return end
+    local ok, value = pcall(fn, ...)
+    if ok and not (issecretvalue and issecretvalue(value)) then return value end
+end
+
+local function validLevel(n)
+    return type(n) == "number" and n > 0 and n < math.huge
+end
+
+-- The priority pass may be disabled. Resolve scaling quests for this viewer
+-- and never use a preview ID to query the real log or database.
+local function questLevel(row)
+    if ns.preview then return row.previewLevel end
+    local lib = ns:Module("QuestieLib")
+    local level = read(lib and lib.GetEffectiveQuestLevel, row.id)
+    if validLevel(level) then return level end
+    if validLevel(row.questLevel) then return row.questLevel end
+    level = read(C_QuestLog and C_QuestLog.GetQuestDifficultyLevel, row.id)
+    if validLevel(level) then return level end
+    local db = ns:Module("QuestieDB")
+    level = read(db and db.QueryQuestSingle, row.id, "questLevel")
+    if validLevel(level) then return level end
+end
+
+local function coloredTitle(s)
+    return type(s) == "string" and s:find("|c%x%x%x%x%x%x%x%x") and not s:find("[Missing name:", 1, true)
+end
+
+local function formatTitle(row, level, tooltip, tracker)
     local profile = Questie and Questie.db and Questie.db.profile or {}
     local showLevel = profile.trackerShowQuestLevel ~= false
     if tooltip then showLevel = profile.enableTooltipsQuestLevel ~= false end
     local showID = profile.showQuestIDs and profile.showQuestIDs[tooltip and "tooltip" or "tracker"]
-    local lib = self:Module("QuestieLib")
+    local lib = ns:Module("QuestieLib")
+    if level and not ns.preview then
+        -- Questie's tracker uses level-based difficulty even when the client
+        -- reports a generic difficulty for a quest outside the player's log.
+        local data = tracker and ns:Module("TrackerData")
+        if data and data.GetColoredQuestName then
+            local db = ns:Module("QuestieDB")
+            local display = {Id = row.id, name = row.title, level = level,
+                enrichment = {IsRepeatable = read(db and db.IsRepeatable, row.id)}}
+            local title = read(data.GetColoredQuestName, display, showLevel, false, showID)
+            if coloredTitle(title) then return title end
+        end
+        local title = read(lib and lib.GetColoredQuestName, lib, row.id, showLevel, false, showID)
+        if coloredTitle(title) then return title end
+    end
     local text = row.title
-    if self.preview then
-        local level = row.previewLevel
-        if level then
-            if showLevel then text = "[" .. level .. "] " .. text end
-            if lib and lib.PrintDifficultyColor then
-                local ok, title = pcall(lib.PrintDifficultyColor, lib, level, text)
-                if ok and type(title) == "string" then return title end
-            end
-        end
-    elseif lib and lib.GetEffectiveQuestLevel then
-        local ok, level = pcall(lib.GetEffectiveQuestLevel, row.id)
-        if ok and type(level) == "number" and level > 0 then
-            if lib.GetColoredQuestName then
-                local valid, title = pcall(lib.GetColoredQuestName, lib, row.id, showLevel, false, showID)
-                if valid and type(title) == "string" and not title:find("[Missing name:", 1, true) then return title end
-            end
-            if showLevel then text = "[" .. level .. "] " .. text end
-        end
-        if showID then text = text .. " (" .. row.id .. ")" end
+    if level and showLevel then
+        local tag
+        if not ns.preview then tag = read(lib and lib.GetLevelString, lib, row.id, level) end
+        text = (type(tag) == "string" and tag or "[" .. level .. "] ") .. text
+    end
+    if showID and not ns.preview then text = text .. " (" .. row.id .. ")" end
+    if level then
+        local title = read(lib and lib.PrintDifficultyColor, lib, level, text)
+        if coloredTitle(title) then return title end
     end
     return color(YELLOW, text)
+end
+
+function ns:QuestTitle(row, tooltip)
+    return formatTitle(row, questLevel(row), tooltip)
+end
+
+function ns:TrackerTitle(row)
+    local level = questLevel(row)
+    return formatTitle(row, level, false, true), level
 end
 
 -- Match the player's "Objective Color" preference, including Questie's

@@ -32,7 +32,9 @@ local ns = {active = true, settings = {partySection = true, inline = true}, sess
     {id = 5, title = "Help Mira", turnedIn = true, players = {{state = "Already turned in", turnedIn = true}}},
 }}
 for _, row in ipairs(ns.rows) do ns.byID[row.id] = row end
-function ns:QuestTitle(row) return row.title end
+assert(loadfile(QuestieTogetherRoot .. "/UI.lua"))("QuestieTogether", ns)
+local lib = {GetEffectiveQuestLevel = function(id) if id == 5 then return 20 end end}
+function ns:Module(name) if name == "QuestieLib" then return lib end end
 function ns:PartyText() return "Mira needs 2 more" end
 function ns:SampleText(row) return self:PartyText(row) end
 function ns:Open(id) self.opened = id end
@@ -52,6 +54,34 @@ local header = assert(Tr.frames["section:qtg:party"])
 assert(header.block.count == "2" and header.block.y < Tr.frames["quest:1"].block.y)
 local peer = assert(Tr.frames["qtg:5"])
 assert(peer.block.lines[2].text == "Mira needs 2 more" and not Tr.frames["quest:5"])
+-- The real painter should use level difficulty, even with no nearby sort,
+-- then honor a custom single title color without granting local controls.
+local function checkTitle(expected)
+    local r, g, b = peer.lines.title.label:GetTextColor()
+    assert(r == expected[1] and g == expected[2] and b == expected[3], "Wrong DaylightUI party title color")
+    assert(not peer.ring:IsShown() and not peer.ready:IsShown() and not peer.failed:IsShown())
+    assert(not peer.block.quest.id and not peer.block.quest.state)
+end
+local painter, look = stub.quests.Rows, stub.quests.Rows.look
+local function checkDifficulty()
+    local diff = DaylightUI.Npc.Data.QuestColor(nil, 20)
+    checkTitle({stub.quests.Look.TitleColor(look, {diff = diff})})
+end
+checkDifficulty()
+local mode, custom = look.c.titleMode, look.c.title
+look.c.titleMode, look.c.title = "one", {.12, .23, .54}
+painter.Paint(peer, peer.block, look, {})
+checkTitle(look.c.title)
+look.c.titleMode, look.c.title = mode, custom
+painter.Paint(peer, peer.block, look, {})
+checkDifficulty()
+-- Leveling changes the difficulty from red to orange with identical text.
+local red = peer.block.quest.diff
+world.state.playerLevel = 17
+ns.Daylight:Refresh(ns.rows, ns.byID)
+stub.RunTimers()
+assert(peer.block.quest.diff[2] ~= red[2])
+checkDifficulty()
 -- A peer can pass a watched goal. Renumbering for untracked quests must
 -- not force another host paint when both visible positions stay put.
 local function order(ids)

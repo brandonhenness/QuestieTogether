@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.3 · December 18, 2026
+
+- Quests only your teammates have now use your character's difficulty colors in both the Questie and DaylightUI trackers, including quests you already turned in.
+- DaylightUI respects custom title colors. Questie keeps its special quest colors and level tags. Uncached quests can use their known level even when nearby sorting is off.
+
 ## 0.1.0-beta.2 · December 18, 2026
 
 - Recover when Questie loads late or its startup callback is unavailable. QT waits for Questie's ready signal before starting party features.

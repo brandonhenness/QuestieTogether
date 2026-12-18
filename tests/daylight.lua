@@ -141,7 +141,7 @@ function ns:PartyText(row, index, suppressCatchup)
     if self.settings.focus and (not index or row.main.index == index) then return "Focus" end
 end
 function ns:IsPriority(row) return self.settings.focus and row ~= missed end
-function ns:QuestTitle(row) return "|cFFFFFF00[41] " .. row.title .. "|r" end
+function ns:TrackerTitle(row) return "|cFFFFFF00[41] " .. row.title .. "|r", 41 end
 function ns:SampleText(row)
     if ns.preview then return "6/6 Meat\nParty total 12/18" end
     return self:PartyText(row, nil)
@@ -285,10 +285,41 @@ assert(summaries == 3)
 ns.active, sample.hasTurnIns = nil, nil
 state.changed("Quests")
 assert(state.requests == 1)
+local difficultyID
+local difficultyLib = {}
+function ns:Module(name) if name == "QuestieLib" then return difficultyLib end end
+DaylightUI.Npc = {Data = {QuestColor = function(id, level)
+    difficultyID = id
+    if level == 41 then return {.25, .75, .25} end
+end}}
 dui:Refresh({earlier, sample, missed}, map)
 list = build()
 assert(#list == 4 and list[2].kind == "qtg" and list[2].lines[1].text == "[41] " .. earlier.title)
+assert(difficultyID == 13 and list[2].quest.diff[2] == .75)
+assert(not list[2].quest.id and not list[2].quest.state and list[3].quest == q)
+assert(not q.diff and list[3].lines[1].text == original[2].lines[1].text)
 assert(list[2].lines[2].text:find("Help Mira"))
+-- A cache miss must not force the server's generic rating. A broken or
+-- missing optional helper must not prevent the tracker from rendering.
+HaveQuestData = function() return false end
+assert(build()[2].quest.diff[2] == .75 and not difficultyID)
+function difficultyLib:GetDifficultyColorPercent(level, id)
+    if level == 41 and not id then return .75, .75, .75 end
+end
+assert(build()[2].quest.diff[1] == .75)
+HaveQuestData = function() return true end
+assert(build()[2].quest.diff[1] == .25 and difficultyID == 13)
+difficultyLib.GetDifficultyColorPercent = nil
+HaveQuestData = nil
+local getColor = DaylightUI.Npc.Data.QuestColor
+GetQuestDifficultyColor = function(level) if level == 41 then return {r = 1, g = .5, b = .25} end end
+for _, fn in ipairs({false, function() error("no color") end, function() return {1, 0} end}) do
+    DaylightUI.Npc.Data.QuestColor = fn
+    assert(build()[2].quest.diff[2] == .5)
+end
+GetQuestDifficultyColor = nil
+assert(not build()[2].quest.diff)
+DaylightUI.Npc.Data.QuestColor = getColor
 local frame = {kind = "qtg", block = list[2], SetScript = function(f, key, fn) f[key] = fn end}
 n.Clicks.Attach(frame)
 frame:OnEnter()
@@ -302,6 +333,7 @@ local hidden = {id = 14, title = "The Beacon", previewHidden = true}
 dui:Refresh({sample, hidden, missed, earlier}, map)
 list = build()
 assert(#list == 6 and list[2].lines[1].text:find("Preview") and list[3].qtgID == missed.id)
+assert(not difficultyID and list[2].quest.diff[2] == .75 and not list[2].quest.id)
 assert(list[2].lines[2].text == "6/6 Meat\nParty total 12/18" and list[2].lines[2].h == 28)
 assert(list[5].lines[2].obj.text == "Meat" and not state.menu.show({questID = 11}))
 assert(#build({groups = {}, achievements = {}, logCount = 0, logMax = 25}) == 4 and not options.emptyHeader)
@@ -433,6 +465,7 @@ map[16], ns.settings.focus = delivered, false
 dui:Refresh({sample, earlier, delivered}, map)
 list = build({groups = {}, achievements = {}, logCount = 0, logMax = 25})
 assert(#list == 4 and list[2].count == "2" and list[3].qtgID == 13 and list[4].qtgID == 16)
+assert(list[3].quest.diff[2] == .75 and list[4].quest.diff[2] == .75 and not list[4].quest.state)
 local accepted = {id = 13, title = "Gather kindling", state = "active", objs = {}}
 list = build({groups = {{name = "Woods", quests = {accepted}}}, achievements = {}, logCount = 1, logMax = 25})
 assert(#list == 4 and list[3].quest == accepted and list[4].qtgID == 16)

@@ -67,13 +67,53 @@ local function annotate(b, row, o, measure)
     return extra
 end
 
+local function channel(n)
+    return not (issecretvalue and issecretvalue(n)) and type(n) == "number" and n >= 0 and n <= 1
+end
+
+local function usable(c)
+    return not (issecretvalue and issecretvalue(c)) and type(c) == "table"
+        and not (issecrettable and issecrettable(c))
+end
+
+local function difficulty(row, level)
+    local npc = DaylightUI.Npc
+    local data = type(npc) == "table" and npc.Data
+    local id
+    if not ns.preview then id = row.id end
+    if id and level and type(HaveQuestData) == "function" then
+        local ok, cached = pcall(HaveQuestData, id)
+        if not ok or (issecretvalue and issecretvalue(cached)) or not cached then id = nil end
+    end
+    -- Forever can rate every uncached ID as yellow, even for easy quests.
+    -- Ask Questie for its level estimate without querying that ID.
+    if not id and level then
+        local lib = ns:Module("QuestieLib")
+        if lib and type(lib.GetDifficultyColorPercent) == "function" then
+            local ok, r, g, b = pcall(lib.GetDifficultyColorPercent, lib, level)
+            if ok and channel(r) and channel(g) and channel(b) then return {r, g, b} end
+        end
+    end
+    if type(data) == "table" and type(data.QuestColor) == "function" then
+        local ok, rgb = pcall(data.QuestColor, id, level)
+        if ok and usable(rgb) and channel(rgb[1]) and channel(rgb[2]) and channel(rgb[3]) then
+            return {rgb[1], rgb[2], rgb[3]}
+        end
+    end
+    if level and type(GetQuestDifficultyColor) == "function" then
+        local ok, c = pcall(GetQuestDifficultyColor, level)
+        if ok and usable(c) and channel(c.r) and channel(c.g) and channel(c.b) then return {c.r, c.g, c.b} end
+    end
+end
+
 -- A distinct pool key prevents a preview or a peer-only goal from ever
 -- masquerading as a local quest, map target, achievement or secure item.
 local function insertGoal(out, y, row, o, measure)
     if ns.preview and row.previewHidden then return 0 end
     local l = native.Layout
     local detail = text(ns:SampleText(row))
-    local title = (ns.preview and "Preview  ·  " or "") .. text(ns:QuestTitle(row))
+    local label, level = ns:TrackerTitle(row)
+    local title = (ns.preview and "Preview  ·  " or "") .. text(label)
     local titleH = measureLine(measure, title, o.sizes.title, o.width - l.TITLE_X)
     local lines = {{key = "title", kind = "title", text = title, y = 0, h = titleH}}
     local h = titleH
@@ -83,8 +123,10 @@ local function insertGoal(out, y, row, o, measure)
         h = h + l.LINE_GAP + height
     end
     local gap = o.compact and l.QUEST_GAP.compact or l.QUEST_GAP.normal
+    -- Without a quest color record Daylight paints the title as a header.
+    -- Leave out id and state so it never acts like an accepted quest.
     out[#out + 1] = {key = "qtg:" .. row.id, kind = "qtg", qtgID = row.id, lines = lines,
-        h = h + gap, y = y, gap = gap}
+        quest = {diff = difficulty(row, level)}, h = h + gap, y = y, gap = gap}
     return h + gap
 end
 

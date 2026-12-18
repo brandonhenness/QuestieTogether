@@ -354,7 +354,7 @@ local function section(base, view, profile, rows, ids)
             for _, row in ipairs(slot.rows) do
                 if not header and folded.header and not ns.preview then break end
                 local gap = (profile.trackerQuestPadding or 2) + 2
-                add("quest", ns:QuestTitle(row), margins.quest, folded[row.id] and gap or 4, row)
+                add("quest", ns:TrackerTitle(row), margins.quest, folded[row.id] and gap or 4, row)
                 if not folded[row.id] then
                     add("objective", ns:SampleText(row), margins.objective, gap, row)
                 end

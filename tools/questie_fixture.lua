@@ -1,6 +1,7 @@
 -- Optional host check. Only the test character and database are invented.
 -- Use the local install's real level formatter, difficulty colors, and buttons.
 function QuestieButtonsFixture(mods)
+    local tracker = mods.TrackerData
     QuestieLoader = {
         CreateModule = function(_, name) mods[name] = {}; return mods[name] end,
         ImportModule = function(_, name) return mods[name] end,
@@ -19,8 +20,12 @@ function QuestieButtonsFixture(mods)
         IsPvPQuest = function() return false end,
         IsRepeatable = function() return false end,
     }
-    for _, path in ipairs({"Expansions", "Libs/QuestieLib", "Tracker/LinePool/ExpandQuestButton",
+    for _, path in ipairs({"Expansions", "Libs/QuestieLib", "Tracker/TrackerQuestieBehavior",
+        "Tracker/TrackerData", "Tracker/LinePool/ExpandQuestButton",
         "Tracker/LinePool/QuestFocusButton"}) do
         dofile(QuestieModules .. "/" .. path .. ".lua")
     end
+    -- Keep the test log and the tooltip fixture's own title, if supplied.
+    tracker.GetColoredQuestName = tracker.GetColoredQuestName or mods.TrackerData.GetColoredQuestName
+    mods.TrackerData = tracker
 end

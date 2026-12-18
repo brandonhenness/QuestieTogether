@@ -253,6 +253,58 @@ ns.members[3].quests[17] = {title = "Kindling", objectives = {}}
 ns.pin = 17
 update()
 assert(#frames == 3 and frames[2].label.text:find("Kindling") and frames[2].label.face == "QuestieFont")
+-- Questie uses the viewer's level for its tracker, even if a quest-ID
+-- lookup would paint everything yellow. No local quest record is needed.
+do
+    local lib, tracker = mods.QuestieLib, mods.TrackerData
+    local formatter, name = tracker.GetColoredQuestName, lib.GetColoredQuestName
+    local printColor, effective = lib.PrintDifficultyColor, lib.GetEffectiveQuestLevel
+    local db, player = mods.QuestieDB, mods.QuestiePlayer
+    local viewer = 37
+    if QuestieButtonsFixture then
+        assert(formatter)
+        player.GetPlayerLevel = function() return viewer end
+    else
+        tracker.GetColoredQuestName = function(display, showLevel, showState, showID)
+            assert(display.Id == 17 and display.level == 42 and display.name == "Kindling")
+            assert(showLevel and not showState and not showID)
+            return (viewer == 37 and "|cFFFF1A1A" or "|cFF40C040") .. "[42D] Kindling|r"
+        end
+    end
+    lib.GetColoredQuestName = function() return "|cFFFFFF00[42D] Kindling|r" end
+    update()
+    assert(frames[2].label.text == "|cFFFF1A1A[42D] Kindling|r")
+    viewer = 45
+    update()
+    assert(frames[2].label.text == "|cFF40C040[42D] Kindling|r")
+    if QuestieButtonsFixture then
+        db.IsRepeatable = function() return true end
+        update()
+        assert(frames[2].label.text == "|cFF21CCE7[42D] Kindling|r")
+        db.IsRepeatable = function() return false end
+        viewer = 40
+    end
+    -- Older hosts may lack a tracker formatter, title, or an effective
+    -- level. Keep the available name and color it from the known level.
+    tracker.GetColoredQuestName = nil
+    lib.GetColoredQuestName = function() return "|cFFFFFF00[Missing name: 17]|r" end
+    lib.GetEffectiveQuestLevel = function() error("unavailable") end
+    lib.PrintDifficultyColor = function(_, level, text)
+        if level == 42 then return "|cFFFF8040" .. text .. "|r" end
+    end
+    local log = C_QuestLog
+    C_QuestLog = {GetQuestDifficultyLevel = function(id) if id == 17 then return 42 end end}
+    update()
+    assert(frames[2].label.text:find("^|cFFFF8040%[42D?%] Kindling|r$"))
+    Questie.db.profile.trackerShowQuestLevel = false
+    update()
+    assert(frames[2].label.text == "|cFFFF8040Kindling|r")
+    Questie.db.profile.trackerShowQuestLevel = true
+    C_QuestLog = log
+    lib.PrintDifficultyColor, lib.GetEffectiveQuestLevel = printColor, effective
+    tracker.GetColoredQuestName, lib.GetColoredQuestName = formatter, name
+    update()
+end
 assert(first.point[5] < 0 and base.height == 160 and view.height == 130 and child.height > 130)
 assert(frames[1].point[4] == 10 and frames[2].point[4] == 44 and frames[3].point[4] == 56)
 local h = child.height
