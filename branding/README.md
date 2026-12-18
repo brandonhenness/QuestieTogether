@@ -1,3 +1,3 @@
 # Project icon
 
-[The CurseForge icon](curseforge-icon.png) pairs a gold quest mark with a blue one for a teammate. This 1254 × 1254 PNG was generated for Questie Together using the in-game Questie icon as a style reference. The image appears on the project pages and stays outside the addon ZIP.
+[The Questie Together logo](questie-together-compass.png) adapts the Questie compass with a gold quest marker for you and a blue one for your teammate. Use this transparent 1254 × 1254 PNG for GitHub and CurseForge. The addon ZIP excludes the artwork.

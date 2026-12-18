@@ -1,4 +1,4 @@
-<img align="right" width="100" height="100" src="branding/curseforge-icon.png" alt="A gold and a blue quest mark together">
+<img align="right" width="100" height="100" src="branding/questie-together-compass.png" alt="Gold and blue quest markers inside a silver compass">
 
 # Questie Together
 
