@@ -1,0 +1,35 @@
+## Interface: 16001
+## Title: Questie Together
+## Notes: Compare party progress in Questie's tracker, map, quest log and nameplate icons.
+## Author: Brandon Henness and contributors
+## Version: 0.1.0-alpha.35
+## OptionalDeps: Questie, QuestieDB, DaylightUI, DaylightUI_Quests
+## SavedVariablesPerCharacter: QuestieTogetherDB
+## Category: Quests
+## X-License: GPL-3.0-only
+
+Config.lua
+QuestieAdapter.lua
+Eligibility.lua
+Goals.lua
+PartyChains.lua
+Sync.lua
+Exchange.lua
+Sharing.lua
+Alerts.lua
+UI.lua
+PartyFocus.lua
+PartyLocation.lua
+Priority.lua
+PartyPins.lua
+BlizzardPins.lua
+MapProgress.lua
+NativeMapTooltip.lua
+DaylightJournal.lua
+MapLog.lua
+MobObjectives.lua
+Nameplates.lua
+QuestieRows.lua
+Daylight.lua
+Tracker.lua
+Core.lua
