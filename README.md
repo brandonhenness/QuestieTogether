@@ -1,3 +1,5 @@
+<img align="right" width="100" height="100" src="branding/curseforge-icon.png" alt="A gold and a blue quest mark together">
+
 # Questie Together
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
