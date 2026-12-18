@@ -20,3 +20,5 @@ Open **Settings → AddOns → Questie Together** or **Questie → Party** to ch
 If only you have Questie Together, you’ll see whatever progress WoW and Questie can confirm. An asterisk marks partial or cached information. For full quest comparisons, have everyone install the same version. You can turn off **Report Past Turn-ins** to stop sharing past completions that match a party quest.
 
 **Auto-Share Local Quests** and **Auto-Accept Party Quests** are separate and both start off. Automatic offers require everyone in a private party to be synced and opt into at least one of these options. Mixed groups can still share manually.
+
+[Source code](https://github.com/brandonhenness/QuestieTogether) · [Report a problem](https://github.com/brandonhenness/QuestieTogether/issues)

@@ -16,7 +16,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install Lua 5.1 runtime
-        run: python -m pip install --only-binary=:all: lupa==2.8
+        run: |
+          python -m pip install --only-binary=:all: lupa==2.8
       - name: Compile runtime modules and run Lua tests
         run: python tools/test.py
       - name: Test release validation and publishing offline
