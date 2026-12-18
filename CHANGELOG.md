@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-beta.1 · December 18, 2026
+
+- First public beta for WoW Forever. Track individual drops, missed kill credit and chain progress directly in Questie or DaylightUI.
+- See which teammates still need an objective on the map and nameplates. Pin a quest or follow nearby work the group can complete together.
+- Automatic sharing and acceptance each require opting in. Use `/qtg preview` to explore the tracker on your own.
+- This beta carries forward the alpha.35 gameplay code. GitHub releases now include a validated addon ZIP and a publishing workflow for CurseForge.
+
 ## 0.1.0-alpha.35 · December 18, 2026
 
 - Party quests now move down the list when an online teammate is too low to pick one up. Hover to see the player's name and the minimum level. A pin, an urgent timer or an immediate personal hand-in can still take priority.

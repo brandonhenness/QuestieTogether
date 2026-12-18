@@ -2,7 +2,9 @@
 
 ## Local evidence
 
-Alpha 35 was compiled and exercised with Lua 5.1 via Lupa 2.8. Run `python tools/test.py` from the project root. Each of the 25 suites uses a fresh Lua runtime. The checked-in fixtures simulate game APIs and host frames. No tests require reading a player's saved variables or writing to an installed addon.
+Beta 1 was compiled and exercised with Lua 5.1 via Lupa 2.8. Run `python tools/test.py` from the project root. Each of the 25 suites uses a fresh Lua runtime. The checked-in fixtures simulate game APIs and host frames. No tests require reading a player's saved variables or writing to an installed addon.
+
+Run `python -m unittest discover -s tests -p "test_*.py" -v` to exercise release validation, channel selection, ZIP verification and upload recovery offline. These tests use simulated GitHub and CurseForge responses.
 
 | Suite | Scope |
 | --- | --- |
