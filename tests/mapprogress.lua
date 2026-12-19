@@ -164,6 +164,19 @@ kills.miniMapIcon = true
 show(kills, tip)
 assert(tip:has("Chickens") and tip:has("Mira needs 2 more") and not tip:has("Party total"))
 assert(tip:has("Party progress") and tip:has("3/5"))
+do
+    local previous = members[3].quests[11]
+    local obj = members[2].quests[11].objectives[1]
+    members[3].quests[11] = {source = "membership", objectives = {}}
+    obj.have = 6
+    refresh()
+    assert(tip:has("|cFF28FF285/5|r") and tip:has(" *") and not tip:has("All 3 done"))
+    show(meat, tip)
+    assert(tip:has("|cFF28FF2812/12|r") and tip:has(" *") and not tip:has("Party ready"))
+    members[3].quests[11], obj.have = previous, 4
+    refresh()
+    show(kills, tip)
+end
 ns.preview = true
 refresh()
 assert(not tip:has("Mira needs 2 more"))

@@ -1,5 +1,6 @@
 local _, ns = ...
 local YELLOW, GREEN, SILVER, WHITE = "|cFFFFFF00", "|cFF28FF28", "|cFFC0C0C0", "|cFFEEEEEE"
+ns.PartyDoneColor = GREEN
 
 local function color(hue, text)
     return hue .. text .. "|r"
@@ -88,6 +89,12 @@ local function objectiveColor(have, need)
     return have and have == need and GREEN or WHITE
 end
 
+-- The host may use white even at 100%. Highlight only the completed
+-- party fraction, leaving personal objectives and the coverage marker alone.
+local function partyCount(o)
+    return color(o.countComplete and GREEN or objectiveColor(o.have, o.need), o.count)
+end
+
 local function personalName(p, index)
     local member = ns.members[index]
     if member and not ns.preview and UnitClass and RAID_CLASS_COLORS then
@@ -122,7 +129,7 @@ local function progress(row, o, hue, hidden)
     if o.count and o.kind == "item" then
         local partial = reporting < row.holders or (row.partial and reporting < #row.players)
         local label = partial and (reporting .. " players  ") or "Party total "
-        return color(hue, label) .. color(objectiveColor(o.have, o.need), o.count)
+        return color(hue, label) .. partyCount(o)
     end
     if o.kind == "monster" and o.finished > 0 and reporting - o.finished > 1 then
         return color(hue, (reporting - o.finished) .. " players still need kills")
@@ -137,7 +144,7 @@ local function progress(row, o, hue, hidden)
         if o.complete and not row.partial then return color(GREEN, "All " .. row.holders .. " done") end
         -- Repeating 3/5 under a personal 3/5 adds no information.
         if o.inStep and not row.partial then return end
-        return color(hue, "Party progress ") .. color(objectiveColor(o.have, o.need), o.count)
+        return color(hue, "Party progress ") .. partyCount(o)
     end
     if not o.incomplete then return color(hue, o.finished .. " of " .. reporting .. " done") end
 end
@@ -343,7 +350,7 @@ end
 local function addObjective(tip, row, o)
     if o.count then
         local partial = o.reporting < row.holders
-        local hue = partial and SILVER or o.complete and GREEN or objectiveColor(o.have, o.need)
+        local hue = (o.countComplete or o.complete) and GREEN or partial and SILVER or objectiveColor(o.have, o.need)
         counterLine(tip, o.label, o.count .. (partial and " *" or ""), hue)
     elseif not row.shared then
         -- A single player can have a usable counter for a quest event

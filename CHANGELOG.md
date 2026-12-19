@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-beta.13 · December 18, 2026
+
+- Completed item and kill counts turn green on Questie and DaylightUI trackers, notifications and map tooltips. If three players finish Serpentbloom while two other quest holders have unreadable counts, the toast shows `30/30 *` in green with **3 done, 2 unknown**. Quest readiness still requires confirmation. See the [beta notes](docs/beta.13.md).
+
 ## 0.1.0-beta.12 · December 18, 2026
 
 - Pin several quests at once on the Questie or DaylightUI tracker and map quest log. Each gold pin toggles independently. The three dots still select a single navigation target.

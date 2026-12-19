@@ -33,6 +33,7 @@ local ns = {active = true, settings = {partySection = true, inline = true}, sess
 }}
 for _, row in ipairs(ns.rows) do ns.byID[row.id] = row end
 assert(loadfile(QuestieTogetherRoot .. "/UI.lua"))("QuestieTogether", ns)
+local partyText = ns.PartyText
 local lib = {GetEffectiveQuestLevel = function(id) if id == 5 then return 20 end end}
 function ns:Module(name) if name == "QuestieLib" then return lib end end
 function ns:PartyText() return "Mira needs 2 more" end
@@ -69,6 +70,31 @@ assert(header.block.count == "2" and header.block.y < Tr.frames["quest:1"].block
 local peer = assert(Tr.frames["qtg:5"])
 assert(peer.block.lines[2].text == "Mira needs 2 more" and not Tr.frames["quest:5"])
 local mine = Tr.frames["quest:1"]
+-- The real tracker painter must preserve the green party total in both
+-- Daylight releases, including on a row with no personal objectives.
+do
+    local original, row = ns.PartyText, ns.byID[1]
+    local o = {index = 1, kind = "item", need = 30, reporting = 3}
+    row.main, row.players, row.holders, row.partial = o, {{}, {}, {}, {}, {}}, 5, true
+    function ns:PartyText(r, ...)
+        if r == row then return partyText(self, r, ...) end
+        return original(self, r, ...)
+    end
+    local function progress(have)
+        o.have, o.count, o.countComplete = have, have .. "/30", have == 30
+        ns.Daylight:Refresh(ns.rows, ns.byID)
+        stub.RunTimers()
+        local label = mine.lines["qtg:party:main"].label
+        return label:GetText()
+    end
+    assert(progress(29) == "3 players  29/30 *")
+    assert(progress(30) == "3 players  |cFF28FF2830/30|r *")
+    assert(progress(28) == "3 players  28/30 *")
+    ns.PartyText = original
+    row.main, row.players, row.holders, row.partial = nil, nil, nil, nil
+    ns.Daylight:Refresh(ns.rows, ns.byID)
+    stub.RunTimers()
+end
 local minePin, peerPin = assert(pinFor(mine)), assert(pinFor(peer))
 assert(minePin.id == 1 and peerPin.id == 5 and not pinFor(Tr.frames["quest:4"]))
 assert(minePin:GetWidth() == 15 and peerPin:GetWidth() == 15)

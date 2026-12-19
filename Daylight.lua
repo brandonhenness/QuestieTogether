@@ -16,10 +16,17 @@ local function copy(t)
     return out
 end
 
-local function text(s)
+-- Leave ordinary annotations in Daylight's own objective color. A green
+-- completion span carries information the host cannot infer from a QT line.
+local function stripOrdinary(hue, label)
+    if hue ~= ns.PartyDoneColor then return label end
+    return hue .. label .. "|r"
+end
+
+local function text(s, party)
     if issecretvalue and issecretvalue(s) then return end
     if type(s) == "string" and s ~= "" then
-        -- Inherit the player's Daylight font and objective colors.
+        if party then return (s:gsub("(|c%x%x%x%x%x%x%x%x)(.-)|r", stripOrdinary)) end
         return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
     end
 end
@@ -105,7 +112,7 @@ local function annotate(b, row, o, measure)
     local extra, mainVisible, lines = 0, false, {}
     local catchup = ns:CatchupText(row)
     local function addHint(key, label, bottom)
-        local party = text(label)
+        local party = text(label, true)
         if not party then return end
         local h = measureLine(measure, party, size, width)
         lines[#lines + 1] = {key = "qtg:party:" .. key, kind = "qtg",
@@ -184,7 +191,7 @@ end
 local function insertGoal(out, y, row, o, measure)
     if ns.preview and row.previewHidden then return 0 end
     local l = native.Layout
-    local detail = text(ns:SampleText(row))
+    local detail = text(ns:SampleText(row), true)
     local label, level = ns:TrackerTitle(row)
     local title = (ns.preview and "Preview  ·  " or "") .. text(label)
     local titleH = measureLine(measure, title, o.sizes.title, o.width - l.TITLE_X)

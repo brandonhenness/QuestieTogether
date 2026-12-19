@@ -84,6 +84,9 @@ local function summarize(row, index)
         result.have = kind == "item" and total or minimum
         result.need = kind == "item" and target * n or target
         result.count = result.have .. "/" .. result.need
+        -- This fraction covers only readable counters. A full subtotal can
+        -- be green while result.complete still waits for other quest holders.
+        result.countComplete = result.finished == n
         result.badge = result.count
         result.summary = result.count .. "  ·  " .. done
         result.inStep = minimum * n == total

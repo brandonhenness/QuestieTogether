@@ -124,17 +124,19 @@ local function notification(row, event)
     end
     local count = o.count or (o.finished .. "/" .. o.reporting)
     if row.partial then count = count .. " *" end
-    -- In a dungeon the three players collecting an item can all finish
-    -- while the other two logs remain unknown. Celebrate the reported
-    -- goal only if every known holder supplied a matching counter.
-    local finished = o.complete and not o.incomplete and o.reporting == row.holders
-    local complete = finished and not row.partial
-    local reportedComplete = finished and row.partial
+    -- Match the color to the displayed fraction. Keep missing counters
+    -- explicit and leave objective completion and turn-in flags untouched.
+    local missing = row.holders - o.reporting
+    local complete = o.complete and not o.incomplete and not row.partial
+    local reportedComplete = row.partial and not o.incomplete and (o.complete or o.countComplete)
+    local scope
+    if complete then scope = "Objective complete"
+    elseif reportedComplete then
+        scope = missing > 0 and (o.reporting .. " done, " .. missing .. " unknown") or "Reported complete"
+    elseif missing > 0 then scope = o.reporting .. " reporting" end
     return {id = row.id, index = o.index, title = row.title, kind = o.kind, objective = o.label,
         note = names, short = short, count = count, have = o.have or o.finished,
-        complete = complete, reportedComplete = reportedComplete,
-        scope = complete and "Objective complete" or reportedComplete and "Reported complete"
-            or (o.reporting < row.holders and (o.reporting .. " reporting") or nil),
+        complete = complete, reportedComplete = reportedComplete, scope = scope,
         shortScope = reportedComplete and (o.reporting .. " done") or nil,
         need = o.need or o.reporting, previous = event.previous}
 end

@@ -152,6 +152,39 @@ assert(not objective.label.text:find("3/5") and not objective.label.text:find("2
 assert(objective.height >= 24)
 assert(title.label.text == "The hunt" and first.point[5] == 0 and base.height == 120)
 local native = objective.label.text
+-- Questie's default minimal mode returns white even for full counters.
+-- The addon highlights the reported total without touching personal text.
+do
+    local group = ns.members
+    ns.members = {}
+    for i = 1, 5 do
+        local quest = {title = "Serpentbloom", objectives = {}}
+        if i <= 3 then
+            quest.objectives[1] = {kind = "item", label = quest.title, have = 10, need = 10}
+        else quest.source = "membership" end
+        ns.members[i] = {name = "p" .. i, key = "p" .. i, unit = i == 1 and "player" or "party" .. (i-1),
+            status = i <= 3 and "live" or "questie", complete = i <= 3, quests = {[11] = quest}}
+    end
+    local peer = ns.members[3].quests[11].objectives[1]
+    peer.have = 9
+    update()
+    assert(objective.label.text:find("29/30", 1, true) and not objective.label.text:find("|cFF28FF28", 1, true))
+    peer.have = 10
+    update()
+    local line = objective.label.text
+    assert(line:find("3 players", 1, true) and line:find("|cFF28FF2830/30|r|cFFC0C0C0 *|r", 1, true), line)
+    local tip = {lines = {}, AddLine = function(self, label) self.lines[#self.lines + 1] = label end}
+    ns.AddPartySummary(tip, ns.byID[11])
+    assert(table.concat(tip.lines):find("|cFF28FF2830/30", 1, true))
+    assert(not ns.byID[11].main.complete and not ns.byID[11].ready)
+    -- Expanding coverage reveals an unfinished fourth player.
+    ns.members[4].quests[11] = {source = "native", objectives = {{kind = "item", have = 4, need = 10}}}
+    update()
+    assert(objective.label.text:find("34/40", 1, true) and not objective.label.text:find("|cFF28FF28", 1, true))
+    ns.members = group
+    update()
+    assert(objective.label.text == native)
+end
 -- A selected Daylight tracker can lack a compatible layout after an update.
 -- Keep the visible Questie tracker usable and respect its own visibility.
 do

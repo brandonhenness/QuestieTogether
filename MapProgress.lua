@@ -73,6 +73,9 @@ local function hint(data, index, row)
         local target = o.kind == "item" and o.need / (o.reporting or row.holders) or o.need
         if native.Needed and native.Needed > 0 and native.Needed ~= target then return end
     end
+    -- A full subtotal can still have holders with unreadable counts.
+    -- Use the tracker's highlighted fraction and keep its asterisk.
+    if o.countComplete and not o.complete then return ns:PartyText(row, index) end
     if extra then return allies(row, o, native) end
     if row.shared and o.kind == "monster" and not o.complete then
         local count = "|cFFC0C0C0Party progress|r " .. o.count

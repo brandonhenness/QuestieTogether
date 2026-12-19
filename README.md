@@ -4,12 +4,12 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download Beta 12](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.12)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.12.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download Beta 13](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.13)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.13.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
 1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
-2. Extract `QuestieTogether-0.1.0-beta.12.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
+2. Extract `QuestieTogether-0.1.0-beta.13.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
@@ -90,7 +90,7 @@ Live notifications let clicks pass through. Each shows the quest, an icon and th
 
 When everyone holding the quest finishes an objective, the notification turns green and says **Objective complete** (**Complete** at larger font sizes). If you both loot Riptear's Heart together, you'll see one green notification at `2/2`. If everyone is already confirmed ready, it says **Ready to turn in**.
 
-An asterisk marks partial or cached information. If all three known quest holders loot the Eye of Mugg, `3/3 *` turns green and says **Reported complete** (**3 done** at larger font sizes), even if QT can't read the other two dungeon members' logs. If a fourth player is known to have the quest but their count is missing, the toast stays in the usual progress color and says **3 reporting**.
+An asterisk marks partial or cached information. If three players each collect ten Serpentbloom and two other quest holders have unreadable counts, `30/30 *` turns green on the tracker and notification. The notification says **3 done, 2 unknown** (**3 done** at larger font sizes). If QT can't tell whether the other players have the quest, it says **Reported complete**. Green means everyone included in that count finished the objective. **Ready to turn in** still requires verified quest readiness.
 
 Up to two notifications can appear at once. Use **Questie → Party → Tracker → Show Progress Notifications** or `/qtg toasts off` to dismiss and mute them.
 

@@ -416,17 +416,22 @@ tick(1)
 assert(#toasts == 1 and toasts[1].count == "2/2 *" and not toasts[1].complete)
 assert(toasts[1].reportedComplete and toasts[1].scope == "Reported complete" and not ns.byID[10].ready)
 
--- A known holder without a counter could still need credit.
-local function unreported(n)
-    local group = progress(heart, n, n, 0)
+-- The displayed total can finish while a known holder has no counter.
+-- Only the two reporting players get credit, even for shared kills.
+local function unreported(objective, n)
+    local group = progress(objective, n, n, 0)
     group[3].status, group[3].quests[10] = "questie", {source = "membership", objectives = {}}
     return group
 end
-reset(unreported(0))
-update(unreported(1))
-tick(1)
-assert(#toasts == 1 and toasts[1].count == "2/2 *" and toasts[1].scope == "2 reporting" and not toasts[1].complete)
-assert(not toasts[1].reportedComplete)
+for _, case in ipairs({{heart, 1, "2/2 *"}, {wolves, 8, "8/8 *"}}) do
+    reset(unreported(case[1], case[2] - 1))
+    update(unreported(case[1], case[2]))
+    tick(1)
+    local row, card = ns.byID[10], toasts[1]
+    assert(#toasts == 1 and card.count == case[3] and card.scope == "2 done, 1 unknown")
+    assert(card.reportedComplete and not card.complete and not row.ready and not row.main.complete)
+    assert(row.holders == 3 and row.main.reporting == 2 and row.main.finished == 2)
+end
 reset(hearts(0, nil))
 update(hearts(1, nil))
 tick(1)

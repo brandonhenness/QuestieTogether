@@ -4,7 +4,7 @@ local combat = true
 local itemID, lookups, sequenced, restricted = 47, 0, false, {}
 local modules = {
     QuestieDB = {GetQuest = function(id)
-        assert(id == 50 or id == 94968)
+        assert(id == 50 or id == 94968 or id == 962)
         lookups = lookups + 1
         return {Id = id, ObjectiveData = {{Type = "item", Id = itemID}}}
     end},
@@ -217,7 +217,45 @@ local function dungeonLoot(themed)
     assert(ns.byID[94968].ready and previous.card == last and previous.shown)
     alerts:Reset()
 end
+-- Watch a teammate pick the last Serpentbloom. Two other players have
+-- the quest but no readable counters, so only three contribute to 30/30.
+local function serpentbloom(themed)
+    local members = {}
+    for i = 1, 5 do
+        local q = {title = "Serpentbloom", objectives = {}}
+        if i <= 3 then
+            q.objectives[1] = {kind = "item", label = q.title, need = 10, have = 10}
+        else
+            q.source = "membership"
+        end
+        members[i] = {key = "p" .. i, name = "Player " .. i, unit = i == 1 and "player" or "party" .. (i-1),
+            status = i <= 3 and "live" or "questie", complete = i <= 3, quests = {[962] = q}}
+    end
+    local function pickup(n)
+        members[3].quests[962].objectives[1].have = n
+        local _, rows = ns.Goals.Build(members, {Parents = function() return {} end}, "shared")
+        alerts:Compare(ns.byID, rows)
+        ns.byID = rows
+        advance(2.6)
+        alerts:Tick()
+        advance(.65)
+        for _, f in ipairs(frames) do if f.shown and f.card then return f end end
+    end
+    ns.byID = {}
+    assert(not pickup(8))
+    local f = assert(pickup(9))
+    assert(f.count.text == "29/30 *" and f.count.color[1] > f.count.color[2])
+    assert(f.scope.text == "3 reporting" and not f.card.reportedComplete)
+    assert(pickup(10) == f and f.count.text == "30/30 *" and f.card.note == "Player 3 +1")
+    assert(f.card.reportedComplete and not f.card.complete and f.duration == 5)
+    assert(f.scope.text == (themed and "3 done" or "3 done, 2 unknown"))
+    local bar = themed and f.bar.tint or f.fill.color
+    for _, c in ipairs({bar, f.count.color, f.scope.color, f.objective.color}) do assert(c[2] > c[1]) end
+    assert(not ns.byID[962].ready and not ns.byID[962].main.complete)
+    alerts:Reset()
+end
 dungeonLoot(false)
+serpentbloom(false)
 
 width, height = 370, 560
 ns:Toast(item)
@@ -429,6 +467,7 @@ assert(sample.dragging and sample.mouse and sample.count.color[1] == accent and 
 alerts:Reset()
 assert(not sample.shown and not sample.started and not alerts.lastError)
 dungeonLoot(true)
+serpentbloom(true)
 
 -- A failed theme call should fall back to the graphical Questie card once,
 -- with no extra frames or handlers accumulated on subsequent notifications.
