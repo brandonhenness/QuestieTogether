@@ -40,6 +40,11 @@ local function frame(parent)
     function f:GetText() return self.text or "" end
     function f:SetEnabled(on) self.enabled = on end
     function f:CreateFontString() return frame(self) end
+    function f:CreateTexture()
+        return {SetAllPoints = noop, SetTexture = function(self, value) self.file = value end,
+            SetTexCoord = function(self, left) self.left = left end}
+    end
+    f.ClearAllPoints = noop
     f.SetWordWrap, f.SetPoint, f.SetTextColor, f.SetJustifyH = noop, noop, noop, noop
     f.SetNormalTexture, f.SetPushedTexture, f.SetDisabledTexture, f.SetHighlightTexture = noop, noop, noop, noop
     f.RegisterEvent, f.RegisterForClicks, f.SetHighlightAtlas = noop, noop, noop
@@ -60,10 +65,13 @@ end
 local tip = frame()
 GameTooltip = tip
 function tip:GetOwner() return self.owner end
+function tip:SetOwner(owner) self.owner, self.lines = owner, {} end
 function tip:Hide() self.owner = nil end
 function tip:AddLine(s) self.lines[#self.lines + 1] = s end
 local ns = {settings = {inline = true, partySection = false}, active = true, session = {}, rows = {}, byID = {}}
 assert(loadfile("PartyFocus.lua"))("QuestieTogether", ns)
+assert(loadfile("PinButton.lua"))("QuestieTogether", ns)
+function ns:RequestRefresh() self.refresh = true end
 assert(loadfile("UI.lua"))("QuestieTogether", ns)
 function ns:Open(id, anchor) self.open, self.anchor = id, anchor end
 function ns:ShowTooltip(owner, row) tip.owner, tip.id = owner, row.id end
@@ -74,10 +82,14 @@ local hover = {
     HighlightQuest = function(id, source) assert(source == "QuestieTogetherMapLog") lit = id end,
     ClearQuest = function(source) assert(source == "QuestieTogetherMapLog") lit = nil end,
 }
-function ns:Module(key) assert(key == "QuestMapHover") return hover end
+function ns:Module(key)
+    if key == "QuestieLib" then return end
+    assert(key == "QuestMapHover")
+    return hover
+end
 local function add(id, mine, unknown)
     local row = {id = id, title = "Quest " .. id, shared = mine, mine = mine, summary = "Party total 12/18",
-        objectives = {{label = "Meat", summary = "12/18"}},
+        holders = 3, objectives = {{label = "Meat", have = 12, need = 18, count = "12/18", inStep = true, reporting = 3}},
         players = {{state = mine and "Active" or (unknown and "Unknown" or "Not in log")}}}
     ns.rows[#ns.rows + 1], ns.byID[id] = row, row
 end
@@ -140,6 +152,25 @@ local count = layouts
 for _ = 1, 20 do refresh() end
 assert(layouts == count and #contents.children == 2)
 local b = block.items[1]
+local pin = assert(b.children[3])
+assert(pin.width == 16 and pin.height == 16 and pin.icon.file:find("Pin.tga", 1, true))
+pin.scripts.OnEnter(pin)
+assert(tip.owner == pin and tip.text == "Pin party goal" and pin.icon.left == 0)
+pin.scripts.OnClick(pin)
+assert(ns.pin == 3 and ns.refresh and pin.icon.left == .5 and tip.text == "Unpin party goal")
+assert(not ns.open and not lit and not ns.PartyFocus:FocusedID())
+pin.scripts.OnClick(pin)
+pin.scripts.OnLeave(pin)
+assert(not ns.pin and not tip.owner and pin.icon.left == 0)
+ns.settings.syncPin, ns.transport, ns.pin = true, true, 3
+ns.members = {{key = "A"}, {key = "B", name = "Mira"}}
+ns.Sync = {PinOwner = function(_, id) assert(id == 3); return "B" end}
+refresh()
+pin.scripts.OnEnter(pin)
+assert(tip.lines[1] == "Pinned by Mira" and tip.owner == pin and pin.icon.left == .5)
+pin.scripts.OnLeave(pin)
+ns.settings.syncPin, ns.transport, ns.pin, ns.members, ns.Sync = nil, nil, nil, nil, nil
+refresh()
 b.scripts.OnEnter(b)
 assert(lit == 3 and tip.id == 3)
 b.scripts.OnClick(b)
@@ -152,8 +183,11 @@ assert(not lit and not tip.owner and b.id == 4 and block.header.text == "Party q
 third.mine, third.shared, third.players[1].state = false, false, "Not in log"
 refresh()
 assert(b.id == 3 and block.header.text == "Party quests (7)")
+pin.scripts.OnMouseDown(pin, "LeftButton")
 block.next.scripts.OnClick()
 assert(not lit and not tip.owner and b.id == 6 and block.back.enabled)
+pin.scripts.OnClick(pin, "LeftButton")
+assert(not ns.pin, "A page change must not pin a recycled quest")
 block.next.scripts.OnClick()
 assert(b.id == 9 and not block.items[2].shown and not block.next.enabled)
 block.header.click()
@@ -165,7 +199,7 @@ local function titleHover(id)
     handlers["QuestMapLogTitleButton.OnEnter"](personal, id)
 end
 titleHover(1)
-assert(tip.lines[1] == "Native" and tip.lines[3] == "Party progress" and tip.lines[4] == "Meat   12/18")
+assert(tip.lines[1] == "Native" and tip.lines[3] == "Party progress" and tip.lines[4]:find("Meat   |cFFEEEEEE12/18|r", 1, true))
 local mine = ns.byID[1]
 mine.shared, mine.explanation = false, "You need this step to join Mira on Stolen Booty."
 titleHover(1)
@@ -207,7 +241,8 @@ drain()
 assert(block.height < 100 and not block.items[2].shown)
 ns.session, ns.preview, ns.active, ns.open = {}, true, false, nil
 b.scripts.OnClick(b)
-assert(not ns.open)
+pin.scripts.OnClick(pin)
+assert(not ns.open and not ns.pin)
 ns.byID[2].previewHidden = true
 scroll.EmptyText:Hide()
 refresh()
@@ -248,7 +283,7 @@ C_QuestLog = {
 }
 local function compare()
     me.quests, me.complete = ns.Adapter:LocalLog(me.quests)
-    ns.rows, ns.byID = ns.Goals.Build({me, friend}, ns.Adapter, "catchup")
+    ns.rows, ns.byID = ns.Goals.Build({me, friend}, ns.Adapter, "catchup", ns.pin)
     refresh()
 end
 for _, n in ipairs({40, 39, 37}) do
@@ -269,6 +304,20 @@ block.next.scripts.OnClick()
 block.next.scripts.OnClick()
 block.next.scripts.OnClick()
 assert(b.id == 81)
+-- Pinning the last peer row reveals it on page one. Don't force page
+-- one again as the user browses other pages during regular refreshes.
+pin.scripts.OnClick(pin)
+assert(ns.pin == 81)
+compare()
+assert(b.id == 81 and not block.back.enabled and block.items[2].id == 1)
+block.next.scripts.OnClick()
+compare()
+assert(b.id ~= 81 and block.back.enabled)
+block.back.scripts.OnClick()
+assert(b.id == 81)
+pin.scripts.OnClick(pin)
+assert(not ns.pin)
+compare()
 for _, value in ipairs({true, "restricted"}) do
     absent = value
     compare()
@@ -280,6 +329,12 @@ assert(block.shown and block.header.text == "Party quests (6)")
 missing, friend.quests[81] = nil, nil
 compare()
 assert(me.complete and block.shown and block.header.text == "Party quests (6)")
+ns.byID[5].localQuest = true
+refresh()
+assert(not ns.byID[5].shared and block.header.text == "Party quests (7)")
+ns.byID[5].localQuest = false
+refresh()
+assert(block.header.text == "Party quests (6)")
 ns.settings.partySection = false
 refresh()
 assert(not block.shown and personal.y == 0)

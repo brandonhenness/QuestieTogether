@@ -5,6 +5,7 @@ Built for parties of two to five in **World of Warcraft: Forever**. Requires [Qu
 ## Find the next quest together
 
 - **Party quests** groups nearby work in the tracker and map quest log. See what a friend still needs, even if you turned it in weeks ago.
+- **Shared pushpin** keeps one goal first while everyone chooses their own navigation target with the three dots. Click the gold pin to clear it. Turn off **Sync Party Pin** for a personal pin.
 - **Quest chain** tooltips list the known steps between you and a teammate farther along. If someone needs another level to pick up a quest, the tooltip tells you who and the quest moves down the list.
 - **Map markers and nameplates** help you find the right targets. Under the sword or bag, class colors show who needs credit, green checks show who’s done and question marks flag unknown progress.
 - **Movable notifications** show loot, missed kills and completed objectives. Drag the preview in Edit Mode or DaylightUI’s Unlock Frames.

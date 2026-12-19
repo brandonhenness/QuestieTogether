@@ -160,22 +160,62 @@ assert(title.label.text:find("Next") and not title.label.text:find("Mira"))
 ns.settings.focus = false
 draw(0)
 assert(title.label.text == nativeTitle)
+-- A pin belongs to the grouped title, independent of inline notes,
+-- suggestions and the objective fold. The line pool can reuse it at once.
+local pins = {}
+ns.settings.partySection = true
+ns.PartyFocus = {ShouldGroup = function(_, row) return row.mine and ns.settings.partySection end}
+modules.TrackerLayout = {GetMargins = function() return {left = 14, right = 30, buttonSize = 15} end}
+ns.PinButton = {
+    Attach = function(_, host, row, anchor, point, relativePoint, x, y, size)
+        assert(not combat and host.mode == "quest" and y <= 0)
+        if host.altButton and host.altButton:IsShown() then
+            assert(anchor == host and point == "TOPRIGHT" and relativePoint == "TOPLEFT" and x == 0 and size == 10)
+        else
+            assert(anchor == host.label and point == "TOPLEFT" and relativePoint == "TOPRIGHT")
+            assert(x >= 2 and x + size <= 16 and size == 14)
+        end
+        pins[host] = row
+        return host
+    end,
+    Detach = function(_, host) pins[host] = nil end,
+}
+Questie.db.char.collapsedQuests[7] = true
+draw(0)
+assert(pins[title] == byID[7] and title.label.text == nativeTitle)
+title.hidden = true
+draw(0)
+assert(not next(pins))
+title.hidden = false
+draw(0)
+assert(pins[title])
+ns.settings.partySection = false
+draw(0)
+assert(not next(pins))
+Questie.db.char.collapsedQuests[7], ns.settings.partySection = nil, true
+title.altButton = {IsShown = function() return true end}
+draw(0)
+assert(pins[title] and title.label.text == nativeTitle)
+title.altButton = nil
 -- Reused rows, external writers and unavailable internals must be left alone.
 ns.settings.inline = true
 draw(1)
 title.label:SetText("Another addon")
 rows:Hide()
-assert(title.label.text == "Another addon")
+assert(title.label.text == "Another addon" and not next(pins))
 draw(1)
+assert(pins[title] == byID[7])
 title.mode, title.Quest = "zone", nil
 title.label:SetText("A new header")
 lines = {}
 hooks.ResetLinesForChange()
+assert(not next(pins))
 rows:Hide()
 assert(title.label.text == "A new header")
 lines = {line("quest", quest, "Fresh title")}
 draw(1)
+assert(pins[lines[1]] == byID[7])
 modules.TrackerData = nil
 draw(0)
-assert(lines[1].label.text == "Fresh title")
+assert(lines[1].label.text == "Fresh title" and not next(pins))
 print("Questie inline row tests passed")

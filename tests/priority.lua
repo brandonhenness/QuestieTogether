@@ -76,6 +76,45 @@ local function move(where, seconds)
     return ns.Priority:Tick(now)
 end
 
+-- Wenikee Boltbucket (3921) is a delivery with no objective rows. Only
+-- the player has it. A shared objective and a teammate's errand are nearby.
+do
+    local id = 3921
+    local function wenikee() return ns.byID[id] end
+    data[id] = {zoneOrSort = 130, questLevel = 14, sourceItemId = 11142,
+        Objectives = {}, ObjectiveData = {}, Finisher = {NPC = {9316}}}
+    npcs[9316] = {friendly = true, spawns = spawns(100)}
+    mine[id] = {title = "Wenikee Boltbucket", ready = true, objectives = {}}
+    quest(11, 90)
+    quest(12, 80)
+    mine[12] = nil
+    px = 96
+    local rows = refresh()
+    assert(ns.PartyFocus:ShouldGroup(wenikee()) and not wenikee().shared)
+    assert(wenikee().order == 1 and wenikee().band == 0 and wenikee().distance == 4,
+        "A personal turn-in beside Wenikee should precede nearby objectives")
+    assert(ns.Priority:Describe(wenikee()) == "Turn-in nearby" and ns:IsPriority(wenikee()))
+    assert(move(67) == false and wenikee().band == 0) -- 35 yd exit margin
+    assert(move(60) and rows[11].order == 1 and wenikee().band == 1)
+    assert(move(70) and wenikee().order == 1 and wenikee().band == 0)
+    assert(refresh(11)[11].order == 1 and wenikee().order == 2)
+    C_QuestLog.GetQuestTimers = function() return {{questID = 11, questTimer = 60}} end
+    assert(refresh()[11].order == 1 and wenikee().order == 2)
+    C_QuestLog.GetQuestTimers = nil
+    -- A source-item delivery can reach the NPC before the ready flag.
+    mine[id].ready = false
+    assert(refresh()[id].action == "delivery" and wenikee().order == 1)
+    ns.settings.partySection = false
+    assert(refresh()[id].category == 2 and not wenikee().distance and not ns.PartyFocus:ShouldGroup(wenikee()))
+    ns.settings.partySection, ns.settings.localPartyQuests = true, false
+    assert(refresh()[id].order == 1)
+    -- A quest across the border stays outside the local personal group.
+    data[id].zoneOrSort, npcs[9316].spawns = 85, {[85] = {{7, 0}}}
+    assert(refresh()[id].category == 2 and not wenikee().distance and not ns.PartyFocus:ShouldGroup(wenikee()))
+    ns.settings.localPartyQuests, px = true, 0
+    for _, key in ipairs({id, 11, 12}) do mine[key], other[key], data[key] = nil, nil, nil end
+end
+
 -- A nearby teammate's remaining objective outranks a distant shared
 -- quest and chain step, even when you handed it in in another session.
 quest(1, 620)
@@ -89,7 +128,13 @@ quest(4, 610)
 local r = refresh()
 assert(r[2].turnedIn and r[2].distance == 10 and ns:IsPriority(r[2]))
 assert(ns.Priority:Describe(r[2]) == "Objective ~10 yd")
-assert(r[1].category == 2 and r[4].order > r[2].order)
+-- The player's own local objectives participate too. At comparable
+-- distances, a shared quest still wins over work held only by the player.
+assert(r[1].category == 1 and not r[1].shared and r[1].distance == 620)
+assert(r[2].order < r[4].order and r[4].order < r[1].order)
+assert(move(620) and r[4].order == 1 and r[1].order == 2)
+assert(move(420) and r[3].order == 1 and ns:IsPriority(r[3]))
+assert(move(0) and r[2].order == 1)
 -- A confirmed catch-up branch has to belong to different players.
 mine[1], other[1] = nil, mine[1]
 r = refresh()
@@ -302,12 +347,12 @@ levels.player = 20
 data[101].done = true
 assert(not refresh()[101].deferred)
 data[101].done = nil
--- The same two-person party viewed by the holder. Don't relocate a
--- personal quest into the shared group merely because the friend is low.
+-- The holder sees the local quest in Party quests, but a teammate who
+-- cannot accept it still defers the recommendation and gets no credit.
 mine[101], other[101] = other[101], nil
 levels.player, levels.party1, ranges.party1 = 24, 20, 200 * 200
 r = refresh()
-assert(r[101].deferred and not ns.PartyFocus:ShouldGroup(r[101]))
+assert(r[101].deferred and ns.PartyFocus:ShouldGroup(r[101]) and not r[101].shared)
 assert(ns.Priority:Describe(r[101]):find("Mira needs level 22", 1, true))
 -- A second holder makes it shared. An absent third player still needs
 -- to reach the minimum even when far away or if nearby sorting is off.

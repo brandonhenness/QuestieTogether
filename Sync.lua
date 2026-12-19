@@ -22,6 +22,7 @@ local sent, received, failures, lastFailure = 0, 0, 0
 local turnSerial, reports
 local planSerial, nextPlan, tickSends
 local MAX_MATCHES = 4 * MAX_QUESTS
+local pin, nextPin, pinSerial = nil, 0, 0
 
 local function partyChannel()
     if ns.preview or (UnitInBattleground and UnitInBattleground("player")) then return nil end
@@ -124,10 +125,15 @@ local function addNames(aliases, m, peer, realm)
     end
 end
 
+function Sync:ResetPin()
+    pin, nextPin = nil, 0
+    for _, peer in pairs(peers) do peer.pinOffer = nil end
+end
+
 function Sync:SetRoster(members)
     local route = enabled and #members >= 2 and #members <= 5 and partyChannel() or nil
     local updated, aliases = {}, {}
-    local changed = route ~= channel
+    local changed, continuing = route ~= channel, false
     if route then
         local realm = members[1].key:match("%-(.*)$")
         addNames(aliases, members[1], false, realm)
@@ -139,6 +145,8 @@ function Sync:SetRoster(members)
                     nextAsk = p and p.guid == m.guid and p.nextAsk or 0,
                     status = m.online and "waiting" or "offline" }
                 changed = true
+            else
+                continuing = true
             end
             p.unit, p.ambiguous = m.unit, m.ambiguous
             updated[m.key] = p
@@ -148,6 +156,10 @@ function Sync:SetRoster(members)
     for key in pairs(peers) do
         if not updated[key] then changed = true end
     end
+    -- Keep the choice through an ordinary join, never across disband,
+    -- channel changes or replacement of the entire group.
+    if not continuing then self:ResetPin()
+    elseif pin and pin.peer and updated[pin.key] ~= pin.peer then pin.retired = true end
     peers, senders, channel = updated, aliases, route
     if changed then
         sent, received, failures, lastFailure = 0, 0, 0, nil
@@ -231,6 +243,109 @@ local function live(p, now)
     return p.status == "live" and not p.pending and now - p.time <= STALE
 end
 
+-- One party goal, independent of personal navigation. Only an explicit
+-- local action can create an outgoing pin. The author alone repeats it with
+-- full logs, so a late joiner can recover without any relay or echo loop.
+local function pinEnabled()
+    return ns.active and ns.settings and ns.settings.syncPin == true and not ns.preview
+        and channel and channel == partyChannel()
+end
+
+local function held(id)
+    if not id or id == 0 then return false end
+    for i, m in ipairs(ns.members) do
+        if m.online and (m.status == "live" or m.status == "questie") and m.quests and m.quests[id]
+            and (i == 1 or currentMember(peers[m.key])) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Server seconds supply a common clock. Within one second the next click
+-- advances past the last observed choice. Concurrent clicks use the same
+-- roster identity on every client regardless of party slot or packet order.
+local function pinTime()
+    return math.floor(GetServerTime and GetServerTime() or GetTime()) * 1000 + 1
+end
+
+function Sync:SetPin(id)
+    if not pinEnabled() or (issecretvalue and issecretvalue(id)) then return false end
+    if id ~= nil and (not integer(id, MAX_COUNT) or not held(id)) then return false end
+    local me = ns.members[1]
+    -- Do not reuse a stamp if sync is toggled off and on within one second.
+    pinSerial = math.max(pinTime(), pinSerial + 1, pin and pin.revision + 1 or 1)
+    pin = {revision = pinSerial, rank = me.guid or me.key, key = me.key, id = id or 0, dirty = true}
+    return true
+end
+
+local function newer(choice)
+    return not pin or choice.revision > pin.revision or
+        (choice.revision == pin.revision and choice.rank > pin.rank)
+end
+
+local function receivePin(p, stamp, value)
+    local now = GetTime()
+    if not pinEnabled() or not live(p, now) or #stamp > 14 or #value > 8
+        or stamp:sub(1, 1) == "0" or (#value > 1 and value:sub(1, 1) == "0") then return end
+    local revision, id = tonumber(stamp), tonumber(value)
+    if revision > pinTime() + 5000 then return end
+    if pin and pin.peer == p and revision == pin.revision and id == pin.id then
+        pin.seen = now
+        if pin.expired then pin.expired = nil; ns:RequestRefresh() end
+        return
+    end
+    local choice = {revision = revision, id = id, rank = p.guid or p.key, key = p.key, peer = p, seen = now}
+    if not newer(choice) then return end
+    if id ~= 0 and not held(id) then
+        -- Another teammate can be the sole holder. Their snapshot may
+        -- arrive after this one. Do not displace a known pin on speculation.
+        if not p.pinOffer or revision > p.pinOffer.revision or now - p.pinOffer.seen > 30 then
+            p.pinOffer = choice
+        end
+        return
+    end
+    received = received + 1
+    pin = choice
+    ns:RequestRefresh()
+end
+
+local function activePin(now)
+    if not pin or pin.retired or pin.expired then return false end
+    local p = pin.peer
+    return not p or (currentMember(p) and p.status == "live"
+        and now - p.time <= STALE and now - pin.seen <= STALE)
+end
+
+function Sync:ResolvePin()
+    if not pinEnabled() then return ns.pin end
+    local now = GetTime()
+    for _, p in pairs(peers) do
+        local choice = p.pinOffer
+        if choice then
+            if not newer(choice) or now - choice.seen > 30 or not currentMember(p) or not live(p, now) then
+                p.pinOffer = nil
+            elseif held(choice.id) then
+                received = received + 1
+                pin, p.pinOffer = choice, nil
+            end
+        end
+    end
+    if not pin then return ns.pin end
+    if not activePin(now) then return end
+    if held(pin.id) then return pin.id end
+    -- Do not resurrect a handed-in goal if someone picks it up later.
+    -- Keep the revision to block delayed older selections and clears.
+    if pin.id ~= 0 then
+        for _, m in ipairs(ns.members) do if not m.complete then return end end
+        pin.retired = true
+    end
+end
+
+function Sync:PinOwner(id)
+    if pin and id == pin.id and pinEnabled() and activePin(GetTime()) and held(id) then return pin.key end
+end
+
 -- Require complete logs on the normal party channel. Never infer consent
 -- from Questie data, an old snapshot, or an unanswered request.
 function Sync:ExchangeReady(now)
@@ -298,6 +413,10 @@ function Sync:Receive(prefix, message, distribution, sender)
     if prefix ~= self.prefix or not channel or channel ~= distribution or channel ~= partyChannel() then return end
     local p = senderPeer(sender)
     if not currentMember(p) or type(message) ~= "string" or #message > 240 then return end
+    -- Optional 1:6:<revision>:<goal>, zero clears. It cannot be mistaken
+    -- for a snapshot, even by earlier clients on the same protocol.
+    local stamp, goal = message:match("^1:6:(%d+):(%d+)$")
+    if stamp then return receivePin(p, stamp, goal) end
     -- Separate from snapshot revisions. Older clients ignore these records.
     -- The receiver stores a short-lived vote only. It never pushes a quest.
     if message:sub(1, 2) == "1!" then
@@ -405,6 +524,7 @@ local function prepare(now)
     }
     if snapshot then
         full, nextFull, refreshAt = false, now + 8, now + REFRESH
+        if pin and not pin.peer then pin.dirty = true end
     end
 end
 
@@ -460,6 +580,16 @@ local function send(message)
     return false
 end
 
+local function sendPin(now)
+    if not pin or pin.peer or not pin.dirty or pin.retired or now < nextPin or tickSends >= 2
+        or not previous or not pinEnabled() or (pin.id ~= 0 and not held(pin.id)) then return end
+    if send("1:6:" .. pin.revision .. ":" .. pin.id) then
+        pin.dirty, nextPin = nil, now + 1
+    else
+        nextPin = now + 5
+    end
+end
+
 function Sync:Announce(data, now)
     if channel ~= "PARTY" or partyChannel() ~= channel or now < nextPlan or now < retryAt
         or (tickSends or 0) >= 2 then return false end
@@ -499,6 +629,10 @@ function Sync:Tick()
     tickSends = 0
     if not channel or channel ~= partyChannel() then return end
     local now = GetTime()
+    if pin and pin.peer and not pin.retired and not pin.expired and now - pin.seen > STALE then
+        pin.expired = true
+        ns:RequestRefresh()
+    end
     for _, p in pairs(peers) do
         if p.pendingReport and now - p.pendingReport.time > 30 then p.pendingReport = nil end
         if p.turnedIn and now - p.reportTime > STALE then
@@ -526,7 +660,7 @@ function Sync:Tick()
     end
     if not batch and current then prepare(now) end
     if not batch and current then prepareReport(now, sharing) end
-    if not batch then return end
+    if not batch then return sendPin(now) end
     for slot = 1, 2 do
         local i = batch.index
         local part = batch.data:sub((i - 1) * CHUNK + 1, i * CHUNK)
@@ -548,7 +682,7 @@ function Sync:Tick()
             if slot == 1 and previous == current and reports.retryUntil and now <= reports.retryUntil then
                 prepareReport(now, sharing)
             end
-            if not batch then return end
+            if not batch then return sendPin(now) end
         else
             batch.index = i + 1
         end

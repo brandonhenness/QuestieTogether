@@ -13,6 +13,18 @@ local n = {Rows = {}, Clicks = {}, Tracker = {
         state.queue = state.queue + 1
     end,
 }}
+-- Simulate Daylight before the dedicated title-slot API.
+ns.PinButton = {}
+function ns.PinButton:Attach(host, row, anchor, point, relativePoint, x, y, size)
+    assert(host == anchor and point == "TOPRIGHT" and relativePoint == point and x < 0 and y == 0 and size == 15)
+    host.pin = row.id
+end
+function ns.PinButton:Detach(host) host.pin = nil end
+function n.Rows.Paint(f, b)
+    f.block = b
+    f.lines = {title = {label = {SetWidth = function(_, width) f.room = width end}}}
+end
+function n.Rows.Free(f) f.block = nil end
 function n.Clicks.Attach(frame) frame.original = true end
 function n.Clicks.QuestTip(quest) GameTooltip.quest = quest end
 function n.Clicks.OnEnter(f)
@@ -156,6 +168,7 @@ local snap = {groups = {{name = "Woods", quests = {q, ready}}}, achievements = {
 local options = {width = 200, sizes = {header = 15, title = 13, objective = 11, zone = 10}, folds = {}}
 local function measure(txt, size, width)
     assert(width > 0)
+    if state.narrow and txt == "Supper" and width < 170 then return 33 end
     if txt:find("Party") then assert(width == options.width - 24) end
     if txt:find("\n") or (txt:find("Party") and width < 120) then return 28 end
     return size + 3
@@ -333,6 +346,7 @@ local hidden = {id = 14, title = "The Beacon", previewHidden = true}
 dui:Refresh({sample, hidden, missed, earlier}, map)
 list = build()
 assert(#list == 6 and list[2].lines[1].text:find("Preview") and list[3].qtgID == missed.id)
+assert(list[2].qtgRoom and list[3].qtgRoom and not list[5].qtgRoom)
 assert(not difficultyID and list[2].quest.diff[2] == .75 and not list[2].quest.id)
 assert(list[2].lines[2].text == "6/6 Meat\nParty total 12/18" and list[2].lines[2].h == 28)
 assert(list[5].lines[2].obj.text == "Meat" and not state.menu.show({questID = 11}))
@@ -357,6 +371,16 @@ assert(header.label == "Party quests" and list[3].quest == ready and list[4].que
 assert(list[4].key == "quest:11" and list[4].item and list[4].lines[3].text == "Party total 12/18")
 assert(list[5].key == "zone:Woods" and list[5].count == 1 and list[6].quest == solo)
 assert(#zones.groups[1].quests == 2 and #zones.groups[2].quests == 1)
+local pooled = {}
+n.Rows.Paint(pooled, list[4])
+assert(pooled.pin == 11 and pooled.room == options.width - n.Layout.TITLE_X - 18)
+state.narrow, ns.pin = true, 11
+local longer = build(zones)[4]
+assert(longer.qtgPinned and longer.lines[1].h == 33 and longer.lines[2].y == list[4].lines[2].y + 17)
+assert(longer.h == list[4].h + 17 and not list[4].qtgPinned)
+state.narrow, ns.pin = false, nil
+n.Rows.Paint(pooled, list[6])
+assert(not pooled.pin and not list[6].qtgPinned, "A personal quest inherited a party control")
 options.folds[header.id] = true
 list = build(zones)
 assert(#list == 4 and list[2].folded and list[3].key == "zone:Woods" and list[4].quest == solo)
@@ -428,6 +452,12 @@ assert(list[2].count == "3" and list[3].quest == q and list[5].qtgID == earlier.
 sample.order, earlier.order, missed.order = 1, 2, 3
 list = build(zones)
 assert(list[3].quest == q and list[3].item and list[4].qtgID == earlier.id and list[5].quest == ready)
+n.Rows.Paint(pooled, list[4])
+assert(pooled.pin == 13)
+n.Rows.Free(pooled)
+assert(not pooled.pin)
+n.Rows.Paint(pooled, list[5])
+assert(pooled.pin == 12)
 options.frozen = {[11] = 1, [12] = 2, [15] = 3}
 sample.order, missed.order = 3, 1
 list = build(zones)
@@ -493,6 +523,7 @@ assert(#list == 7 and list[2].qtgID == earlier.id and list[3].key == "zone:Woods
 assert(list[4].quest == q and list[6].key == "zone:Fields" and list[7].quest == ready)
 options.zoneNames, q.item = false, nil
 dui:Hide()
+assert(not pooled.pin)
 assert(dui:Status() == "DaylightUI tracker")
 list, height = build()
 assert(#list == 3 and height == total and list[2].lines[2].obj.text == "Meat")

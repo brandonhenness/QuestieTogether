@@ -216,6 +216,129 @@ assert(plain(ns:PartyText(ns.byID[2], 1)) == "Mira Vale needs 2 more")
 assert(plain(ns:PartyText(ns.byID[2])) == "Mira Vale needs 2 more kills")
 assert(entry(first, "2/3 done") and entry(first, "3/5"))
 assert(ns:PartyText(ns.byID[1], 1):find("12/18"))
+-- A click in the default map, OpenMap or DaylightUI changes Blizzard's
+-- super-tracked quest. Follow it through the event and a full QT redraw.
+do
+    local selected, calls, writes, before = 0, 0, 0, #sent
+    local api = Questie.API
+    Questie.db.char = {}
+    Questie.db.profile.trackerFollowSuperTracking = false
+    local function selectQuest(id)
+        selected = id
+        fire("SUPER_TRACKING_CHANGED")
+    end
+    C_SuperTrack = {GetSuperTrackedQuestID = function() return selected end,
+        SetSuperTrackedQuestID = function(id) writes = writes + 1; selectQuest(id) end}
+    function api.SetFocusQuest(id)
+        assert(ns.byID[id].mine)
+        calls = calls + 1
+        Questie.db.char.TrackerFocus = id
+        if selected ~= id then selectQuest(id) end
+        return true
+    end
+    function api.ClearFocusQuest()
+        calls = calls + 1
+        if selected == Questie.db.char.TrackerFocus then selectQuest(0) end
+        Questie.db.char.TrackerFocus = nil
+        return true
+    end
+    local function checkFocus(id, pin)
+        advance(.3)
+        assert(ns.pin == pin and ns.PartyFocus:FocusedID() == id)
+        assert(Questie.db.char.TrackerFocus == id and selected == (id or 0))
+        if pin then assert(ns.rows[1].id == pin and ns.rows[1].rank == 0)
+        else assert(ns.rows[1].rank ~= 0) end
+    end
+    selectQuest(1)
+    checkFocus(1)
+    selectQuest(1)
+    checkFocus(1)
+    assert(calls == 1 and writes == 0, "A repeated map event issued another focus request")
+    local secret = issecretvalue
+    issecretvalue = function(value) return value == "protected" end
+    selectQuest("protected")
+    advance(.3)
+    assert(not ns.pin and ns.PartyFocus:FocusedID() == 1 and calls == 1 and writes == 0)
+    issecretvalue = secret
+    selectQuest(0)
+    selectQuest(2)
+    checkFocus(2)
+    assert(calls == 2, "Switching quests must not apply the intermediate clear")
+    assert(#sent == before, "Navigation must not transmit a party pin")
+    ns:Open(1)
+    entry(menu, "Pin party goal").func()
+    checkFocus(2, 1)
+    advance(.8)
+    local stamp = tonumber(assert(sent[#sent]:match("^1:6:(%d+):1$")))
+    assert(#sent == before + 1 and calls == 2 and writes == 0)
+    selectQuest(0)
+    checkFocus(nil, 1)
+    selectQuest(2)
+    checkFocus(2, 1)
+    ns:Open(1)
+    local stale = entry(menu, "Unpin party goal")
+    packet("Rowan Moss", "1:6:" .. (stamp + 1) .. ":2")
+    checkFocus(2, 2)
+    stale.func()
+    checkFocus(2, 2)
+    assert(#sent == before + 1 and ns.Sync:PinOwner(2) == ns.members[2].key)
+    ns:Open(2)
+    entry(menu, "Unpin party goal").func()
+    checkFocus(2)
+    advance(.8)
+    assert(#sent == before + 2 and sent[#sent]:match("^1:6:%d+:0$"))
+    assert(calls == 4 and writes == 0)
+    selectQuest(0)
+    checkFocus(nil)
+    assert(calls == 5 and writes == 0)
+    assert(Questie.db.profile.trackerFollowSuperTracking == false)
+
+    -- The tracker has already selected this quest. Don't ask it to do
+    -- the work twice, and don't make game calls in combat.
+    local unlocked = InCombatLockdown
+    InCombatLockdown = function() return true end
+    Questie.db.char.TrackerFocus = 1
+    selectQuest(1)
+    advance(.2)
+    assert(not ns.pin and calls == 5)
+    InCombatLockdown = unlocked
+    fire("PLAYER_REGEN_ENABLED")
+    advance(.4)
+    checkFocus(1)
+    assert(calls == 5)
+    Questie.db.char.TrackerFocus = nil
+    selectQuest(0)
+    checkFocus(nil)
+    -- With no Questie map data QT can still point Blizzard's arrow at an
+    -- accepted quest without adding a watch or moving the party goal.
+    selectQuest(2)
+    checkFocus(2)
+    api.SetFocusQuest = function() return false end
+    selectQuest(1)
+    advance(.3)
+    assert(not ns.pin and ns.PartyFocus:FocusedID() == 1 and selected == 1 and not Questie.db.char.TrackerFocus)
+    selectQuest(0)
+    checkFocus(nil)
+    ns.PartyFocus:Toggle(ns.byID[1], true)
+    advance(.3)
+    assert(not ns.pin and ns.PartyFocus:FocusedID() == 1 and selected == 1 and writes == 1)
+    ns.PartyFocus:Toggle(ns.byID[1], true)
+    advance(.3)
+    assert(not ns.pin and selected == 0 and writes == 2 and #sent == before + 2)
+    -- Private pins never go out, even when sync is turned on again.
+    proxies.QuestieTogether_syncPin.set(false)
+    ns:SetPartyPin(ns.byID[1], true)
+    packet("Mira Vale", "1:6:" .. (stamp + 100) .. ":2")
+    advance(1)
+    checkFocus(nil, 1)
+    assert(#sent == before + 2 and writes == 2)
+    proxies.QuestieTogether_syncPin.set(true)
+    advance(1.2)
+    checkFocus(nil)
+    for i = before + 3, #sent do assert(not sent[i]:match("^1:6:")) end
+    C_SuperTrack, api.SetFocusQuest, api.ClearFocusQuest, Questie.db.char = nil, nil, nil, nil
+    Questie.db.profile.trackerFollowSuperTracking = nil
+end
 -- A local sample can be viewed during a real session without changing
 -- the party, triggering an offer or sending a fresh snapshot.
 local traffic, liveRows = #sent, ns.rows
@@ -421,6 +544,28 @@ here = 17
 fire("ZONE_CHANGED_NEW_AREA")
 advance(2.4)
 assert(ns.pin == 1 and ns.session == session and ns.byID[2].outOfArea and ns:IsPriority(ns.byID[1]))
+-- Crossing the cave boundary can change only the subzone, without a new
+-- quest, roster event or instance loading screen.
+local previousZone = modules.QuestieDB.QueryQuestSingle
+modules.QuestieDB.QueryQuestSingle = function(id, key)
+    if id == 2 and key == "zoneOrSort" then return 718 end
+    return previousZone(id, key)
+end
+local previousInstance = IsInInstance
+function IsInInstance() return false end
+function GetRealZoneText() return "The Wailing Caverns" end
+function GetSubZoneText() return "Cavern of Mists" end
+here = 10073
+fire("ZONE_CHANGED_INDOORS")
+advance(.4)
+assert(ns.PartyFocus:ShouldGroup(ns.byID[2]) and not ns.byID[2].localQuest)
+assert(ns.byID[1].outOfArea and ns.pin == 1)
+command("status 2")
+assert(table.concat(chat, " "):find("Dungeon entrance"))
+here, GetRealZoneText, GetSubZoneText, IsInInstance = 17, nil, nil, previousInstance
+fire("ZONE_CHANGED")
+advance(.4)
+assert(ns.byID[2].outOfArea and not ns.byID[2].entranceQuest and ns:IsPriority(ns.byID[1]))
 modules.ZoneDB, modules.QuestiePlayer, modules.QuestieDB = nil, nil, nil
 -- An incomplete scan retried without another event must settle, even
 -- after a zone crossing. A permanent hole must not start a busy loop.
@@ -505,7 +650,7 @@ assert(not ns.Sync:Get("Rowan Moss")[442], "Inferred membership entered the peer
 holding = false
 fire("UNIT_QUEST_LOG_CHANGED", "party1")
 advance(.4)
-assert(not ns.byID[442].shared)
+assert(not ns.byID[442].shared and ns.PartyFocus:ShouldGroup(ns.byID[442]))
 packet("Rowan Moss", "1:801:3:1:1:442,0,1.0.1")
 advance(.4)
 assert(ns.byID[442].main.count == "0/2" and ns.PartyFocus:ShouldGroup(ns.byID[442]))
@@ -545,4 +690,69 @@ grouped = false
 fire("GROUP_ROSTER_UPDATE")
 advance(3)
 assert(not ns.active and not next(ns.byID) and #queue == 0)
+
+-- Wailing Caverns. One synced teammate, one cached Questie report and two
+-- players known only to the same party progress API Questie's hover uses.
+do
+    local id, inside, visible, reads = 962, true, true, 0
+    local names = {player="Ivy Leaf", party1="Rowan Moss", party2="Mira Vale", party3="Pat Ash", party4="Kai Pine"}
+    function GetNumGroupMembers() return 5 end
+    function GetUnitName(unit) return names[unit] end
+    function IsInInstance() return inside, inside and "party" or "none" end
+    function C_QuestLog.GetNumQuestLogEntries() return 1, 1 end
+    function C_QuestLog.GetInfo(i) if i == 1 then return {questID=id, title="Serpentbloom"} end end
+    function C_QuestLog.GetQuestObjectives()
+        return {{type="item", numFulfilled=0, numRequired=10, text="0/10 Serpentbloom"}}
+    end
+    function C_QuestLog.IsOnQuest(qid) return qid == id end
+    function C_QuestLog.IsUnitOnQuest() return false end
+    comms.remoteQuestLogs = {[id] = {["Mira Vale"] = {{type="i", fulfilled=2, required=10}}}}
+    C_TooltipInfo = {GetQuestPartyProgress = function(qid, omitTitle, ignorePlayer)
+        assert(qid == id and omitTitle and not ignorePlayer)
+        reads = reads + 1
+        if not visible then return end
+        local lines = {}
+        for _, unit in ipairs({"player", "party1", "party2", "party3", "party4"}) do
+            lines[#lines + 1] = {type=1, guid=UnitGUID(unit), leftText=names[unit]}
+            lines[#lines + 1] = {type=2, numFulfilled=unit == "party4" and 2 or 0, numRequired=10}
+        end
+        return {lines=lines}
+    end}
+    grouped = true
+    fire("GROUP_ROSTER_UPDATE")
+    packet("Rowan Moss", "1:901:1:1:1:962,0,1.0.10")
+    advance(.4)
+    local function check(expected)
+        local row = assert(ns.byID[id])
+        local actual = plain(ns:PartyText(row, 1))
+        assert(actual == expected, "Serpentbloom showed " .. actual .. " instead of " .. expected)
+        return row
+    end
+    local row = check("Party total 2/50")
+    assert(reads == 1 and row.holders == 5 and row.main.reporting == 5 and not row.partial)
+    assert(row.players[2].source == "live" and row.players[3].source == "native")
+    assert(row.main.values["Mira Vale"].have == 0 and row.main.values["Kai Pine"].have == 2)
+    -- The same reports are valid outside the portal, even if membership lags.
+    inside = false
+    fire("UNIT_QUEST_LOG_CHANGED", "party4")
+    advance(.4)
+    check("Party total 2/50")
+    assert(reads == 2)
+    -- Do not retain old tooltip data or assume the other two have zero.
+    inside, visible = true, false
+    fire("UNIT_QUEST_LOG_CHANGED", "party4")
+    advance(.4)
+    assert(check("3 players  2/30 *").holders == 3)
+    -- A lost QT revision must never be used as a current count. A new
+    -- Blizzard report can still supply that player's own objective.
+    visible = true
+    packet("Rowan Moss", "1:903:3:1:1:962,0,1.9.10")
+    advance(.4)
+    assert(check("Party total 2/50").players[2].source == "native")
+    assert(select(2, ns.Sync:Get("Rowan Moss")) == "stale")
+    grouped = false
+    fire("GROUP_ROSTER_UPDATE")
+    advance(3)
+    assert(not ns.active and not next(ns.byID) and #queue == 0)
+end
 print("Manifest, settings, UI and multiplayer session passed")

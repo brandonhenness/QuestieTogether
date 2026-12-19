@@ -38,6 +38,20 @@ function ns:Module(name) if name == "QuestieLib" then return lib end end
 function ns:PartyText() return "Mira needs 2 more" end
 function ns:SampleText(row) return self:PartyText(row) end
 function ns:Open(id) self.opened = id end
+function ns:RequestRefresh() self.refreshes = (self.refreshes or 0) + 1 end
+assert(loadfile(QuestieTogetherRoot .. "/PinButton.lua"))("QuestieTogether", ns)
+local controls = {}
+local attach = ns.PinButton.Attach
+function ns.PinButton:Attach(host, ...)
+    local button = attach(self, host, ...)
+    controls[host] = button
+    return button
+end
+local function pinFor(f)
+    for holder, button in pairs(controls) do
+        if (holder == f or holder:GetParent() == f) and button:IsShown() and button.id then return button end
+    end
+end
 assert(loadfile(QuestieTogetherRoot .. "/PartyFocus.lua"))("QuestieTogether", ns)
 assert(loadfile(QuestieTogetherRoot .. "/DaylightJournal.lua"))("QuestieTogether", ns)
 
@@ -54,6 +68,33 @@ local header = assert(Tr.frames["section:qtg:party"])
 assert(header.block.count == "2" and header.block.y < Tr.frames["quest:1"].block.y)
 local peer = assert(Tr.frames["qtg:5"])
 assert(peer.block.lines[2].text == "Mira needs 2 more" and not Tr.frames["quest:5"])
+local mine = Tr.frames["quest:1"]
+local minePin, peerPin = assert(pinFor(mine)), assert(pinFor(peer))
+assert(minePin.id == 1 and peerPin.id == 5 and not pinFor(Tr.frames["quest:4"]))
+assert(minePin:GetWidth() == 15 and peerPin:GetWidth() == 15)
+assert(peer.lines.title.label:GetWidth() == peer.block.qtgRoom)
+if stub.quests.Layout.SlotsRoom then
+    assert(minePin:GetParent() == mine.lines.title.slots["QuestieTogether:partyPin"])
+else
+    assert(minePin:GetParent() == mine and mine.lines.title.label:GetWidth() == mine.block.qtgRoom)
+end
+peerPin:Click()
+assert(ns.pin == 5 and not ns.opened and not world.Calls("track")[1])
+peerPin:Click()
+assert(not ns.pin and ns.refreshes == 2)
+-- A remote pin can land on the first row without changing quest order.
+ns.pin = 1
+ns.Daylight:Refresh(ns.rows, ns.byID)
+stub.RunTimers()
+assert(minePin.icon:GetTexCoord() == .5 and peerPin.icon:GetTexCoord() == 0)
+ns.pin = nil
+ns.Daylight:Refresh(ns.rows, ns.byID)
+stub.RunTimers()
+assert(minePin.icon:GetTexCoord() == 0)
+ns.session = {}
+ns.Daylight:Refresh(ns.rows, ns.byID)
+stub.RunTimers()
+assert(minePin.session == ns.session and peerPin.session == ns.session)
 -- The real painter should use level difficulty, even with no nearby sort,
 -- then honor a custom single title color without granting local controls.
 local function checkTitle(expected)
@@ -111,6 +152,7 @@ assert(Tr.frames["zone:Elwynn Forest"].block.folded and Tr.frames["quest:4"])
 header:Click()
 stub.RunTimers()
 assert(not Tr.frames["quest:1"] and not Tr.frames["qtg:5"] and ns.Daylight:Status():find("folded"))
+assert(not minePin.id and not peerPin.id, "A released tracker row kept its pin")
 assert(ns.Daylight:Exclusion(1):find("folded"))
 header:Click()
 stub.RunTimers()
@@ -148,6 +190,23 @@ ns.DaylightJournal:Refresh()
 local pieces = expect(grouped)
 assert(pieces[1].zone == "Party quests" and pieces[2].quest.id == 1 and pieces[3].quest.id == 3)
 assert(not pieces[4].quest and not pieces[4].zone)
+local journalMine, journalPeer = assert(pinFor(pieces[2])), assert(pinFor(pieces[4]))
+assert(journalMine.id == 1 and pinFor(pieces[3]).id == 3 and journalPeer.id == 5)
+assert(not pinFor(pieces[6]) and select(4, pieces[2].prog:GetPoint(1)) == -23)
+journalMine:Click()
+assert(ns.pin == 1 and not ns.opened and host.S.page == "list")
+journalPeer:Click()
+assert(ns.pin == 5 and not ns.opened and not world.Calls("track")[1])
+ns.DaylightJournal:Refresh()
+pieces = expect("zone:Party quests, qtg:5, quest:1, quest:3, " .. remaining)
+pinFor(pieces[4]):Click()
+assert(ns.pin == 3)
+ns.DaylightJournal:Refresh()
+pieces = expect("zone:Party quests, quest:3, quest:1, qtg:5, " .. remaining)
+pinFor(pieces[2]):Click()
+assert(not ns.pin)
+ns.DaylightJournal:Refresh()
+pieces = expect(grouped)
 pieces[4]:Click()
 assert(ns.opened == 5)
 
@@ -166,6 +225,7 @@ pieces = expect(grouped)
 pieces[1]:Click()
 pieces = expect("zone:Party quests, " .. remaining)
 assert(pieces[1].count:GetText() == "3")
+assert(not journalPeer.id and not journalMine.id, "A folded journal leaked its pins")
 pieces[1]:Click()
 expect(grouped)
 
@@ -174,10 +234,24 @@ ns.byID[1].outOfArea, ns.byID[3].outOfArea = true, true
 ns.DaylightJournal:Refresh()
 expect("section:Party quests, qtg:5, " .. regular)
 
+-- The owner's local quest belongs beside the teammate's quest even
+-- when its original zone is folded. Retain the native tracker button.
+local own = {id = 2, mine = true, localQuest = true}
+ns.byID[2], ns.rows[#ns.rows + 1] = own, own
+ns.Daylight:Refresh(ns.rows, ns.byID)
+ns.DaylightJournal:Refresh()
+expect("zone:Party quests, quest:2, qtg:5, zone:Elwynn Forest, quest:1, zone:Westfall, quest:3, quest:4")
+assert(Tr.frames["section:qtg:party"].block.count == "2" and Tr.frames["quest:2"])
+assert(not Tr.frames["qtg:2"] and not own.shared)
+
 ns.active, ns.rows, ns.byID = false, {}, {}
 ns.Daylight:Hide()
 ns.DaylightJournal:Refresh()
 expect(regular)
 assert(not Tr.frames["section:qtg:party"] and not Tr.frames["quest:1"])
 assert(Tr.frames["zone:Elwynn Forest"].block.folded)
+for _, b in pairs(controls) do assert(not b.id and not b:IsShown(), "A recycled row kept its pin") end
+for _, b in ipairs(list.stack.pieces) do
+    if b.quest then assert(select(4, b.prog:GetPoint(1)) == -6) end
+end
 print("DaylightUI native journal grouping, quest actions, fold and cleanup passed")

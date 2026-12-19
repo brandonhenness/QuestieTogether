@@ -4,7 +4,7 @@ ns.Config = Config
 local defaults = {
     enabled = true, partySection = true, keepFinishedChains = true, localPartyQuests = true, nearby = true, inline = true, focus = true,
     toasts = true, nameplates = true, classMarks = true, completionChecks = true, partyPins = true, priority = "catchup",
-    shareTurnIns = true, autoShare = false, autoAccept = false,
+    syncPin = true, shareTurnIns = true, autoShare = false, autoAccept = false,
 }
 local legend, hints = {}, {}
 ns.NameplateColors = {}
@@ -24,12 +24,12 @@ for i, cue in ipairs({
     hints[i] = color .. cue[2] .. "|r  " .. cue[3]
 end
 local nameplateLegend = table.concat(legend, "  ·  ")
-local nameplateHint = "The glow shows who needs the kill or drop. Your mark comes first on the left, followed by party slots 1–4.\n\n"
+local nameplateHint = "The glow shows who needs the kill or drop. Read marks from left to right in party frame order, including role sorting. If DaylightUI hides your frame, your mark comes first.\n\n"
     .. table.concat(hints, "\n") .. "\n\nEnable the corresponding quest icons under Questie → Nameplates."
 local options = {
     {"enabled", "Enable Party Quests", "Exchange active quest IDs and objective counts with your party. Turning this off also stops alerts and automatic sharing."},
     {"partySection", "Group Shared Quests at the Top",
-        "Include teammates' quests, even ones you've already turned in, alongside shared quests and catch-up steps. The log also lists untracked shared quests.\n\n" ..
+        "Include local quests even when you're the only one who has them. Teammates' quests also appear here, including ones you've already turned in. The quest log includes untracked quests.\n\n" ..
         "WoW or Questie can identify shared quests even when only you use Questie Together. Turn this off to group quests by zone again. Party progress and next-quest suggestions have separate settings."},
     {"keepFinishedChains", "Keep Finished Party Chains",
         "If a teammate finishes a chain while you're catching up, keep your remaining steps in Party quests for this group."},
@@ -40,6 +40,8 @@ local options = {
         "Difficult fights can move down based on party level and recommended group size. Turn this off to use party priorities alone."},
     {"inline", "Show Party Progress", "Show totals, missed credit and confirmed past turn-ins in the tracker, on map objectives and when hovering quests in the map log."},
     {"focus", "Suggest the Next Quest", "Highlight the next party goal. Turning this off keeps the tracker order."},
+    {"syncPin", "Sync Party Pin",
+        "Share one pinned quest with teammates using Questie Together. Anyone can move or clear the pin. Each player's navigation and quest filters stay personal.\n\nTurn this off to pin quests just for yourself."},
     {"toasts", "Show Progress Notifications", "Show contributions, completed quests and share requests. Move the sample in HUD Edit Mode or DaylightUI's Unlock Frames. Right-click it to reset."},
     {"priority", "Quest Priority", "Choose which party goals come first at similar distances and difficulty. Quests a teammate is too low to accept move down until they reach the minimum level. Pin a quest to do it now.",
         {{"catchup", "Catch up on earlier steps"}, {"shared", "Shared by everyone first"}}},
@@ -132,7 +134,7 @@ local actions = {
 }
 local sections = {
     {label = "Party quests", keys = {"enabled"}},
-    {label = "Tracker and map", keys = {"partySection", "keepFinishedChains", "localPartyQuests", "nearby", "inline", "focus", "priority", "nameplates", "classMarks", "completionChecks", "partyPins"}},
+    {label = "Tracker and map", keys = {"partySection", "keepFinishedChains", "localPartyQuests", "nearby", "inline", "focus", "syncPin", "priority", "nameplates", "classMarks", "completionChecks", "partyPins"}},
     {label = "Notifications", keys = {"toasts", "test", "move", "reset"}},
     {label = "Quest sharing", keys = {"shareTurnIns", "autoShare", "autoAccept", "stop"}},
     {label = "Party tools", keys = {"quests", "preview", "refresh", "status"}},
@@ -183,7 +185,7 @@ local function partyPage()
         else
             control.enabled = optionPredicate(key)
             if key == "partySection" or key == "keepFinishedChains" or key == "localPartyQuests" or key == "nearby"
-                or key == "classMarks" or key == "completionChecks" or key == "partyPins" or key == "shareTurnIns" then
+                or key == "classMarks" or key == "completionChecks" or key == "partyPins" or key == "shareTurnIns" or key == "syncPin" then
                 control.width = "full"
             elseif key == "nameplates" then
                 control.width = "full"
@@ -233,6 +235,10 @@ function Config:Set(key, value, source)
             ns.Alerts:Reset()
         end
         ns:UpdateRoster()
+    elseif key == "syncPin" and not ns.preview then
+        ns.pin = nil
+        ns.Sync:ResetPin()
+        if value and ns.active then ns.Sync:Resync() end
     elseif key == "autoShare" and not value then ns.Sharing:Stop()
     elseif key == "autoShare" and value and ns.Exchange then ns.Exchange:Resume()
     elseif key == "toasts" and not value then ns.Alerts:Reset() end

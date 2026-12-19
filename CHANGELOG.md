@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.1.0-beta.11 · December 18, 2026
+
+This release includes local builds 4 through 10. See [what changed since Beta 3](docs/beta.11.md).
+
+- Fixed dungeon party totals that missed teammates visible in Questie's tooltip. With five players on Serpentbloom, four at 0/10 and one at 2/10, the tracker now shows **Party total 2/50**.
+- Verified WoW counters can fill gaps when a teammate's quest list is missing or delayed. If only three players have readable counts and the others are unknown, the tracker labels the subtotal **3 players 2/30 \***.
+
+## 0.1.0-beta.10 · Local build
+
+- Marks under the sword and bag on nameplates and the target frame follow Blizzard's compact party frames and DaylightUI's role sorting. Your mark moves with your role. If DaylightUI hides your own frame, your mark stays first.
+
+## 0.1.0-beta.9 · Local build
+
+- Wailing Caverns quests now appear in **Party quests** in the entrance cave, including the Cavern of Mists. This works when WoW reports the Kalimdor map before you cross the instance portal. The entrance by itself does not trigger automatic quest offers.
+
+## 0.1.0-beta.8 · Local build
+
+- Click the silver pushpin beside a party quest on the tracker or in the map log to keep it first. Click the gold pin to clear it. The three-dot button controls your own navigation independently.
+- Teammates with **Sync Party Pin** enabled share one goal. Anyone can change it, including for quests held by a single teammate. Hover the pin to see who chose the goal. Turn off syncing in tracker settings for a personal pin.
+- Questie and DaylightUI keep each player's zone filters, quest watches and navigation target. Older clients ignore the new pin messages.
+
+## 0.1.0-beta.7 · Local build
+
+- While grouped, focusing a quest on the map or tracker pins it at the top of **Party quests**. Clearing focus restores the normal ordering. Pinning an accepted quest from the party menu also updates navigation.
+- Click a blue three-dot party marker to focus it. The marker turns gold and its search area stays visible. Click again to clear it. Right-click for party actions, or Shift-click in OpenMap's stitched view.
+- Focusing a quest only a teammate holds leaves your personal navigation target and watch list alone. The default map's party list returns to page one when you pin a visible quest.
+
+## 0.1.0-beta.6 · Local build
+
+- Nearby sorting now includes local quests in **Party quests** even when you are the only holder. Standing beside Wenikee Boltbucket with the delivery ready moves it above ordinary objectives. Pins and urgent timers still come first.
+
+## 0.1.0-beta.5 · Local build
+
+- Questie's tracker and QT's party map pins now show one row per objective with the party count on the right. When progress differs, look below that objective for the players who need credit.
+- Completed totals turn green. The map footer now reads **Estimated search area**. Questie's original title, sharing shortcut and quest chain details stay available.
+- The tracker keeps Questie's original progress lines when the game restricts them, another addon has extended the tooltip or a newer count hasn't synced yet.
+
+## 0.1.0-beta.4 · Local build
+
+- While grouped, quests in your current area now appear in **Party quests** even when you're the only one who has them. This includes Torek's Assault in Ashenvale.
+- Questie and DaylightUI keep the original quest controls and tracking filters. A quest appearing in the group does not give other players credit or trigger an automatic offer.
+
 ## 0.1.0-beta.3 · December 18, 2026
 
 - Quests only your teammates have now use your character's difficulty colors in both the Questie and DaylightUI trackers, including quests you already turned in.

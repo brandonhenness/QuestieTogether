@@ -228,9 +228,10 @@ comms.remoteQuestLogs = {[30] = {["Mira Vale-Actual"] = {
     {type = "i", fulfilled = 1, required = 8}, {type = "m", fulfilled = 3, required = 10},
 }}}
 modules.QuestieComms = comms
-local calls, inside, data = 0, false
+local calls, otherCalls, membershipCalls, inside, data = 0, 0, 0, false
 function IsInInstance() return inside end
 function C_QuestLog.IsUnitOnQuest(unit, id)
+    membershipCalls = membershipCalls + 1
     assert(not inside)
     return id == 30 and unit == "party2"
 end
@@ -239,8 +240,9 @@ TooltipUtil = {SurfaceArgs = function(t)
     for k, v in pairs(t.args or {}) do t[k] = v end
 end}
 C_TooltipInfo = {GetQuestPartyProgress = function(id, omitTitle, ignorePlayer)
+    if id == 31 then otherCalls = otherCalls + 1 return end
     calls = calls + 1
-    assert(not inside and id == 30 and omitTitle and not ignorePlayer)
+    assert(id == 30 and omitTitle and not ignorePlayer)
     if data == "error" then error("unavailable") end
     return data
 end}
@@ -256,7 +258,7 @@ data = {args = {lines = {
 local snapshot = {}
 local q1 = adapter:Fallback(first, localLog, snapshot)[30]
 local q2 = adapter:Fallback(second, localLog, snapshot)[30]
-assert(calls == 1 and q1.source == "native" and q2.source == "native")
+assert(calls == 1 and otherCalls == 1 and q1.source == "native" and q2.source == "native")
 assert(q1.objectives[1].have == 8 and q1.objectives[2].done and not q1.ready)
 assert(q2.objectives[1].kind == "item" and q2.objectives[1].have == 0)
 assert(q2.objectives[2].kind == "monster" and q2.objectives[2].have == 2 and not q2.objectives[2].done)
@@ -285,15 +287,33 @@ for _, value in ipairs({
     assert(q2.source == "membership" and not q2.ready and not q2.objectives[1])
 end
 local before = calls
+local previousMembership = membershipCalls
 inside = true
 assert(not adapter:ConfirmsQuest("party2", 30))
-assert(not adapter:Fallback(second, localLog))
-assert(adapter:Fallback(first, localLog)[30].source == "questie" and calls == before)
+-- Public GUID and objective rows are usable inside instances even with no
+-- independent membership API. One bad row must not erase another player.
+data = {lines = {player("P2"), objective(0, 8), objective(2, 10),
+    player("P1"), objective(secret, 8), objective(3, 10)}}
+snapshot = {}
+q2 = adapter:Fallback(second, localLog, snapshot)[30]
+q1 = adapter:Fallback(first, localLog, snapshot)[30]
+assert(q2.source == "native" and q2.objectives[1].have == 0 and q2.objectives[2].have == 2)
+assert(q1.source == "questie" and calls == before + 1)
+data = "error"
+snapshot = {}
+assert(not adapter:Fallback(second, localLog, snapshot))
+assert(adapter:Fallback(first, localLog, snapshot)[30].source == "questie" and calls == before + 2)
+assert(membershipCalls == previousMembership)
+before = calls
 inside = false
 assert(adapter:ConfirmsQuest("party2", 30) and not adapter:ConfirmsQuest("party1", 30))
 local isOnQuest = C_QuestLog.IsUnitOnQuest
 C_QuestLog.IsUnitOnQuest = function() return secret end
 assert(not adapter:ConfirmsQuest("party2", 30))
+data = {lines = {player("P2"), objective(1, 8), objective(2, 10)}}
+assert(adapter:Fallback(second, localLog)[30].source == "native")
+assert(not adapter:Fallback({guid=secret, unit="party2"}, localLog))
+before = calls
 C_QuestLog.IsUnitOnQuest = isOnQuest
 modules.QuestieCompat = {IsQuestSequenced = function(id) return id == 30 end}
 assert(adapter:Fallback(second, localLog)[30].source == "membership" and calls == before)
@@ -302,13 +322,17 @@ data = {lines = {player("P2"), objective(1, 8), objective(2, 10)}}
 assert(adapter:Fallback(second, localLog)[30].source == "native" and calls == before + 1)
 -- A partial synced log can gain a confirmed shared objective for display
 -- without altering protocol state, overriding a turn-in or trusting cache.
+inside = true
 local direct = {[31] = {ready = true, objectives = {}}}
 local supplemented = adapter:Fallback(second, localLog, {}, direct)
 assert(supplemented[30].source == "native" and supplemented[31] == direct[31] and not direct[30])
 assert(adapter:Fallback(first, localLog, {}, direct) == direct)
+before = calls
 assert(adapter:Fallback(second, localLog, {}, direct, {[30] = true}) == direct)
 direct[30] = {ready = true, objectives = {}}
 assert(adapter:Fallback(second, localLog, {}, direct) == direct and direct[30].ready)
+assert(calls == before, "never read over a direct report or confirmed turn-in")
+inside = false
 
 -- Forever's tuple APIs yield first name and surname. Using the second return
 -- as a realm prevents the transport from recognizing bare "First Last" senders.

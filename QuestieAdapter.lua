@@ -264,6 +264,10 @@ end
 local function partyProgress(id, expected)
     local types = Enum and Enum.TooltipDataLineType
     if not types or not types.QuestPlayer or not types.QuestObjective or not expected[1] then return end
+    -- A missing quota cannot pass the full-sequence check below.
+    for _, obj in ipairs(expected) do
+        if not obj.need or obj.need <= 0 then return end
+    end
     local compat = ns:Module("QuestieCompat")
     if compat and compat.IsQuestSequenced and read(compat.IsQuestSequenced, id) ~= false then return end
     local data = read(C_TooltipInfo and C_TooltipInfo.GetQuestPartyProgress, id, true, false)
@@ -317,16 +321,37 @@ local function report(raw, localQuest)
     if counted then return list end
 end
 
--- Only a positive WoW membership check can fill a gap in a QT snapshot.
+-- Questie's tracker can show public objective counts inside a dungeon and
+-- before IsUnitOnQuest catches up. Match those counts to the roster directly.
+-- Share a single read (including a failed read) per quest for this refresh.
+function Adapter:NativeQuests(member, mine, cache, snapshot, turnedIn)
+    local guid = clean(member.guid)
+    if type(guid) ~= "string" or guid == "" then return end
+    cache = cache or {}
+    local quests
+    for id, quest in pairs(mine) do
+        if not (snapshot and snapshot[id] or turnedIn and turnedIn[id]) then
+            if cache[id] == nil then
+                cache[id] = read(partyProgress, id, quest.objectives) or false
+            end
+            local list = cache[id] and cache[id][guid]
+            if list then
+                quests = quests or {}
+                quests[id] = {objectives = list, source = "native"}
+            end
+        end
+    end
+    return quests
+end
+
 -- Direct entries and reported turn-ins always win. Keep derived entries
 -- separate so the next refresh cannot treat a prior inference as live data.
 function Adapter:Fallback(member, mine, cache, snapshot, turnedIn)
-    cache = cache or {}
     local comms = ns:Module("QuestieComms")
-    local quests = {}
+    local quests = self:NativeQuests(member, mine, cache, snapshot, turnedIn) or {}
     if not snapshot and comms and readable(comms.remoteQuestLogs) then
         for id in pairs(comms.remoteQuestLogs) do
-            if validID(id) then
+            if validID(id) and not quests[id] then
                 local raw = read(comms.GetQuest, comms, id, member.key)
                 if not raw and member.qualified and member.qualified ~= member.key and member.qualified ~= member.name then
                     raw = read(comms.GetQuest, comms, id, member.qualified)
@@ -347,19 +372,10 @@ function Adapter:Fallback(member, mine, cache, snapshot, turnedIn)
         end
     end
     if not IsInInstance or read(IsInInstance) == false then
-        local guid = clean(member.guid)
-        for id, quest in pairs(mine) do
-            if not (snapshot and snapshot[id] or turnedIn and turnedIn[id]) and
-                (quests[id] or read(C_QuestLog and C_QuestLog.IsUnitOnQuest, member.unit, id) == true) then
-                if type(guid) == "string" and guid ~= "" and cache[id] == nil then
-                    cache[id] = read(partyProgress, id, quest.objectives) or false
-                end
-                local list = cache[id] and cache[id][guid]
-                if list then
-                    quests[id] = {objectives = list, source = "native"}
-                elseif not quests[id] then
-                    quests[id] = {objectives = {}, source = "membership"}
-                end
+        for id in pairs(mine) do
+            if not (quests[id] or snapshot and snapshot[id] or turnedIn and turnedIn[id])
+                and read(C_QuestLog and C_QuestLog.IsUnitOnQuest, member.unit, id) == true then
+                quests[id] = {objectives = {}, source = "membership"}
             end
         end
     end

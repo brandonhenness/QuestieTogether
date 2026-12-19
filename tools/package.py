@@ -14,7 +14,14 @@ COMPANION = ADDON + "_DaylightUI"
 def _read(path: Path) -> bytes:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"Missing or linked runtime file: {path}")
-    data = path.read_bytes().replace(b"\r\n", b"\n")
+    data = path.read_bytes()
+    if path.suffix == ".tga":
+        # The pushpin sprite has two 32px cells in uncompressed BGRA.
+        # Never perform text newline conversion on its pixel data.
+        if len(data) != 18 + 64 * 32 * 4 or data[:3] != b"\0\0\2" or data[12:18] != bytes((64, 0, 32, 0, 32, 8)):
+            raise ValueError(f"Invalid pushpin texture: {path}")
+        return data
+    data = data.replace(b"\r\n", b"\n")
     if not data.strip():
         raise ValueError(f"Empty runtime file: {path}")
     return data
@@ -27,6 +34,8 @@ def _manifest(root: Path, addon: str) -> tuple[dict[str, str], dict[str, bytes]]
     toc = f"{addon}.toc"
     # Both installed addons carry the same license from the project root.
     files = {toc: _read(folder / toc), "LICENSE": _read(root / "LICENSE")}
+    if addon == ADDON:
+        files["Pin.tga"] = _read(folder / "Pin.tga")
     metadata = {}
     seen = set()
     for raw in files[toc].decode("utf-8-sig").splitlines():

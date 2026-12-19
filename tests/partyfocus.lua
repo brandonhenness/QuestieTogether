@@ -71,10 +71,45 @@ focus:Toggle(preview)
 focus:Toggle(mine)
 assert(not focus:FocusedID() and #opened == 0)
 
+-- A teammate's badge links to its tracker button even without an openable
+-- Questie marker. Never pass those IDs to the game's personal navigation.
+local selected = 9
+local writes = 0
+local function reject()
+    writes = writes + 1
+    error("Unexpected native write")
+end
+C_SuperTrack = {GetSuperTrackedQuestID = function() return selected end, SetSuperTrackedQuestID = reject}
+Questie.API = {SetFocusQuest = reject, ClearFocusQuest = reject}
+ns.session = {}
+ns.pin = 9
+focus:Toggle(second, true)
+assert(ns.pin == 9 and focus:IsFocused(second) and #opened == 0)
+focus:SuperChanged() -- repeat the unrelated personal navigation target
+drain()
+assert(ns.pin == 9 and focus:IsFocused(second))
+selected = 0
+focus:SuperChanged()
+drain()
+assert(ns.pin == 9 and focus:IsFocused(second), "Personal clear changed a teammate-only highlight")
+focus:Toggle(second, true)
+assert(ns.pin == 9 and not focus:FocusedID() and writes == 0)
+selected = 9
+focus:SuperChanged()
+ns.session = {}
+drain()
+assert(ns.pin == 9 and not focus:FocusedID(), "A previous roster's pending focus crossed the session boundary")
+focus:Toggle(first, true)
+assert(ns.pin == 9 and focus:IsFocused(first) and nearby.questLogHovered and #opened == 0)
+focus:Toggle(first)
+assert(ns.pin == 9 and not nearby.questLogHovered and #opened == 0 and writes == 0)
+nearby.changes = 0
+C_SuperTrack, Questie.API = nil, nil
+
 -- Opening chooses the nearest party objective's zone and highlights both
 -- its world and minimap icons, leaving unrelated and hidden notes alone.
 focus:Toggle(first)
-assert(focus:FocusedID() == 7 and opened[1] == 105 and #messages == 0)
+assert(focus:FocusedID() == 7 and ns.pin == 9 and opened[1] == 105 and #messages == 0)
 function ns:IsPriority(row) return row == second or row == first end
 assert(focus:TrackerQuests({mine, first}, ns.byID)[1] == first)
 assert(#focus:TrackerQuests({first, second}, ns.byID) == 1)
@@ -101,7 +136,7 @@ assert(hidden.changes + stale.changes + unrelated.changes + starter.changes == 0
 focus:Refresh()
 assert(nearby.changes == 1 and #opened == 1)
 focus:Toggle(second)
-assert(messages[1]:find("Flames") and focus:IsFocused(first))
+assert(messages[1]:find("Flames") and focus:IsFocused(first) and ns.pin == 9)
 Questie.db.profile.showPartyQuestObjectives = false
 focus:Toggle(second)
 assert(messages[2]:find("General"))

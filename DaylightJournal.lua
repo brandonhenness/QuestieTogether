@@ -5,6 +5,8 @@ ns.DaylightJournal = Journal
 -- Daylight's journal veils the regular map log independently of its tracker.
 local PARTY = "Party quests"
 local host, buttons, deferred, grouped, inLog, displayed, session
+local PIN, pinRows = 15, {}
+local displayedPin
 
 function Journal:Visible()
     local f = host and host.frame
@@ -79,6 +81,68 @@ local function leave(b)
     if GameTooltip and GameTooltip:GetOwner() == b then GameTooltip:Hide() end
 end
 
+-- Daylight anchors the party mark and the title to its progress counter.
+-- Move that one anchor inwards, leaving its watch dot and level untouched.
+-- Reset it before Daylight reuses this piece for an ordinary quest.
+local function clearPins()
+    for b in pairs(pinRows) do
+        ns.PinButton:Detach(b)
+        if b.prog then b.prog:SetPoint("RIGHT", b, "RIGHT", -6, 0) end
+        pinRows[b] = nil
+    end
+end
+
+local function partyID(b)
+    return b.qtgID or (b.quest and grouped and grouped[b.quest.id] and b.quest.id)
+end
+
+local function showPins(s)
+    if not ns.PinButton then return end
+    for _, b in ipairs(s.pieces) do
+        local id = partyID(b)
+        local row = id and ns.byID[id]
+        if row and (b.qtgID or b.prog) then
+            if b.prog then
+                b.prog:SetPoint("RIGHT", b, "RIGHT", -PIN - 8, 0)
+                -- Refit the trailing quest-type tag if a long title clipped.
+                if b.tag and b.tag:IsShown() then
+                    local w, sw = b.title:GetWidth(), b.title:GetStringWidth()
+                    if not (issecretvalue and (issecretvalue(w) or issecretvalue(sw))) and w and sw and w > 0 and sw > w then
+                        b.tag:SetPoint("LEFT", b.title, "LEFT", w + 5, 0)
+                    end
+                end
+            end
+            pinRows[b] = true
+            ns.PinButton:Attach(b, row, b, "RIGHT", "RIGHT", -4, 0, PIN)
+        end
+    end
+end
+
+-- Both kinds of quest have zero gap inside this section. Move the selected
+-- piece and the entries it passed, preserving the stack height, the rest of
+-- Daylight's ordering and the offsets used by keyboard/controller navigation.
+local function promotePin(s)
+    if not ns.pin then return end
+    local pieces = s.pieces
+    for i = 2, #pieces do
+        local id = partyID(pieces[i])
+        if not id then return end
+        if id == ns.pin then
+            if i == 2 then return end
+            local y = pieces[2].stackY
+            table.insert(pieces, 2, table.remove(pieces, i))
+            for j = 2, i do
+                local b = pieces[j]
+                b.stackY = y
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", s.child, "TOPLEFT", 0, -y)
+                y = y + b:GetHeight()
+            end
+            return
+        end
+    end
+end
+
 local function make(parent)
     -- A private pool kind and fields keep these out of the controller's
     -- accepted-quest actions (Track, Abandon) and normal zone fold logic.
@@ -91,7 +155,7 @@ local function make(parent)
     local function line(size, inset, anchor, dy)
         local text = style.Text(b, size, "LEFT")
         text:SetPoint(anchor .. "LEFT", b, anchor .. "LEFT", inset, dy)
-        text:SetPoint(anchor .. "RIGHT", b, anchor .. "RIGHT", -6, dy)
+        text:SetPoint(anchor .. "RIGHT", b, anchor .. "RIGHT", -PIN - 8, dy)
         text:SetWordWrap(false)
         return text
     end
@@ -192,15 +256,17 @@ end
 local function fill(original, lift)
     local s = stack()
     local keep = s and s.Scrolled and s:Scrolled()
+    clearPins()
     original(lift)
     displayed, buttons = nil, nil
     if not keep or stack() ~= s or not (s.Section and s.Piece and s.End and s.ScrollTo)
         or locked() then return end
     local rows = collect()
-    displayed, session = {}, ns.session
+    displayed, session, displayedPin = {}, ns.session, ns.pin
     for i, row in ipairs(rows) do displayed[i] = row.id end
-    if #rows == 0 then return end
-    insertPeers(s, rows)
+    if #rows > 0 then insertPeers(s, rows) end
+    promotePin(s)
+    showPins(s)
     s:ScrollTo(keep)
 end
 
@@ -243,7 +309,12 @@ end
 function Journal:Refresh()
     if not host and not ns.rows[1] then return end
     if not host then connect() end
-    if not (host and host.frame and host.frame:IsVisible()) or locked() then return end
+    if not (host and host.frame and host.frame:IsVisible()) then
+        clearPins()
+        displayed = nil
+        return
+    end
+    if locked() then return end
     -- Re-read if the set of accepted party quests changes. Daylight keeps
     -- the selected quest open when its details are being viewed.
     if changed() then
@@ -252,7 +323,7 @@ function Journal:Refresh()
     end
     if not stack() then return end
     local rows = collect()
-    local rebuild = not displayed or #rows ~= #displayed or (#rows > 0 and session ~= ns.session)
+    local rebuild = not displayed or #rows ~= #displayed or session ~= ns.session or displayedPin ~= ns.pin
     if not rebuild then
         for i, row in ipairs(rows) do
             if displayed[i] ~= row.id then rebuild = true; break end

@@ -137,6 +137,7 @@ local function hide()
     section:Hide()
     for _, b in ipairs(section.items) do
         b.id, b.session = nil, nil
+        if ns.PinButton then ns.PinButton:Detach(b) end
         leave(b)
     end
     local contents = section:GetParent()
@@ -169,6 +170,10 @@ end
 local function populate(f, rows, scroll, width)
     if ns.session ~= f.session then
         f.session, f.collapsed, f.page = ns.session, false, 1
+    end
+    if f.pin ~= ns.pin then
+        f.pin = ns.pin
+        if f.pin and rows[1].id == f.pin then f.page = 1 end
     end
     -- The empty-log caption sits 50px above center on this client. Keep
     -- this section above it even when OpenMap shrinks the window.
@@ -206,10 +211,12 @@ local function populate(f, rows, scroll, width)
                 detail = "Party progress " .. row.main.count
             end
             b.detail:SetText(detail or row.reason)
+            if ns.PinButton then ns.PinButton:Attach(b, row, b, "TOPLEFT", "TOPLEFT", 1, -2, 16) end
             b:Show()
             if GameTooltip and GameTooltip:GetOwner() == b then tooltip(b, row) end
         else
             b.id, b.session = nil, nil
+            if ns.PinButton then ns.PinButton:Detach(b) end
             b:Hide()
         end
     end
@@ -237,7 +244,7 @@ local function update()
     local rows, missing = {}, {}
     for _, row in ipairs(ns.rows) do
         if eligible(row) then
-            local list = (ns.preview or row.mine) and rows or missing
+            local list = (ns.preview or row.mine or row.id == ns.pin) and rows or missing
             list[#list + 1] = row
         end
     end

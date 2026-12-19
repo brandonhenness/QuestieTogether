@@ -85,12 +85,15 @@ local function restorePoint(r)
     end
 end
 
+local function hideEntry(f)
+    leave(f)
+    if ns.PinButton then ns.PinButton:Detach(f) end
+    f.row = nil
+    f:Hide()
+end
+
 local function release()
-    for _, f in ipairs(entries) do
-        leave(f)
-        f.row = nil
-        f:Hide()
-    end
+    for _, f in ipairs(entries) do hideEntry(f) end
     local r = reservation
     if not r or locked() then return end
     reservation = nil
@@ -340,7 +343,11 @@ local function section(base, view, profile, rows, ids)
         f:SetSize(width - inset, h)
         f:ClearAllPoints()
         f:SetPoint("TOPLEFT", current.anchor, current.relative, current.x + inset, current.y - offset)
-        controls(f, mode == "quest" and row or nil, margins, profile)
+        local title = mode == "quest" and row or nil
+        controls(f, title, margins, profile)
+        -- Peer labels in a native section have one extra left inset in
+        -- their width calculation. Align the pins in the same right gutter.
+        ns.QuestieRows:TitlePin(f, title, margins, header and (margins.left or 10))
         f:Show()
         offset = offset + h + pad
     end
@@ -364,7 +371,7 @@ local function section(base, view, profile, rows, ids)
             slot.rows, slot.target = nil, slot.y - offset
         end
     end
-    for i = count + 1, #entries do leave(entries[i]); entries[i].row = nil; entries[i]:Hide() end
+    for i = count + 1, #entries do hideEntry(entries[i]) end
     for first, old in pairs(r.points) do if not points[first] then restorePoint(old) end end
     r.points = points
     for first, slot in pairs(points) do

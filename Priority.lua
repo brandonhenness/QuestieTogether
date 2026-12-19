@@ -2,11 +2,11 @@ local _, ns = ...
 local Priority = {}
 ns.Priority = Priority
 
--- Keep rank (chain/shared/ready semantics) independent of the displayed
--- order. Only party goals compete for the recommendation, never solo errands.
+-- A local quest in the party section uses the same distance rules even
+-- when only its owner has it. Keep unrelated personal quests out.
 function Priority:Candidate(row)
     if not row.mine then return row.turnedIn or row.players[1].state == "Not in log" end
-    return row.rank == 0 or row.rank == 1 or row.shared or row.retained
+    return row.rank == 0 or row.rank == 1 or row.shared or row.retained or ns.PartyFocus:ShouldGroup(row)
 end
 
 local function number(n)
@@ -326,6 +326,8 @@ function Priority:Apply(rows, old)
             metadata(row, lib, db, playerLevel)
             local ok, err = pcall(prepare, row, maps, hbd, zones, phase, compat)
             if not ok then self.lastError = tostring(err) end
+        else
+            row.sites = nil
         end
     end
     local x, y, world = position(hbd and hbd.GetPlayerWorldPosition, hbd)

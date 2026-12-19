@@ -1,5 +1,5 @@
--- Native tracker integration. No top-level widget or independent controls
--- may be constructed for real quests, and preview rows must scroll with Questie.
+-- Native tracker integration. Pins belong to their title rows, and
+-- peer and preview rows must scroll with Questie.
 local noop = function() end
 local frames, nextFrame, combat = {}, {}, false
 local child, lastMenu
@@ -202,6 +202,7 @@ end
 -- Questie's normal menu and tooltip stay in place. A native repaint does not
 -- accumulate additional party sections, even if it issues more than one Show.
 local menu = {}
+local function plain(s) return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 mods.TrackerMenu.addLinkToChatOption(menu, q)
 assert(#menu == 2 and menu[1].text == "Link to chat" and menu[2].text == "Party progress")
 local tip = frame(20)
@@ -211,8 +212,8 @@ function tip:NumLines() return #self.lines end
 function tip:AddLine(s) self.lines[#self.lines + 1] = s end
 QuestieTrackerQuestTooltip = tip
 mods.TrackerQuestTooltip.Show(title)
-assert(tip.lines[2] == "Native entry" and tip.lines[#tip.lines]:find("Mira needs 2"))
-assert(tip.lines[#tip.lines]:find("3/5") and tip.lines[#tip.lines]:find("2/3 done"))
+assert(tip.lines[2] == "Native entry" and plain(tip.lines[#tip.lines]):find("Mira needs 2"))
+assert(plain(tip.lines[#tip.lines - 1]) == "Chickens   3/5" and not table.concat(tip.lines):find("2/3 done"))
 local n = tip:NumLines()
 tip:Show()
 assert(tip:NumLines() == n)
@@ -249,10 +250,21 @@ update()
 assert(objective.label.text == native)
 
 -- An earlier step without a local quest needs a single in-flow entry.
+local pins = {}
+ns.PinButton = {
+    Attach = function(_, f, row, anchor, point, relativePoint, x, y, size)
+        assert(not combat and anchor == f.label and point == "TOPLEFT" and relativePoint == "TOPRIGHT")
+        assert(x >= 2 and x + size <= 30 and size == 14 and y <= 0)
+        pins[f] = row
+        return f
+    end,
+    Detach = function(_, f) pins[f] = nil end,
+}
 ns.members[3].quests[17] = {title = "Kindling", objectives = {}}
 ns.pin = 17
 update()
 assert(#frames == 3 and frames[2].label.text:find("Kindling") and frames[2].label.face == "QuestieFont")
+assert(not pins[frames[1]] and pins[frames[2]] == ns.byID[17] and not pins[frames[3]])
 -- Questie uses the viewer's level for its tracker, even if a quest-ID
 -- lookup would paint everything yellow. No local quest record is needed.
 do
@@ -351,9 +363,11 @@ end
 ns.pin = nil
 update()
 assert(not frames[1].shown and first.point[5] == 0 and base.height == 120 and child.height == 90)
+assert(not next(pins))
 ns.preview, ns.active = true, false
 update()
 assert(frames[1].label.text:find("Preview") and #frames == 5 and objective.label.text == "Chickens 5/5")
+assert(pins[frames[2]] == ns.byID[11] and pins[frames[4]] == ns.byID[17] and not pins[title])
 assert(frames[2].label.text == "|cFFFFFF00[40] The hunt|r")
 frames[2]:OnEnter()
 assert(not glowing, "A preview ID must not highlight a real quest")
@@ -368,9 +382,11 @@ assert(focus.icon == mods.QuestFocusButton.TEXTURES.incomplete)
 expand:OnClick()
 drain()
 assert(frames[3].row.id == 17 and frames[3].questFocus.shown and not frames[4].questFocus.shown)
+assert(pins[frames[3]] == ns.byID[17] and not pins[frames[4]])
 expand:OnClick()
 drain()
 assert(frames[3].row.id == 11 and not frames[3].questFocus.shown and frames[4].questFocus.shown)
+assert(not pins[frames[3]] and pins[frames[4]] == ns.byID[17])
 -- About 200 pixels of objective text remain in a narrow 290px tracker.
 child.width = 290
 mods.TrackerLayout.GetMargins = function() return {right = 7, quest = 68, objective = 81} end
@@ -379,6 +395,7 @@ ns.Tracker:Refresh(ns.rows)
 assert(frames[3].label:GetWidth() == 192 and frames[3]:GetHeight() == 24)
 assert(frames[3].label.text:find("5/5 Chickens") and frames[3].label.text:find("\n"))
 assert(not frames[4].shown and not frames[5].shown)
+assert(not next(pins), "Don't overlap titles in a tracker missing the right gutter")
 combat = true
 ns.Tracker:Hide()
 assert(not frames[1].shown)
@@ -408,7 +425,7 @@ for i = 2, 3 do
     ns.members[i].status = "questie"
     ns.members[i].quests[11] = {title = "The hunt", source = "membership", objectives = {}}
 end
-mods.TrackerLayout.GetMargins = function() return {left = 10, right = 7, quest = 68, objective = 81} end
+mods.TrackerLayout.GetMargins = function() return {left = 14, right = 30, quest = 68, objective = 81, buttonSize = 15} end
 mods.TrackerLayout.UpdateWidth, mods.TrackerLayout.TrackLineWidth = noop, noop
 mods.Sorter, mods.QuestSection, mods.LineBuilder = {Sort = noop}, {HasVisibleQuestItems = noop}, {AddHeader = noop}
 first.expandZone = frame(12)
@@ -431,6 +448,7 @@ function mods.QuestieTracker:Update()
 end
 update()
 assert(first.label.text:find("Party quests") and ns.Tracker:Status():find("party section"))
+assert(pins[title] == ns.byID[11] and pins[frames[1]] == ns.byID[17] and not pins[objective])
 assert(frames[1].shown and frames[1].row.id == 17 and frames[1].point[2] == objective)
 assert(frames[2].label.text:find("Mira") and title.point[5] == 0 and #lines == 3)
 update()
@@ -482,6 +500,7 @@ Questie.db.char.collapsedZones[0] = true
 mods.QuestieTracker:Update()
 update()
 assert(first.label.text:find("Party quests +", 1, true) and #lines == 1)
+assert(not next(pins))
 assert(title.point[5] == 0 and not frames[1].shown and child.height == 90)
 Questie.db.char.collapsedZones[0] = nil
 mods.QuestieTracker:Update()
@@ -493,6 +512,7 @@ assert(first.label.text:find("Party quests"))
 combat = false
 update()
 assert(first.label.text == "Darkshore" and title.point[5] == 0 and not frames[1].shown)
+assert(not next(pins))
 ns.settings.partySection = true
 update()
 assert(first.label.text:find("Party quests"))
@@ -506,6 +526,7 @@ drain()
 assert(first.label.text:find("Party quests"))
 ns.Tracker:Hide()
 assert(first.label.text == "Darkshore" and child.height == 90)
+assert(not next(pins))
 
 -- Questie can keep an expanded, visible tracker even with no local rows.
 -- Peer goals must still be in the scroll child and release cleanly.
@@ -522,7 +543,6 @@ lines = nativeLines
 
 -- A hand-in with no displayed objective puts the recommendation on the
 -- title. The native tooltip must explain it only once, even on refresh.
-local function plain(s) return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 local chain = {Title = function(_, id)
     if id == 890 or id == 892 then return "The Missing Shipment" end
 end, TurnInNPC = function(_, id)
@@ -669,7 +689,7 @@ assert(tip.lines[4] == a and tip.lines[5] == b and tip.lines[6] == hint)
 assert(tip.lines[8] == "Quest chain" and plain(tip.lines[9]):find("1. Southsea Freebooters", 1, true))
 assert(plain(tip.lines[10]) == "   2. The Missing Shipment" and tip.lines[11]:find("Wharfmaster Dizzywig"))
 assert(plain(tip.lines[12]) == "   3. The Missing Shipment" and tip.lines[13]:find("Gazlowe"))
-assert(plain(tip.lines[14]) == "   Join Mira Vale on Stolen Booty" and tip.lines[15] == "Party progress")
+assert(plain(tip.lines[14]) == "   Join Mira Vale on Stolen Booty" and #tip.lines == 14)
 
 -- Mira turns in Stolen Booty. The player's own Southsea Freebooters stays
 -- below another live recommendation and an active shared quest. Both notes

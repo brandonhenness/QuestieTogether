@@ -2,11 +2,11 @@ local _, ns = ...
 local Focus = {}
 ns.PartyFocus = Focus
 
--- Questie's normal focus acts on accepted quests and can hide other icons.
--- A party-only step borrows its map hover glow without changing either
--- Questie's TrackerFocus or Blizzard's super-tracked quest.
+-- Only accepted quests can use native navigation. A teammate-only step
+-- borrows the map hover glow and never changes the player's own target.
 local id, preview, queued
 local glowing, hooks = {}, {}
+local linked, pending, lastTracked
 
 local function release(icon, data)
     glowing[icon] = nil
@@ -112,18 +112,22 @@ end
 
 function Focus:FocusedID()
     if id and preview == ns.preview then return id end
+    if ns.active and not ns.preview then return linked end
 end
 
 function Focus:IsFocused(row)
-    return row ~= nil and id ~= nil and self:FocusedID() == row.id
+    return row ~= nil and self:FocusedID() == row.id
 end
 
 -- Group only actual tracker entries. Both hosts apply their own visibility
 -- filters before asking whether a quest belongs alongside the shared goals.
+-- Show local work to its holder too. This does not imply shared credit or
+-- permission to offer a quest that the other players haven't accepted.
 function Focus:ShouldGroup(row)
     return ns.active and not ns.preview and ns.settings and ns.settings.partySection
         and row and not row.outOfArea and row.mine
-        and (row.shared or row.id == ns.pin or row.rank == 1 or row.retained == true)
+        and (row.localQuest == true or row.entranceQuest == true or row.shared
+            or row.id == ns.pin or row.rank == 1 or row.retained == true)
 end
 
 -- A partial local snapshot isn't proof of absence. The log and both
@@ -153,7 +157,108 @@ function Focus:TrackerQuests(rows, byID)
     return result
 end
 
+-- A public zero means the player cleared navigation. An unreadable ID
+-- must never act like a clear, especially during combat or zone changes.
+local function tracked()
+    local get = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID
+    if type(get) ~= "function" then return end
+    local ok, value = pcall(get)
+    if not ok or (issecretvalue and issecretvalue(value)) then return end
+    if value == nil then return 0 end
+    if type(value) == "number" and value >= 0 and value % 1 == 0 then return value end
+end
+
+local function questieFocus()
+    local char = Questie and Questie.db and Questie.db.char
+    local value = char and char.TrackerFocus
+    if not (issecretvalue and issecretvalue(value)) then return value end
+end
+
+-- Use Questie's own eligibility checks, icon updates and tracker redraw.
+-- It normally sets Blizzard's target too. Only a direct QT map click needs a
+-- fallback for quests Questie cannot focus (for example missing map data).
+local function nativeFocus(questID, enabled, fromGame, previous)
+    local api = Questie and Questie.API
+    local current = questieFocus()
+    if enabled and current ~= questID and api and api.SetFocusQuest then
+        pcall(api.SetFocusQuest, questID)
+        -- If Questie has no locations for this quest, release only the
+        -- old focus we linked. Its button must not stay lit on another row.
+        if previous and current == previous and questieFocus() == previous and api.ClearFocusQuest then
+            pcall(api.ClearFocusQuest)
+        end
+    elseif not enabled and current == questID and api and api.ClearFocusQuest then
+        pcall(api.ClearFocusQuest)
+    end
+    local target = tracked()
+    if not fromGame and target and C_SuperTrack.SetSuperTrackedQuestID
+        and ((enabled and target ~= questID) or (not enabled and target == questID)) then
+        pcall(C_SuperTrack.SetSuperTrackedQuestID, enabled and questID or 0)
+    end
+    lastTracked = tracked()
+end
+
+-- Navigation is personal. Selecting a map target never publishes a party
+-- goal and a received priority change never calls the navigation APIs.
+function Focus:SetFocus(row, enabled, fromGame)
+    if not ns.active or ns.preview or not row or ns.byID[row.id] ~= row then return end
+    if not enabled and not self:IsFocused(row) then return end
+    if InCombatLockdown() then return ns:Print("Focus a party quest after combat.") end
+    -- A map click can arrive after abandoning a quest but before the
+    -- next local log scan. Never navigate to a stale personal entry.
+    if enabled and row.mine and ns.Adapter and ns.Adapter.InLog and ns.Adapter:InLog(row.id) == false then return end
+    pending = nil
+    clear()
+    local previous = linked
+    linked = row.mine and enabled and row.id or nil
+    if row.mine then
+        nativeFocus(row.id, enabled, fromGame, previous)
+    else
+        lastTracked = tracked()
+        if enabled then
+            id, preview = row.id, false
+            observe()
+            highlight(iconsFor(id))
+        end
+    end
+    ns:RequestRefresh()
+end
+
+-- WoW, OpenMap and DaylightUI use the same selection. Questie can clear
+-- the old target before selecting the new one. Read the final ID once
+-- after all listeners run, and revalidate it against this party's log.
+local function followTarget(token)
+    if token ~= pending or InCombatLockdown() then return end
+    pending = nil
+    if token.session ~= ns.session or not ns.active or ns.preview then return end
+    local target = tracked()
+    if not target or target == lastTracked then return end
+    lastTracked = target
+    if target == 0 then
+        if linked then Focus:SetFocus(ns.byID[linked], false, true) end
+    else
+        local row = ns.byID[target]
+        if row and row.mine then Focus:SetFocus(row, true, true) end
+    end
+end
+
+function Focus:SuperChanged()
+    if not ns.active or ns.preview or pending then return end
+    local token = {session = ns.session}
+    pending = token
+    C_Timer.After(0, function() followTarget(token) end)
+end
+
 function Focus:Refresh()
+    if not ns.active or ns.preview or not next(ns.byID) then
+        linked, pending, lastTracked = nil, nil, nil
+    else
+        if pending then followTarget(pending) end
+        -- Joining a group isn't a new click. Ignore notifications that
+        -- only repeat the navigation target from the previous session.
+        if not pending and lastTracked == nil then lastTracked = tracked() end
+        if linked and (not ns.byID[linked] or not ns.byID[linked].mine) then linked = nil end
+    end
     if not id then return end
     local row = ns.byID[id]
     if not row or preview ~= ns.preview or (not preview and (not ns.active or row.mine)) then
@@ -163,14 +268,17 @@ function Focus:Refresh()
     end
 end
 
-function Focus:Toggle(row)
+function Focus:Toggle(row, fromMap)
     if not row or ns.byID[row.id] ~= row then return end
-    if self:IsFocused(row) then
+    if ns.preview then
+        local selected = self:IsFocused(row)
         clear()
-    elseif ns.preview then
-        clear()
-        id, preview = row.id, true
-    elseif ns.active and not row.mine then
+        if not selected then id, preview = row.id, true end
+        return ns:RequestRefresh()
+    end
+    if not ns.active or (row.mine and not fromMap) then return end
+    if self:IsFocused(row) then return self:SetFocus(row, false) end
+    if not fromMap then
         if InCombatLockdown() then return ns:Print("Focus a party quest after combat.") end
         local icons = iconsFor(row.id)
         local map = nearestMap(icons)
@@ -189,12 +297,6 @@ function Focus:Toggle(row)
         local compat = ns:Module("QuestieCompat")
         local ok, opened = pcall(compat and compat.OpenWorldMap, map)
         if not ok or not opened then return ns:Print("Questie could not open the map for " .. row.title .. ".") end
-        clear()
-        id, preview = row.id, false
-        observe()
-        self:Refresh()
-    else
-        return
     end
-    ns:RequestRefresh()
+    self:SetFocus(row, true)
 end

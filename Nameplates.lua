@@ -86,6 +86,88 @@ local function usable(frame)
     return not (frame.IsForbidden and frame:IsForbidden())
 end
 
+-- Only the painted strip follows the frames. Goals, personal credit and
+-- class colors keep their original roster indices, with the player at 1.
+local displayOrder
+local function compactOrder(frames)
+    local indices, order = {}, {}
+    for i, member in ipairs(ns.members) do indices[member.unit] = i end
+    for _, frame in ipairs(frames) do
+        if not usable(frame) then return end
+        local unit = frame.unit
+        if restricted(unit) then return end
+        local index = indices[unit]
+        -- Edit Mode can fill empty slots with extra copies of the player.
+        if index == false then return end
+        if index then
+            order[#order + 1] = index
+            indices[unit] = false
+        end
+    end
+    if #order == #ns.members then return order end
+end
+
+local roleRank = {TANK = 1, HEALER = 2, DAMAGER = 3, NONE = 4}
+local function roleOrder(byName, hideSelf)
+    if not UnitGroupRolesAssigned then return end
+    local order, ranks, names = {}, {}, {}
+    for i, member in ipairs(ns.members) do
+        order[i] = i
+        if hideSelf and i == 1 then
+            ranks[i] = 0 -- Keep a separate first mark when Daylight hides your own tile.
+        else
+            local role = UnitGroupRolesAssigned(member.unit)
+            if restricted(role) or not roleRank[role] then return end
+            ranks[i] = roleRank[role]
+        end
+        if byName then
+            local name = UnitName and UnitName(member.unit)
+            names[i] = not restricted(name) and name or member.name
+        end
+    end
+    -- Blizzard breaks role ties by name. Daylight uses roster index.
+    table.sort(order, function(a, b)
+        if ranks[a] ~= ranks[b] then return ranks[a] < ranks[b] end
+        if byName and names[a] ~= names[b] then return names[a] < names[b] end
+        return a < b
+    end)
+    return order
+end
+
+local function partyOrder()
+    if #ns.members < 2 then return end
+    -- Daylight can keep Blizzard's party frames running invisibly for controller targeting.
+    local api = DaylightUI and DaylightUI.API
+    if api and api.GetSetting and api.IsModuleEnabled and api.IsModuleEnabled("UnitFrames") then
+        local get = api.GetSetting
+        local raid = get("UnitFrames", "raid.showInParty") and get("UnitFrames", "raid.enabled")
+        local group = raid and "raid." or "party."
+        if raid or get("UnitFrames", "party.enabled") then
+            local sort = get("UnitFrames", group .. "sortBy")
+            if sort == "role" or sort == "grouprole" then
+                return roleOrder(false, get("UnitFrames", group .. "hideSelf"))
+            end
+            return
+        end
+    end
+
+    local frame = CompactPartyFrame
+    if usable(frame) and frame:IsVisible() then
+        local order = frame.memberUnitFrames and compactOrder(frame.memberUnitFrames)
+        if order then return order end
+        -- The compact frame can be between assignments during a layout change.
+        if CRFSort_Role and frame.flowSortFunc == CRFSort_Role then return roleOrder(true) end
+    end
+
+    local setting = Enum and Enum.EditModeUnitFrameSetting
+    if usable(PartyFrame) and PartyFrame.GetSettingValue and setting and setting.SortPlayersBy
+        and Enum.SortPlayersBy and Enum.SortPlayersBy.Role and EditModeManagerFrame
+        and EditModeManagerFrame.UseRaidStylePartyFrames and EditModeManagerFrame:UseRaidStylePartyFrames()
+        and PartyFrame:GetSettingValue(setting.SortPlayersBy) == Enum.SortPlayersBy.Role then
+        return roleOrder(true)
+    end
+end
+
 local leavingWorld = false
 local function profile()
     if leavingWorld or not ns.active or ns.preview or not ns.settings.enabled or not ns.settings.nameplates
@@ -248,22 +330,24 @@ local function paint(f, size, goal)
     local full = #slots * (width + 1) + 1
     local left, y = (size - full) / 2, -size - gap
     rect(f.base, f, left, y, full, height + 2, 0.03, 0.03, 0.03)
+    local order = displayOrder and #displayOrder == #slots and displayOrder
     for i, mark in ipairs(f.marks) do
         local x = left + 1 + (i - 1) * (width + 1)
-        local class = classColors[i]
+        local index = order and order[i] or i
+        local slot, class = slots[index], classColors[index]
         if f.badges[i] then f.badges[i]:Hide() end
-        if slots[i] == NEED then
+        if slot == NEED then
             rect(mark, f, x, y - 1, width, height, unpack(class or color))
-        elseif symbols and (slots[i] == DONE or slots[i] == UNKNOWN) then
+        elseif symbols and (slot == DONE or slot == UNKNOWN) then
             rect(mark, f, x, y - 1, width, height, .07, .08, .09)
-            badge(f, i, slots[i] == DONE, width, height)
-        elseif symbols and slots[i] == ABSENT then
+            badge(f, i, slot == DONE, width, height)
+        elseif symbols and slot == ABSENT then
             rect(mark, f, x, y - 1, width, height, .20, .21, .23)
-        elseif slots[i] == UNKNOWN then
+        elseif slot == UNKNOWN then
             rect(mark, f, x, y - 1, width, height, 0.55, 0.57, 0.61)
-        elseif slots[i] == DONE and class then
+        elseif slot == DONE and class then
             rect(mark, f, x, y - height, width, 1, class[1] * .6, class[2] * .6, class[3] * .6)
-        elseif slots[i] == DONE or slots[i] == ABSENT then
+        elseif slot == DONE or slot == ABSENT then
             rect(mark, f, x, y - height, width, 1, 0.26, 0.27, 0.29)
         else mark:Hide() end
     end
@@ -340,6 +424,8 @@ local function flush()
     local p = profile()
     if not p then clear()
     elseif all then
+        local ok, order = pcall(partyOrder)
+        displayOrder = ok and order or nil
         update("target", p)
         for token in pairs(tokens) do update(token, p) end
     else
@@ -358,6 +444,22 @@ end
 
 local function redraw() queue() end
 local function redrawTarget() queue("target") end
+local partyHook, daylightHook
+local function hookParty()
+    local frame = CompactPartyFrame
+    if hooksecurefunc and usable(frame) and partyHook ~= frame and frame.RefreshMembers and not InCombatLockdown()
+        and pcall(hooksecurefunc, frame, "RefreshMembers", redraw) then
+        partyHook = frame
+    end
+    local api = DaylightUI and DaylightUI.API
+    if api and api.On and api.GetSetting and daylightHook ~= api then
+        local ok, handle = pcall(api.On, "SettingChanged", function(scope)
+            if scope == "UnitFrames" then redraw() end
+        end, "QuestieTogether")
+        if ok and handle then daylightHook = api end
+    end
+end
+
 local function hook()
     local host = ns:Module("QuestieNameplate")
     if not host or hooked or not hooksecurefunc or InCombatLockdown() then return end
@@ -376,6 +478,7 @@ function Nameplates:Refresh()
         return
     end
     hook()
+    hookParty()
     refreshClasses()
     ns.MobObjectives:Refresh()
     queue()
@@ -385,6 +488,9 @@ local events = CreateFrame("Frame")
 for _, name in ipairs({"NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED",
     "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_REGEN_ENABLED"}) do
     events:RegisterEvent(name)
+end
+for _, name in ipairs({"PLAYER_ROLES_ASSIGNED", "ROLE_CHANGED_INFORM", "EDIT_MODE_LAYOUTS_UPDATED"}) do
+    pcall(events.RegisterEvent, events, name)
 end
 events:SetScript("OnEvent", function(_, event, token)
     if event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then
@@ -405,8 +511,9 @@ events:SetScript("OnEvent", function(_, event, token)
         leavingWorld = false
         local ok, err = pcall(Nameplates.Refresh, Nameplates)
         if not ok then Nameplates.lastError = tostring(err) end
-    elseif ns.active and not hooked then
+    elseif ns.active and ns.settings.nameplates then
         hook()
+        hookParty()
         queue()
     end
 end)

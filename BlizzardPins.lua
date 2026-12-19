@@ -5,7 +5,7 @@ ns.BlizzardPins = Pins
 -- The game's questPOI setting owns this layer. Never change the CVar,
 -- watches, map providers, or personal pins (including the new turn-in).
 local entries, shown, spare, session = {}, {}, {}, nil
-local hovered, areaKey, areas = nil, nil, {}
+local hovered, selected, areaKey, areas = nil, nil, nil, {}
 local stitchSet, stitchOwner
 local function enabled()
     if not (ns.active and not ns.preview and ns.settings and ns.settings.enabled and ns.settings.partyPins) then return false end
@@ -208,7 +208,16 @@ end
 
 local function leave(b)
     b.qtgRow = nil
-    if hovered == b then hovered = nil; hideAreas() end
+    if hovered == b then
+        hovered = nil
+        -- Hover temporarily owns the area. Restore the selection on exit.
+        if selected and selected:IsVisible() and enabled() then
+            local ok, err = pcall(shade, selected)
+            if not ok then Pins.lastError = tostring(err); hideAreas() end
+        else
+            hideAreas()
+        end
+    end
     if GameTooltip and GameTooltip:GetOwner() == b then GameTooltip:Hide() end
 end
 
@@ -218,31 +227,60 @@ local function enter(b)
     hovered, b.qtgRow = b, row
     ns:ShowTooltip(b, row)
     if GameTooltip and GameTooltip.AddLine and GameTooltip:GetOwner() == b then
-        GameTooltip:AddLine("Party objective  ·  Estimated search area", .45, .82, 1, true)
+        GameTooltip:AddLine("Estimated search area", .45, .82, 1, true)
         GameTooltip:Show()
     end
     local ok, err = pcall(shade, b)
     if not ok then Pins.lastError = tostring(err); hideAreas() end
 end
 
-local function click(b)
-    if b.qtgSession == ns.session and ns.byID[b.qtgID] and enabled() and not InCombatLockdown() then
-        ns:Open(b.qtgID, b)
+local function click(b, button)
+    if b.qtgSession ~= ns.session or shown[b.qtgKey] ~= b or not b:IsVisible()
+        or not enabled() or InCombatLockdown() then return end
+    local row = ns.byID[b.qtgID]
+    if not row or not entries[row.id] then return end
+    local left = button == "LeftButton" or (button == nil and b.qtgStitch)
+    if button == "RightButton" or (left and b.qtgStitch and IsShiftKeyDown and IsShiftKeyDown()) then
+        ns:Open(row.id, b)
+    elseif left then
+        ns.PartyFocus:Toggle(row, true)
+        Pins:Refresh()
     end
 end
 
 local badge = {atlas = "UI-QuestPoi-QuestNumber", texture = "Interface\\GossipFrame\\ActiveQuestIcon", size = 22}
-local function art(t, atlas, fallback)
-    if not (t.SetAtlas and pcall(t.SetAtlas, t, atlas)) then t:SetTexture(fallback) end
+local focusAtlas = "UI-QuestPoi-QuestNumber-SuperTracked"
+local function setAtlas(t, atlas)
+    if not t.SetAtlas or (C_Texture and C_Texture.GetAtlasInfo and not read(C_Texture.GetAtlasInfo, atlas)) then return false end
+    local ok, result = pcall(t.SetAtlas, t, atlas)
+    return ok and result ~= false
 end
 
-local function acquire(s, canvas, x, y)
+local function art(t, atlas, fallback)
+    if not setAtlas(t, atlas) then t:SetTexture(fallback) end
+end
+
+local function style(b, focused)
+    if b.qtgFocused == focused then return end
+    local gold = focused and setAtlas(b.Icon, focusAtlas)
+    if not gold then art(b.Icon, badge.atlas, badge.texture) end
+    if b.Highlight then art(b.Highlight, gold and focusAtlas or badge.atlas, badge.texture) end
+    if gold then b.Icon:SetVertexColor(1, 1, 1)
+    elseif focused then b.Icon:SetVertexColor(1, .82, 0)
+    else b.Icon:SetVertexColor(.52, .86, 1) end
+    b.qtgFocused = focused
+end
+
+local function acquire(s, canvas, x, y, key)
     local b
     if s then
         if stitchOwner ~= s then
             stitchSet, stitchOwner = s.PinSet("QuestieTogether", 1, 4), s
         end
         b = s.AddPin(stitchSet, x, y, badge, {})
+        -- OpenMap dispatches pin:OnClick() only for an actual left click
+        -- (or controller press). It owns drags and right-click zoom, so
+        -- Shift-click opens the party menu here.
         b.OnClick = click
     else
         b = table.remove(spare) or CreateFrame("Button", nil, canvas)
@@ -250,8 +288,8 @@ local function acquire(s, canvas, x, y)
         if not b.Icon then
             b.Icon = b:CreateTexture(nil, "ARTWORK")
             b.Icon:SetAllPoints(b)
-            art(b.Icon, badge.atlas, badge.texture)
             b:SetSize(22, 22)
+            b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             b:SetScript("OnClick", click)
         end
         b:SetFrameLevel(math.max(2008, canvas:GetFrameLevel() + 3))
@@ -262,16 +300,17 @@ local function acquire(s, canvas, x, y)
         b.qtgMark:SetSize(16, 16)
         art(b.qtgMark, "Quest-In-Progress-Icon-yellow", "Interface\\GossipFrame\\IncompleteQuestIcon")
     end
-    b.Icon:SetVertexColor(.52, .86, 1)
     b:SetScript("OnEnter", enter)
     b:SetScript("OnLeave", leave)
     b:SetScript("OnHide", leave)
     b.qtgScale, b.qtgOffset, b.qtgStitch, b.qtgSession = nil, nil, s, ns.session
-    b.qtgSet = s and stitchSet
+    b.qtgSet, b.qtgKey, b.qtgFocused = s and stitchSet, key, nil
     return b
 end
 
 local function remove(key, b)
+    if selected == b then selected = nil end
+    shown[key], b.qtgKey, b.qtgID, b.qtgSession = nil, nil, nil, nil
     leave(b)
     if b.qtgStitch then
         b.qtgStitch.RemovePin(b.qtgSet, b)
@@ -279,10 +318,10 @@ local function remove(key, b)
         b:Hide()
         spare[#spare + 1] = b
     end
-    shown[key], b.qtgID, b.qtgSession = nil, nil, nil
 end
 
 local function clear()
+    selected = nil
     for key, b in pairs(shown) do remove(key, b) end
     hideAreas()
 end
@@ -356,7 +395,8 @@ local function paint(map, mapID, native)
     end
     local focus = ns.PartyFocus and ns.PartyFocus:FocusedID()
     local tracked = read(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
-    local selected, keep = nil, {}
+    selected = nil
+    local keep = {}
     local function show(entry, zone, pos, slot)
         if (not s or zoneOnly) and zone ~= mapID then return end
         local prefix = entry.id .. ":" .. zone
@@ -372,7 +412,7 @@ local function paint(map, mapID, native)
             b = nil
         end
         if not b then
-            b = acquire(s, canvas, x, y)
+            b = acquire(s, canvas, x, y, key)
             b.qtgID, b.qtgMap, b.qtgX, b.qtgY = entry.id, zone, pos.x, pos.y
             shown[key] = b
         end
@@ -397,7 +437,9 @@ local function paint(map, mapID, native)
             b:Show()
         end
         b.qtgOffset, keep[key] = dx, true
-        if entry.id == (focus or tracked) and (not selected or zone == mapID) then selected = b end
+        local focused = entry.id == (focus or tracked)
+        style(b, focused)
+        if focused and (not selected or zone == mapID) then selected = b end
     end
     -- QuestieDB can need to build a whole spawn list. Spread cold lookups
     -- over frames and leave existing badges in place during a cache refresh.

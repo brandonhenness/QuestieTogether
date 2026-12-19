@@ -44,7 +44,7 @@ GameTooltip = {lines = {}, SetOwner = function() end, Show = function() end, Set
     AddLine = function(self, label) self.lines[#self.lines + 1] = plain(label) end}
 ns:ShowTooltip({}, ns.byID[442])
 local tip = table.concat(GameTooltip.lines, "\n")
-assert(tip:find("You  ·  Already turned in", 1, true) and tip:find("Mira  ·  0/1", 1, true))
+assert(tip:find("You  ·  Already turned in", 1, true) and tip:find("Mira\nThule's Head   0/1", 1, true))
 ns.members[3].quests[442] = quest(false)
 assert(refresh() == "Help Mira, Kai  ·  0/2 Thule's Head")
 ns.members[2].quests[442] = quest(true)

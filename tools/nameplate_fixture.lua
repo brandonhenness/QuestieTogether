@@ -47,7 +47,7 @@ local function showUnits(show)
     fire("PLAYER_TARGET_CHANGED")
     flush()
 end
-local function check(state, oldTarget)
+local function check(state, oldTarget, teammateFirst)
     assert(not ns.Nameplates.lastError, ns.Nameplates.lastError)
     for _, parent in ipairs({plate, TargetFrame}) do
         local native, marker
@@ -75,17 +75,18 @@ local function check(state, oldTarget)
             assert(marker.halo:GetWidth() == marker:GetWidth() * 1.5 and marker.halo.blend == "ADD")
             local r, g, b = unpack(marker.halo.color)
             assert(state == "everyone" and g > r and g > b or state == "peer" and b > r and b > g)
-            local me, peer, third = unpack(marker.marks)
+            local mine, theirs = teammateFirst and 2 or 1, teammateFirst and 1 or 2
+            local me, peer, third = marker.marks[mine], marker.marks[theirs], marker.marks[3]
             assert(marker.mouse == false and me:IsVisible() and peer:IsVisible() and not third:IsVisible())
             assert(peer:GetHeight() >= 7 and me:GetHeight() == peer:GetHeight() and peer.color[1] == .25)
-            local badge = marker.badges[1]
+            local badge = marker.badges[mine]
             if state == "peer" then
                 assert(badge and badge:IsVisible() and badge:GetTexture() == Questie.icons.checkmark)
                 assert(badge.point[2] == me)
             else
                 assert(me.color[1] == .78 and not (badge and badge:IsVisible()))
             end
-            assert(not (marker.badges[2] and marker.badges[2]:IsVisible()))
+            assert(not (marker.badges[theirs] and marker.badges[theirs]:IsVisible()))
         end
     end
 end
@@ -102,12 +103,23 @@ profile.nameplateTargetFrameScale = 1.1
 host:RedrawFrameIcon()
 flush()
 check("everyone")
+-- A tank moves ahead of the player. Empty compact slots have unit tokens too.
+CompactPartyFrame = CreateFrame("Frame", "CompactPartyFrame", UIParent)
+CompactPartyFrame.memberUnitFrames = {{unit="party1"}, {unit="player"},
+    {unit="party2"}, {unit="party3"}, {unit="party4"}}
+fire("PLAYER_ROLES_ASSIGNED")
+flush()
+check("everyone", false, true)
 refresh(5, 3)
 -- Questie updates plates immediately, but can keep the original target icon
--- until retargeting. In both cases the second player's mark stays lit.
-check("peer", true)
+-- until retargeting. In both cases the tank's mark stays lit.
+check("peer", true, true)
 targetChanged(host)
 fire("PLAYER_TARGET_CHANGED")
+flush()
+check("peer", false, true)
+CompactPartyFrame:Hide()
+fire("EDIT_MODE_LAYOUTS_UPDATED")
 flush()
 check("peer")
 refresh(5, 5)

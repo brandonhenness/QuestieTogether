@@ -280,6 +280,43 @@ do
         rgb(m[3], .20, .21, .23)
         rgb(m[5], .67, .83, .45)
     end
+
+    -- The compact party is laid out independently of the party unit indices.
+    -- Follow its slots even if role information is unavailable, including
+    -- during a layout change with no roster or quest progress updates.
+    local compact = CreateFrame("Frame", "CompactPartyFrame", UIParent)
+    CompactPartyFrame = compact
+    compact.RefreshMembers = noop
+    compact.memberUnitFrames = {{unit="party3"}, {unit="party4"}, {unit="player"},
+        {unit="party1"}, {unit="party2"}}
+    refresh()
+    for _, parent in ipairs({plate, TargetFrame}) do
+        local marks = check(parent, "uncertain", "?XXD-", "loot").marks
+        rgb(marks[2], .67, .83, .45)
+        rgb(marks[3], .25, .8, .95)
+    end
+    assert(ns.members[1].unit == "player" and ns.members[2].unit == "party1")
+    compact.memberUnitFrames[1].unit = "player" -- Edit Mode duplicates
+    compact:RefreshMembers()
+    flush()
+    check(plate, "uncertain", "XD-?X", "loot")
+    compact.memberUnitFrames[1].unit = "party3"
+    compact.memberUnitFrames[2].IsForbidden = function() return true end
+    compact:RefreshMembers()
+    flush()
+    check(plate, "uncertain", "XD-?X", "loot")
+    compact.memberUnitFrames[2].IsForbidden = nil
+    ns.settings.completionChecks = false
+    refresh()
+    local lines = check(plate, "uncertain", "?XXD-", "loot").marks
+    rgb(lines[4], .25 * .6, .8 * .6, .95 * .6)
+    ns.settings.completionChecks, ns.settings.classMarks = true, false
+    refresh()
+    check(plate, "uncertain", "?XXD-", "loot")
+    ns.settings.classMarks = true
+    compact:Hide()
+    CompactPartyFrame = nil
+
     -- The hunter moves from party4 to party1. Reused marks must follow.
     ns.members[2], ns.members[5] = ns.members[5], ns.members[2]
     ns.members[2].unit, ns.members[5].unit = "party1", "party4"
@@ -308,6 +345,88 @@ do
     rgb(m[2], .67, .83, .45)
     UnitClassBase, UnitClass, RAID_CLASS_COLORS, GetClassColor, issecretvalue = nil, nil, nil, nil, nil
     ns.members, p.nameplateScale = original, scale
+    refresh()
+end
+
+-- Role sorting includes you, even when you are neither tank nor healer.
+-- Put the two warriors in different roles and reverse two damage dealers
+-- in the roster so that alphabetical and index ties give different orders.
+do
+    local original, oldName = ns.members, UnitName
+    ns.members = {}
+    local names = {"Hale", "Wren", "Lark", "Tess", "Mira"}
+    local roles = {player="DAMAGER", party1="DAMAGER", party2="DAMAGER", party3="TANK", party4="HEALER"}
+    local classes = {player="HUNTER", party1="WARLOCK", party2="WARRIOR", party3="WARRIOR", party4="PALADIN"}
+    local unitNames = {}
+    for i, name in ipairs(names) do
+        local m = member(i)
+        m.name, m.quests[1], unitNames[m.unit] = name, loot(0), name
+    end
+    ns.members[2].status = "stale"
+    ns.members[3].quests[1] = loot(5)
+    function UnitName(unit) return unitNames[unit] or oldName(unit) end
+    function UnitGroupRolesAssigned(unit) return roles[unit] end
+    function UnitClassBase(unit) return classes[unit] end
+    RAID_CLASS_COLORS = {HUNTER={r=.67,g=.83,b=.45}, WARRIOR={r=.78,g=.61,b=.43}, PALADIN={r=.96,g=.55,b=.73}}
+    refresh()
+    check(plate, "uncertain", "X?DXX", "loot") -- no role sort selected
+
+    local style, sort = true, 0
+    Enum = {EditModeUnitFrameSetting = {SortPlayersBy = 14}, SortPlayersBy = {Role = 0, Group = 1}}
+    EditModeManagerFrame = {UseRaidStylePartyFrames = function() return style end}
+    PartyFrame = {GetSettingValue = function(_, key) assert(key == 14) return sort end}
+    fire("EDIT_MODE_LAYOUTS_UPDATED")
+    flush()
+    for _, parent in ipairs({plate, TargetFrame}) do
+        local marks = check(parent, "uncertain", "XXXD?", "loot").marks
+        assert(marks[1].color[1] == .78 and marks[2].color[1] == .96 and marks[3].color[1] == .67)
+    end
+    roles.party3, roles.party4 = "HEALER", "TANK"
+    fire("ROLE_CHANGED_INFORM")
+    fire("PLAYER_ROLES_ASSIGNED")
+    assert(#timers == 1)
+    flush()
+    assert(check(plate, "uncertain", "XXXD?", "loot").marks[1].color[1] == .96)
+    sort = 1
+    fire("EDIT_MODE_LAYOUTS_UPDATED")
+    flush()
+    check(plate, "uncertain", "X?DXX", "loot")
+    style, sort = false, 0
+    refresh()
+    check(plate, "uncertain", "X?DXX", "loot")
+
+    -- Daylight uses roster index for ties. Keep your own mark separately
+    -- when your party frames only contain the four other members.
+    local changed
+    local cfg = {["party.enabled"]=true, ["party.sortBy"]="role", ["party.hideSelf"]=false}
+    DaylightUI = {API = {
+        GetSetting = function(scope, path) assert(scope == "UnitFrames") return cfg[path] end,
+        IsModuleEnabled = function(scope) return scope == "UnitFrames" end,
+        On = function(event, fn) assert(event == "SettingChanged" and not changed) changed = fn return {} end,
+    }}
+    refresh()
+    assert(check(plate, "uncertain", "XXX?D", "loot").marks[3].color[1] == .67)
+    cfg["party.hideSelf"] = true
+    changed("UnitFrames", "party.hideSelf", true)
+    flush()
+    local marks = check(plate, "uncertain", "XXX?D", "loot").marks
+    assert(marks[1].color[1] == .67 and marks[2].color[1] == .96 and marks[3].color[1] == .78)
+    cfg["raid.showInParty"], cfg["raid.enabled"], cfg["raid.sortBy"] = true, true, "grouprole"
+    refresh()
+    assert(check(plate, "uncertain", "XXX?D", "loot").marks[3].color[1] == .67)
+    function issecretvalue(value) return value == "secret" end
+    roles.party4 = "secret"
+    refresh()
+    check(plate, "uncertain", "X?DXX", "loot")
+    roles.party4, issecretvalue = "TANK", nil
+    ns.members[2].status = "live"
+    for i = 2, 5 do ns.members[i].quests[1] = loot(5) end
+    refresh()
+    check(plate, "mine", "DDXDD", "loot")
+    check(TargetFrame, "mine", "DDXDD", "loot")
+    DaylightUI, EditModeManagerFrame, Enum, PartyFrame = nil, nil, nil, nil
+    UnitName, UnitGroupRolesAssigned, UnitClassBase, RAID_CLASS_COLORS = oldName, nil, nil, nil
+    ns.members = original
     refresh()
 end
 

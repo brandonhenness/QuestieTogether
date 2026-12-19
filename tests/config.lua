@@ -45,6 +45,8 @@ local function fixture(engine, ready)
         UpdateRoster = function() f.calls.roster = true end,
         Print = function(_, message) table.insert(f.messages, message) end,
         Sharing = {Stop = function() f.calls.stop = true end, QuestieAccepts = function() return true end},
+        Sync = {ResetPin = function() f.calls.pinReset = true end,
+            Resync = function() f.calls.pinSync = true end},
         Alerts = {Reset = function() f.calls.reset = true end,
             RefreshPlacement = function() f.calls.placement = true end,
             Preview = function(_, kind) f.calls.toast = kind end,
@@ -166,7 +168,8 @@ assert(checks.tooltip:find("green check", 1, true) and checks.tooltip:find("ligh
 assert(checks.get() and wowChecks.get() and checks.enabled() and wowChecks.allowed())
 assert(nameplates.type == "checkbox" and nameplates.width == "full" and nameplates.get())
 assert(nameplates.title:find("Nameplate") and nameplates.title:find("Target"))
-assert(nameplates.tooltip:find("Questie") and nameplates.tooltip:find("Nameplates") and nameplates.tooltip:find("first"))
+assert(nameplates.tooltip:find("Questie") and nameplates.tooltip:find("Nameplates"))
+assert(nameplates.tooltip:find("party frame order") and nameplates.tooltip:find("role sorting"))
 for color, cue in pairs({FFD24A = "Gold", ["52B5FF"] = "Blue", ["49EA84"] = "Green", CE93FF = "Violet", B9C0C9 = "Gray"}) do
     assert(nameplates.tooltip:find(cue, 1, true))
     assert(nameplates.description:find("|cFF" .. color, 1, true))
@@ -336,7 +339,18 @@ local daylightNearby = module.options.pages[1].groups[2].items[4]
 assert(daylightNearby.label == nearby.title and daylightNearby.default() and daylightNearby.get())
 daylightNearby.set(false)
 assert(not f.checks.QuestieTogether_nearby.get() and not page.items.tracker.items.nearby.get())
-local daylightChecks = module.options.pages[1].groups[2].items[10]
+local sharedPin = module.options.pages[1].groups[2].items[7]
+local wowPin, trackerPin = f.checks.QuestieTogether_syncPin, page.items.tracker.items.syncPin
+assert(sharedPin.label == "Sync Party Pin" and sharedPin.default() and sharedPin.get())
+assert(wowPin.get() and trackerPin.get() and sharedPin.desc == trackerPin.tooltip)
+ns.active, ns.pin = true, 12
+sharedPin.set(false)
+assert(not ns.pin and f.calls.pinReset and not f.calls.pinSync)
+assert(not wowPin.get() and not trackerPin.get() and not env.QuestieTogetherDB.syncPin)
+ns.pin = 54
+wowPin.set(true)
+assert(not ns.pin and f.calls.pinSync and trackerPin.get() and sharedPin.get())
+local daylightChecks = module.options.pages[1].groups[2].items[11]
 assert(daylightChecks.type == "toggle" and daylightChecks.label == checks.title and daylightChecks.desc == checks.tooltip)
 assert(daylightChecks.default() and daylightChecks.get() and not daylightChecks.disabled())
 daylightChecks.set(false)
@@ -346,7 +360,7 @@ assert(daylightChecks.disabled() and not daylightChecks.get())
 f.checks.QuestieTogether_nameplates.set(true)
 page.items.tracker.items.completionChecks.set({}, true)
 assert(not daylightChecks.disabled() and daylightChecks.get() and f.checks.QuestieTogether_completionChecks.get())
-local daylightPins = module.options.pages[1].groups[2].items[11]
+local daylightPins = module.options.pages[1].groups[2].items[12]
 assert(daylightPins.default() and daylightPins.get() and daylightPins.label == pins.title)
 assert(daylightPins.desc == pins.tooltip)
 daylightPins.set(false)

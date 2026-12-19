@@ -5,6 +5,7 @@ ns.QuestieRows = Rows
 -- Use the actual title/objective FontString. Questie retains its own fonts,
 -- scale, scrolling, hover, click targets, quest items and highlight behavior.
 local applied, hooks = {}, setmetatable({}, {__mode = "k"})
+local pinnedLines = {}
 
 local function locked()
     return InCombatLockdown and InCombatLockdown()
@@ -185,6 +186,33 @@ function Rows:PartyHeader()
     end
 end
 
+-- Questie already reserves the left slots for focus, voice-over, items
+-- and expand. Its title ends before the scroll edge (30px right margin,
+-- 10px line inset). Use that gutter without resizing or moving the label.
+function Rows:TitlePin(line, row, margins, extra)
+    if not ns.PinButton then return end
+    if not row or not margins then return ns.PinButton:Detach(line) end
+    -- A second quest item indents the entire title past the normal right
+    -- edge. In that case use the 10px inset before the first native control.
+    local doubleItem = line.altButton and line.altButton:IsShown()
+    local size = doubleItem and 10 or math.min(14, margins.buttonSize or 14, (margins.right or 0) - (margins.left or 10) - 2)
+    if size < 10 then return ns.PinButton:Detach(line) end
+    local y = math.min(0, math.floor((size + 2 - (margins.buttonSize or size)) / 2))
+    if doubleItem then
+        return ns.PinButton:Attach(line, row, line, "TOPRIGHT", "TOPLEFT", 0, y, size)
+    end
+    return ns.PinButton:Attach(line, row, line.label, "TOPLEFT", "TOPRIGHT", 2 + (extra or 0), y, size)
+end
+
+local function clearPins(keep)
+    for line, id in pairs(pinnedLines) do
+        if not keep or keep[id] ~= line then
+            ns.PinButton:Detach(line)
+            pinnedLines[line] = nil
+        end
+    end
+end
+
 local function observe(pool)
     if locked() or not hooksecurefunc then return end
     local seen = hooks[pool] or {}
@@ -193,7 +221,10 @@ local function observe(pool)
         seen.reset = pcall(hooksecurefunc, pool, "ResetLinesForChange", function()
             -- A new draw reuses the same buttons for unrelated entries. Their
             -- old labels and heights must never be restored on a different row.
-            if pool.GetHighestIndex() == 0 then applied = {} end
+            if pool.GetHighestIndex() == 0 then
+                applied = {}
+                clearPins()
+            end
         end)
     end
     if not seen.progress and type(pool.UpdateQuestLines) == "function" then
@@ -350,6 +381,9 @@ local function update(byID)
             end
         end
     end
+    local layout = ns.PinButton and ns:Module("TrackerLayout")
+    local margins = layout and layout.GetMargins and layout.GetMargins()
+    local pins = {}
     for id, line in pairs(titles) do
         -- Respect the player's red minus. Questie also auto-folds completed
         -- quests, which should still tell us if someone missed credit.
@@ -358,7 +392,13 @@ local function update(byID)
         local mine = row.players and row.players[1].quest
         local automatic = db.profile and db.profile.collapseCompletedQuests and mine and mine.ready
         if not main[id] and (not collapsed or automatic) then apply(line, row) end
+        -- The title survives a fold and can have no inline text at all.
+        if margins and ns.PartyFocus:ShouldGroup(row) then
+            if not locked() and Rows:TitlePin(line, row, margins) then pinnedLines[line] = id end
+            pins[id] = line
+        end
     end
+    clearPins(pins)
     for line, record in pairs(applied) do
         if not used[line] and restore(line, record) then changed = true end
     end
@@ -376,6 +416,7 @@ function Rows:Refresh(byID)
 end
 
 function Rows:Hide(measuring)
+    if not measuring then clearPins() end
     local changed = false
     for line, record in pairs(applied) do
         local ok, resized = pcall(restore, line, record)

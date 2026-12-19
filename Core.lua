@@ -64,6 +64,10 @@ local function readPeers(mine)
         elseif status == "waiting" then
             quests = ns.Adapter:Fallback(m, mine, cache)
             if quests then status = "questie" end
+        elseif status == "stale" or status == "incompatible" then
+            -- Use only fresh WoW counts while the peer's own log is unusable.
+            quests = ns.Adapter:NativeQuests(m, mine, cache)
+            if quests then status = "questie" end
         elseif status == "live" and quests then
             -- A log can report a matching count while a folded zone is
             -- still loading. WoW may already confirm a missing shared ID.
@@ -102,6 +106,7 @@ local function refresh()
             scanLog(me)
         end
         readPeers(me.quests)
+        if ns.settings.syncPin then ns.pin = ns.Sync:ResolvePin() end
     elseif not ns.preview then return end
 
     local old = ns.byID
@@ -326,7 +331,8 @@ function ns:Status(id)
         if not row then return self:Print("Quest " .. id .. " is missing from the current party data.") end
         local area = self.PartyLocation.zone
         self:Print(row.title .. " (" .. id .. ")  ·  " .. row.holders .. " on quest"
-            .. (area and ("  ·  Area " .. area) or ""))
+            .. (area and ("  ·  Area " .. area) or "")
+            .. (row.entranceQuest and "  ·  Dungeon entrance" or ""))
         local detail = self.Priority:Describe(row)
         if detail then self:Print(detail) end
         for _, player in ipairs(row.players) do
@@ -429,7 +435,9 @@ local function onEvent(_, event, ...)
         or event == "PLAYER_REGEN_ENABLED" then
         ns:UpdateRoster(event)
     elseif ns.active then
-        if event == "CVAR_UPDATE" then
+        if event == "SUPER_TRACKING_CHANGED" then
+            ns.PartyFocus:SuperChanged()
+        elseif event == "CVAR_UPDATE" then
             local key = ...
             if issecretvalue and issecretvalue(key) then return end
             if type(key) == "string" and key:lower() == "questpoi" and ns.BlizzardPins then
@@ -458,6 +466,7 @@ frame:SetScript("OnEvent", onEvent)
 for _, event in ipairs({"PLAYER_LOGIN", "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "UNIT_CONNECTION",
     "UNIT_NAME_UPDATE", "PLAYER_REGEN_ENABLED", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
     "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_DETAIL",
-    "QUEST_FINISHED", "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_LIST_CHANGED", "CHAT_MSG_ADDON", "CVAR_UPDATE"}) do
+    "QUEST_FINISHED", "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_LIST_CHANGED", "CHAT_MSG_ADDON", "CVAR_UPDATE",
+    "SUPER_TRACKING_CHANGED"}) do
     frame:RegisterEvent(event)
 end

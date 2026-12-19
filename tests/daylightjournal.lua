@@ -19,7 +19,7 @@ function CreateFrame(kind, _, parent)
     return b
 end
 local function text()
-    return {SetPoint = noop, SetWordWrap = noop, SetText = function(t, s) t.value = s end,
+    return {SetPoint = function(t, _, _, _, x) t.offset = x end, SetWordWrap = noop, SetText = function(t, s) t.value = s end,
         GetText = function(t) return t.value end}
 end
 local stack = {offset = 94, pieces = {}, child = {}}
@@ -74,7 +74,7 @@ function host.FillList()
         else
             for _, q in ipairs(g.quests) do
                 local b = stack:Piece("quest", nil, 40, 0, "quest:" .. q.id)
-                b.quest = q
+                b.quest, b.prog = q, text()
             end
         end
     end
@@ -122,6 +122,13 @@ function ns:PartyText(row) return row.hint end
 function ns:ShowTooltip(b, row) GameTooltip.owner, GameTooltip.row = b, row end
 function ns.AddPartySummary(t, row) t.summary = row end
 function ns:Open(id, b) opened = {id, b} end
+ns.PinButton = {}
+function ns.PinButton:Attach(b, row, anchor, point, relativePoint, x, y, size)
+    assert(b == anchor and point == "RIGHT" and relativePoint == point and x == -4 and y == 0 and size == 15)
+    assert(row == ns.byID[row.id] and not inCombat)
+    b.pin, b.pinned = row.id, ns.pin == row.id
+end
+function ns.PinButton:Detach(b) b.pin, b.pinned = nil, nil end
 ns.MapLog = {Refresh = function() transitions = transitions + 1 end}
 local mine = {id = 1, mine = true, shared = true, title = "Meat", reason = "Shared"}
 local prior = {id = 3, title = "Kindling", hint = "Mira needs 2 more", players = {{state = "Not in log"}}}
@@ -135,6 +142,8 @@ assert(journal:Visible() and stack.offset == 94)
 local original = stack.pieces[2]
 assert(original.quest == quests[1] and original.quest.watched and #quests == 2)
 local button = stack.pieces[3]
+assert(original.pin == 1 and button.pin == 3 and not stack.pieces[5].pin)
+assert(original.prog.offset == -23 and button.title.offset == -23)
 assert(not button.quest and not button.zone and button.stackKey == "qtg:3")
 assert(button.title.value == "[19] Kindling" and button.detail.value == prior.hint)
 button:OnEnter()
@@ -168,6 +177,7 @@ mine.shared, mine.explanation = true, nil
 -- Leave search and quest details to Daylight. Back uses current membership.
 host.S.query = "K"
 host.FillList(false)
+assert(not original.pin and not button.pin and original.prog.offset == -6)
 journal:Refresh()
 expect("zone:Party quests,quest:1,zone:The woods,quest:2")
 assert(fills == 2)
@@ -181,6 +191,23 @@ expect("section:Party quests,qtg:3," .. regular)
 mine.outOfArea = nil
 journal:Refresh()
 expect(party)
+
+-- A peer can jump ahead of a taller accepted quest, then yield to it.
+local offset, height = stack.offset, stack.height
+ns.pin = 3
+journal:Refresh()
+expect("zone:Party quests,qtg:3,quest:1,zone:The woods,quest:2")
+assert(stack.pieces[2].pinned and not stack.pieces[3].pinned)
+assert(stack.pieces[2].stackY == 26 and stack.pieces[3].stackY == 60)
+assert(stack.offset == offset and stack.height == height)
+ns.pin = 1
+journal:Refresh()
+expect(party)
+assert(stack.pieces[2].pinned and not stack.pieces[3].pinned)
+ns.pin = nil
+journal:Refresh()
+expect(party)
+assert(not stack.pieces[2].pinned and not stack.pieces[3].pinned)
 
 -- Separate zone folds and local filters. Folded peers don't cause a refill
 -- every time new objective counts arrive.

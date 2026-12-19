@@ -6,6 +6,10 @@ ns.Daylight = Daylight
 -- pools and animates every row, and owns all secure item buttons.
 local native, api, selected, rows, byID, extras, detail
 local partyOrder = {}
+local PIN = 15
+local pinHooks, titleSlots
+local pinnedFrames = {}
+local pinSession, generation = nil, 0
 local function copy(t)
     local out = {}
     for k, v in pairs(t) do out[k] = v end
@@ -24,6 +28,75 @@ local function measureLine(measure, label, size, width)
     local h = measure(label, size, math.max(1, width))
     if issecretvalue and issecretvalue(h) then h = nil end
     return math.max(size + native.Layout.LEADING, math.ceil(h or 0))
+end
+
+local function detach(f)
+    local host = pinnedFrames[f]
+    if host then
+        ns.PinButton:Detach(host)
+        pinnedFrames[f] = nil
+    end
+end
+
+-- Daylight's newer title slots reserve their own room alongside the voice
+-- button and party count. Synthetic goals have no personal quest ID, so
+-- they and earlier releases use a measured space at the same end of the title.
+local function reservePin(b, o, measure)
+    local id = b.qtgID or b.quest.id
+    local row = byID[id]
+    if not pinHooks or not row or row.outOfArea or (not b.qtgID and not row.mine) then return end
+    -- Keep the pin in the plain layout data. Daylight skips painting when a
+    -- pin changes without moving a row or changing its objective text.
+    b.qtgPinned, b.qtgSession = ns.pin == id, generation
+    if titleSlots and not b.qtgID then return end
+    local l, title = native.Layout, b.lines[1]
+    local right = (title.party and l.PARTY_W or 0) + (title.voice and l.VOICE_W or 0)
+    if title.slots and l.SlotsRoom then right = right + l.SlotsRoom(title.slots) end
+    local tag = title.tag and l.TagRoom and l.TagRoom(title.tag) or 0
+    local room = math.max(1, o.width - l.TITLE_X - right - tag - PIN - 3)
+    b.qtgRoom, b.qtgRight = room, right + 1
+    local h = measureLine(measure, title.text, o.sizes.title, room)
+    local extra = h - title.h
+    title.h, b.h = h, b.h + extra
+    for i = 2, #b.lines do b.lines[i].y = b.lines[i].y + extra end
+end
+
+local function paintPin(f, b, look)
+    if b.qtgPinned == nil or not byID then return detach(f) end
+    if not b.qtgRoom then return end -- Daylight painted its slot.
+    local row = byID[b.qtgID or b.quest.id]
+    local line = f.lines and f.lines.title
+    if not row or not line then return detach(f) end
+    line.label:SetWidth(b.qtgRoom)
+    -- A type tag follows the widest line of a wrapped title.
+    if b.lines[1].tag and line.tag and native.Look then
+        local w = native.Look.Number(line.label:GetStringWidth()) or b.qtgRoom
+        local y = math.floor((look.s.title + native.Layout.LEADING - native.Look.TAG_H) / 2 + .5)
+        line.tag:SetPoint("TOPLEFT", f, "TOPLEFT", native.Layout.TITLE_X + math.min(w, b.qtgRoom) + native.Look.TAG_GAP, -y)
+    end
+    pinnedFrames[f] = f
+    ns.PinButton:Attach(f, row, f, "TOPRIGHT", "TOPRIGHT", -b.qtgRight, 0, PIN)
+end
+
+local function connectPins(me, n)
+    if not (ns.PinButton and me.Hook and n.Rows.Paint and n.Rows.Free and n.Layout.TITLE_X) then return end
+    pinHooks = me.Hook(n.Rows, "Free", detach) and me.Hook(n.Rows, "Paint", paintPin)
+    -- A departing row can keep animating after it leaves the active list.
+    if n.Tracker.Drop then me.Hook(n.Tracker, "Drop", detach) end
+    if not pinHooks or not me.AddQuestSlot then return end
+    titleSlots = me.AddQuestSlot("partyPin", {
+        width = PIN,
+        show = function(q)
+            return q.state ~= "failed" and byID and ns.PartyFocus:ShouldGroup(byID[q.questID]) or false
+        end,
+        draw = function(slot, q)
+            local f = slot:GetParent()
+            local row = byID and byID[q.questID]
+            if not row or not f.block or f.block.qtgPinned == nil then return detach(f) end
+            pinnedFrames[f] = slot
+            ns.PinButton:Attach(slot, row, slot, "CENTER", "CENTER", 0, 0, PIN)
+        end,
+    })
 end
 
 local function annotate(b, row, o, measure)
@@ -125,9 +198,11 @@ local function insertGoal(out, y, row, o, measure)
     local gap = o.compact and l.QUEST_GAP.compact or l.QUEST_GAP.normal
     -- Without a quest color record Daylight paints the title as a header.
     -- Leave out id and state so it never acts like an accepted quest.
-    out[#out + 1] = {key = "qtg:" .. row.id, kind = "qtg", qtgID = row.id, lines = lines,
+    local block = {key = "qtg:" .. row.id, kind = "qtg", qtgID = row.id, lines = lines,
         quest = {diff = difficulty(row, level)}, h = h + gap, y = y, gap = gap}
-    return h + gap
+    if ns.preview then reservePin(block, o, measure) end
+    out[#out + 1] = block
+    return block.h
 end
 
 -- Use a real Daylight header. Its normal click toggles folds[id], and the
@@ -226,7 +301,10 @@ local function group(blocks, height, o, measure)
             local section = partyHeader(o, measure, #party)
             push(section)
             if not section.folded then
-                for _, goal in ipairs(party) do push(goal) end
+                for _, goal in ipairs(party) do
+                    reservePin(goal, o, measure)
+                    push(goal)
+                end
             end
         end
     end
@@ -369,6 +447,7 @@ local function connect()
     local me = a.For(addon)
     if not me or type(me.Wrap) ~= "function" or not me.Wrap(n.Layout, "Build", build) then return false end
     native = n
+    connectPins(me, n)
     if n.Clicks and n.Clicks.Attach and n.Layout.QUEST_GAP and n.Layout.TITLE_X then
         extras = me.Wrap(n.Clicks, "Attach", attach)
     end
@@ -392,6 +471,11 @@ end
 function Daylight:Refresh(ordered, map)
     if not self:Selected() then self:Hide(); return end
     if not connect() then self:Hide(); return "DaylightUI layout unavailable" end
+    -- A new party can contain the same quest IDs and counters. The old
+    -- buttons are bound to the previous session and need a fresh paint.
+    if not rows or pinSession ~= ns.session then
+        pinSession, generation = ns.session, generation + 1
+    end
     rows, byID = ordered, map
     queue()
     return "DaylightUI tracker"
@@ -418,6 +502,7 @@ end
 
 function Daylight:Hide(skipQueue)
     if not rows then return end
+    for f in pairs(pinnedFrames) do detach(f) end
     rows, byID, partyOrder, detail = nil, nil, {}, nil
     if not skipQueue then queue() end
 end

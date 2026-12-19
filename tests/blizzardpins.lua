@@ -5,6 +5,8 @@ local mapID, open, poi = 1413, true, "1"
 local width, height, zoom = 1000, 600, 1
 local tracked, focused, objectiveX, sources = nil, nil, .32, true
 local turnX, turnY = .78, .14
+local combat, shift, clicks, menus = false, false, 0, 0
+local plainAtlas, focusAtlas = "UI-QuestPoi-QuestNumber", "UI-QuestPoi-QuestNumber-SuperTracked"
 local function noop() end
 local function forbidden()
     writes = writes + 1
@@ -14,7 +16,8 @@ local function readOnly(t)
     return setmetatable({}, {__index = t, __newindex = forbidden})
 end
 function GetTime() return now end
-function InCombatLockdown() return false end
+function InCombatLockdown() return combat end
+function IsShiftKeyDown() return shift end
 function GetCVar(name) if name == "questPOI" then return poi end end
 function GetCVarBool(name) return GetCVar(name) == "1" end
 SetCVar = forbidden
@@ -51,7 +54,16 @@ function ns.PartyPins:Locations(questID, index, goal)
     return {{25, 45, map = 1413, area = 17}}
 end
 ns.PartyFocus = {FocusedID = function() return focused end}
-C_SuperTrack = {GetSuperTrackedQuestID = function() return tracked end}
+function ns.PartyFocus:Toggle(row, fromMap)
+    assert(row == ns.byID[id] and fromMap == true, "Map clicks must target the latest row without navigating")
+    clicks = clicks + 1
+    if focused == id then focused = nil else focused = id end
+end
+function ns:Open(questID, b)
+    assert(questID == id and b.qtgID == questID and b.qtgSession == self.session)
+    menus = menus + 1
+end
+C_SuperTrack = {GetSuperTrackedQuestID = function() return tracked end, SetSuperTrackedQuestID = forbidden}
 C_Map = {GetBestMapForUnit = function(unit) assert(unit == "player"); return 1413 end}
 
 local native = readOnly({questID = id, GetQuestID = function() return id end,
@@ -98,7 +110,9 @@ function widget:SetPoint(_, parent, _, x, y) self.anchor, self.dx, self.dy = par
 function widget:SetScale(scale) self.scale = scale end
 function widget:SetSize(w, h) self.w, self.h = w, h end
 function widget:SetTexture(texture) self.texture = texture end
-function widget:SetVertexColor(_, _, _, alpha) self.alpha = alpha end
+function widget:SetVertexColor(r, g, b, alpha) self.r, self.g, self.b, self.alpha = r, g, b, alpha end
+function widget:SetAtlas(atlas) self.atlas = atlas end
+function widget:RegisterForClicks(...) self.clicks = table.concat({...}, ",") end
 function widget:SetScript(event, fn) self.scripts[event] = fn end
 function widget:GetScript(event) return self.scripts[event] end
 function widget:SetParent(parent) self.parent = parent end
@@ -114,7 +128,7 @@ function widget:Show() self:SetShown(true) end
 function widget:IsShown() return self.shown end
 function widget:IsVisible() return self.shown and open end
 for _, name in ipairs({"SetAllPoints", "ClearAllPoints", "SetAlpha", "SetFrameLevel",
-    "SetFixedFrameLevel", "RegisterForClicks", "SetAtlas", "SetBlendMode",
+    "SetFixedFrameLevel", "SetBlendMode",
     "SetHighlightTexture", "SetNormalTexture", "SetPassThroughButtons"}) do
     widget[name] = noop
 end
@@ -195,6 +209,38 @@ objectiveX = .31
 check(nil, nil, true) -- Update the remembered position without a progress event.
 me.quests[id] = quest(5)
 local b = check(.31, .53) -- Keep the original objective beside the game's new turn-in.
+assert(b.clicks == "LeftButtonUp,RightButtonUp" and b.Icon.atlas == plainAtlas and b.Icon.r == .52)
+local click = b.scripts.OnClick
+click(b, "MiddleButton")
+click(b)
+combat = true
+click(b, "LeftButton")
+click(b, "RightButton")
+combat = false
+local old = ns.session
+ns.session = {}
+click(b, "LeftButton")
+click(b, "RightButton")
+ns.session = old
+assert(clicks == 0 and menus == 0)
+click(b, "RightButton")
+assert(menus == 1 and clicks == 0 and not focused)
+click(b, "LeftButton")
+assert(clicks == 1 and focused == id and b.Icon.atlas == focusAtlas and b.Icon.r == 1)
+areaAt(.25, .45)
+b.scripts.OnEnter(b)
+b.scripts.OnLeave(b)
+areaAt(.25, .45)
+click(b, "LeftButton")
+assert(clicks == 2 and not focused and b.Icon.atlas == plainAtlas and b.Icon.r == .52)
+areaAt()
+-- An absent super-tracked atlas still leaves a distinct gold selection.
+C_Texture = {GetAtlasInfo = function(name) if name ~= focusAtlas then return {} end end}
+click(b, "LeftButton")
+assert(b.Icon.atlas == plainAtlas and b.Icon.g == .82 and b.Icon.b == 0)
+click(b, "LeftButton")
+assert(clicks == 4 and b.Icon.b == 1 and not focused)
+C_Texture = nil
 turnX, turnY = .32, .535
 pins:Refresh()
 assert(b:IsShown() and b.qtgOffset == -24 and b.dx == .31 * width - 24, "Turn-in hid the remaining objective")
@@ -203,7 +249,7 @@ assert(check(.31, .53, true) == b and b.qtgOffset == 0)
 b.scripts.OnEnter(b)
 local text = table.concat(GameTooltip.lines, "\n")
 assert(GameTooltip.owner == b and GameTooltip.shown and text:find("Harbor patrol") and text:find("Mira"))
-assert(text:find("Estimated search area"))
+assert(GameTooltip.lines[#GameTooltip.lines] == "Estimated search area")
 ally.quests[id].objectives[1].have = 3
 check(.31, .53)
 assert(table.concat(GameTooltip.lines, " "):find("3/5"), "Stale hovered progress")
@@ -214,6 +260,7 @@ areaAt()
 
 tracked = id
 check(.31, .53, true)
+assert(b.Icon.atlas == focusAtlas)
 areaAt(.25, .45)
 width, height, zoom = 800, 450, 2
 check(.31, .53, true)
@@ -232,6 +279,9 @@ check(.31, .53, true)
 areaAt(.31, .53)
 open = false
 check(nil, nil, true)
+click(b, "LeftButton")
+click(b, "RightButton")
+assert(clicks == 4 and menus == 1)
 assert(pins:MapForQuest(id) == 1413)
 open = true
 b = check(.31, .53, true)
@@ -245,6 +295,7 @@ ns.active, ns.session, focused, sources = false, {}, nil, true
 check()
 ns.active, ally.quests[id] = true, quest(2)
 check(.25, .45)
+assert(b.Icon.atlas == plainAtlas and b.Icon.r == .52, "Pooled badge kept its old focus")
 areaAt()
 ns.settings.partyPins = false
 check(nil, nil, true)
@@ -302,6 +353,7 @@ function stitch.AddPin(set, u, v)
     assert(set == private and #set.pins == 0, "Only add to the party set")
     local pin = CreateFrame("Button", nil, canvas)
     pin.Icon, pin.u, pin.v = pin:CreateTexture(), u, v
+    pin.Highlight = pin:CreateTexture()
     set.pins[1] = pin
     return pin
 end
@@ -323,10 +375,31 @@ end}
 mapID, tracked = 1454, id
 b = check(.25, .45, true)
 assert(private.pins[1] == b and math.abs(b.u - .225) < .0001 and math.abs(b.v - .47) < .0001)
+assert(b.Icon.atlas == focusAtlas and b.Highlight.atlas == focusAtlas)
+assert(not b.scripts.OnClick and not b.clicks, "Stitched pins must leave drag and zoom handling to OpenMap")
 areaAt(.225, .47)
+tracked = nil
+check(.25, .45, true)
+assert(b.Icon.atlas == plainAtlas and b.Highlight.atlas == plainAtlas)
+areaAt()
+b:OnClick("MiddleButton")
+assert(clicks == 4 and menus == 1)
+shift = true
+b:OnClick()
+shift = false
+assert(clicks == 4 and menus == 2)
+b:OnClick() -- OpenMap's map and controller both omit the button name.
+assert(clicks == 5 and focused == id and b.Icon.atlas == focusAtlas)
+areaAt(.225, .47)
+b:OnClick()
+assert(clicks == 6 and not focused and b.Icon.atlas == plainAtlas)
+areaAt()
+tracked = id
 hidden = true
 check(nil, nil, true)
 assert(#private.pins == 0)
+b:OnClick()
+assert(clicks == 6 and menus == 2, "A recycled OpenMap button dispatched an action")
 hidden, view = false, "controller"
 assert(check(.25, .45, true) == private.pins[1])
 areaAt(.225, .47)

@@ -1,5 +1,5 @@
 -- Questie's Forever party parser and tracker renderer, including the redraw
--- timer. Only the Blizzard data, frame methods and two quest logs are mocked.
+-- timer. Only the Blizzard data, frame methods and quest logs are mocked.
 local function noop() end
 local function yes() return true end
 local function no() return false end
@@ -52,26 +52,38 @@ function CreateFrame(kind, name)
     _G[name] = tip
     return tip
 end
-function tip:SetOwner(owner)
-    self.owner, self.lines, self.original = owner, {}, {}
+function tip:ClearLines()
+    self.lines, self.right = {}, {}
     if self.OnTooltipCleared then self:OnTooltipCleared() end
+end
+function tip:SetOwner(owner)
+    self.owner, self.original, self.capturing = owner, {}, true
+    self:ClearLines()
 end
 function tip:GetOwner() return self.owner end
 function tip:HookScript(event, callback) self[event] = callback end
 function tip:Hide() self.shown = false end
-function tip:Show() self.shown = true end
+function tip:Show() self.shown, self.capturing = true, false end
 function tip:IsShown() return self.shown end
 function tip:NumLines() return #self.lines end
 function tip:GetLeftLine(i) return self.lines[i] end
-function tip:GetRightLine() end
+function tip:GetRightLine(i) return self.right[i] end
 local function setText(self, text) self.text = text end
 local function getText(self) return self.text end
 function tip:AddLine(text)
     local index = #self.lines + 1
-    self.original[index] = text
+    -- Keep the host's first paint for comparison after QT rebuilds the tip.
+    if self.capturing then self.original[index] = text end
     self.lines[index] = {text = text, GetText = getText, SetText = setText}
 end
-tip.SetText = tip.AddLine
+function tip:AddDoubleLine(left, right)
+    self:AddLine(left)
+    self.right[#self.lines] = {text = right, GetText = getText, SetText = setText, IsShown = yes}
+end
+function tip:SetText(text)
+    self:ClearLines()
+    self:AddLine(text)
+end
 
 dofile("tools/questie_fixture.lua")
 QuestieButtonsFixture(mods)
@@ -124,4 +136,112 @@ assert(tip:NumLines() == 5)
 for i = 1, 5 do assert(tip:GetLeftLine(i):GetText() == tip.original[i]) end
 mods.TrackerQuestTooltip.Hide(line)
 assert(not refresh and not tip:IsShown())
+
+-- Two people picked up different reports. Questie renders six objective
+-- lines. QT should keep the title and shortcut but group the counts by item.
+ns.active = true
+title, quest.Id = "|cFF40C040[19] The Warsong Reports|r", 6543
+RAID_CLASS_COLORS = {HUNTER = {colorStr = "FFAAD372"}, DRUID = {colorStr = "FFFF7C0A"}}
+function UnitClass(unit) return GetPlayerInfoByGUID(unit) end
+local labels = {"Warsong Scout Update", "Warsong Runner Update", "Warsong Outrider Update"}
+for i, member in ipairs(ns.members) do
+    local objectives = {}
+    for j, label in ipairs(labels) do
+        objectives[j] = {label = label, kind = "item", have = i == j and 1 or 0, need = 1, done = i == j}
+    end
+    member.quests = {[quest.Id] = {title = "The Warsong Reports", ready = false, objectives = objectives}}
+end
+function C_TooltipInfo.GetQuestPartyProgress(id, omitTitle, ignorePlayer)
+    assert(id == quest.Id and omitTitle and not ignorePlayer)
+    local lines = {}
+    for _, member in ipairs(ns.members) do
+        lines[#lines + 1] = {type = 1, leftText = member.name, guid = member.unit}
+        for _, obj in ipairs(member.quests[id].objectives) do
+            lines[#lines + 1] = {type = 2, leftText = obj.have .. "/1 " .. obj.label,
+                numFulfilled = obj.have, numRequired = obj.need, completed = obj.done}
+        end
+    end
+    return {lines = lines}
+end
+local function sharedRows()
+    ns.rows, ns.byID = ns.Goals.Build(ns.members, {Parents = function() return {} end}, "shared")
+end
+local function checkShared(scoutDone)
+    assert(tip:IsShown() and tip:GetOwner() == line and tip:GetLeftLine(1):GetText() == title)
+    assert(#tip.original == 8 and tip.original[8] == Questie:Colorize("(Shift + Left Click: Share Quest)"))
+    local rows = {}
+    for i = 2, tip:NumLines() - 1 do
+        local right = tip:GetRightLine(i)
+        local text = tip:GetLeftLine(i):GetText() .. (right and " " .. right:GetText() or "")
+        local plain = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", " "):match("^%s*(.-)%s*$")
+        if plain == "Mira Moss needs 1" then assert(text:find("|cFFFF7C0AMira Moss|r", 1, true)) end
+        if plain == "You need 1" then assert(text:find("|cFFAAD372You|r", 1, true)) end
+        if plain ~= "" and plain ~= "Next for the party" and plain ~= "Party progress" then
+            rows[#rows + 1] = plain
+        end
+    end
+    local function checkRow(i, expected)
+        assert(rows[i] == expected, table.concat(rows, "\n"))
+    end
+    checkRow(1, labels[1] .. (scoutDone and " 2/2" or " 1/2"))
+    if not scoutDone then checkRow(2, "Mira Moss needs 1") end
+    local runner = scoutDone and 2 or 3
+    checkRow(runner, labels[2] .. " 1/2")
+    checkRow(runner + 1, "You need 1")
+    checkRow(runner + 2, labels[3] .. " 0/2")
+    assert(#rows == runner + 2 and tip:GetLeftLine(tip:NumLines()):GetText() == tip.original[8])
+end
+sharedRows()
+mods.TrackerQuestTooltip.Show(line)
+checkShared(false)
+local scout = ns.members[2].quests[quest.Id].objectives[1]
+scout.have, scout.done = 1, true
+sharedRows()
+refresh()
+tip:Show()
+checkShared(true)
+tip.AddDoubleLine = nil
+refresh()
+checkShared(true)
+ns.active = false
+refresh()
+assert(tip:NumLines() == 8)
+for i = 1, 8 do assert(tip:GetLeftLine(i):GetText() == tip.original[i]) end
+mods.TrackerQuestTooltip.Hide(line)
+assert(not refresh and not tip:IsShown())
+
+-- Compare Questie's five actual rendered lines to QT's inline count using
+-- the same structured WoW data. Two players have no synced quest logs.
+ns.active, IsInInstance = true, yes
+QuestieLoader._modules = mods
+assert(loadfile("QuestieAdapter.lua"))("QuestieTogether", ns)
+title, quest.Id = "|cFF40C040[18D] Serpentbloom|r", 962
+local native, cache = {}, {}
+for i, name in ipairs({"Rowan Vale", "Mira Moss", "Kai Pine", "Pat Ash", "Ivy Leaf"}) do
+    local unit, have = i == 1 and "player" or "party" .. (i - 1), i == 5 and 2 or 0
+    native[#native + 1] = {type = 1, leftText = name, guid = unit}
+    native[#native + 1] = {type = 2, leftText = have .. "/10 Serpentbloom", numFulfilled = have, numRequired = 10}
+    local member = {unit = unit, guid = unit, key = unit, name = name, status = "live", complete = true}
+    if i <= 3 then
+        member.quests = {[quest.Id] = {title = "Serpentbloom",
+            objectives = {{kind = "item", have = have, need = 10, label = "Serpentbloom"}}}}
+    end
+    ns.members[i] = member
+end
+function C_TooltipInfo.GetQuestPartyProgress(id, omitTitle, ignorePlayer)
+    assert(id == quest.Id and omitTitle and not ignorePlayer)
+    return {lines = native}
+end
+for i = 4, 5 do
+    local member = ns.members[i]
+    member.quests = ns.Adapter:Fallback(member, ns.members[1].quests, cache)
+    member.status = member.quests and "questie" or "waiting"
+end
+sharedRows()
+mods.TrackerQuestTooltip.Show(line)
+assert(#tip.original == 7)
+for i = 2, 6 do assert(tip.original[i]:find(i == 6 and "2/10 Serpentbloom" or "0/10 Serpentbloom", 1, true)) end
+assert(ns:PartyText(ns.byID[962], 1):find("2/50", 1, true))
+assert(tip:GetLeftLine(3):GetText():find("2/50", 1, true))
+mods.TrackerQuestTooltip.Hide(line)
 print("Questie tracker party tooltip order and refresh passed")

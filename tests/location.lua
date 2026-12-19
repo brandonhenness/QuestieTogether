@@ -71,6 +71,51 @@ assert(ns.pin == 10 and ns:IsPriority(ns.byID[10]))
 assert(ns.PartyFocus:TrackerQuests(ns.rows, ns.byID)[1] == ns.byID[10])
 instance = 43
 refresh("4")
+-- In the outdoor approach Forever returns the continent map. Questie
+-- can't match the leading "The" against its dungeon category.
+do
+    local real, sub, minimap, map = "The Wailing Caverns", "Cavern of Mists", "Cavern of Mists", 1414
+    local oldMap, oldSecrets = C_Map, issecretvalue
+    function GetRealZoneText() return real end
+    function GetSubZoneText() return sub end
+    function GetMinimapZoneText() return minimap end
+    function issecretvalue(v) return v == "restricted" end
+    C_Map = {GetBestMapForUnit = function(unit) assert(unit == "player"); return map end,
+        GetAreaInfo = function(id) if id == 6511 then return "Entrée des cavernes" end end}
+    current, instance = 10073, nil
+    refresh("4")
+    assert(ns.PartyLocation.zone == 6511 and ns.byID[4].entranceQuest and not ns.byID[4].localQuest)
+    local q = mine[4]
+    mine[4] = nil
+    refresh("4")
+    assert(ns.PartyFocus:IsPeerQuest(ns.byID[4]) and not ns.byID[4].localQuest)
+    mine[4], peer[4] = q, nil
+    ns.settings.nearby, ns.Priority = true, {Candidate = function() return true end}
+    data[4] = {Objectives = {{spawnList = {{Spawns = {[17] = {{46.46, 35.47}}, [718] = {{-1, -1}}}}}}}}
+    refresh("4")
+    local row = ns.byID[4]
+    assert(row.entranceQuest and not row.shared and not row.localQuest and #row.sites == 1 and row.sites[1].area == 17)
+    peer[4], data[4], ns.settings.nearby, ns.Priority = q, nil, nil, nil
+    real, sub, minimap = "The Wailing Caverns", "", ""
+    refresh("4")
+    real, sub = "restricted", "Cavern of Mists"
+    refresh("4")
+    sub, minimap = "restricted", "Entrée des cavernes"
+    refresh("4")
+    minimap, map = "restricted", 11
+    refresh("4")
+    map = 1414
+    refresh("") -- a continent, an unrelated cave or restricted text is insufficient
+    current, real, map, sub = 17, "The Barrens", 1413, "Lushwater Oasis"
+    refresh("2,3,6,7,8,11")
+    sub = "Wailing Caverns"
+    refresh("2,3,4,6,7,8,11")
+    assert(not ns.byID[4].localQuest)
+    instance = 43
+    refresh("4")
+    assert(ns.byID[4].localQuest and not ns.byID[4].entranceQuest)
+    C_Map, issecretvalue, GetRealZoneText, GetSubZoneText, GetMinimapZoneText = oldMap, oldSecrets, nil, nil, nil
+end
 instance, name = 999, "Ragefire Chasm"
 refresh("1,7,10")
 mine[7].objectives[1].done = true
@@ -192,6 +237,45 @@ do
     eligible(3301, false)
     eligible(1098, true)
     instance = nil
+end
+
+-- Torek's Assault is local to Ashenvale even if only the viewer accepted
+-- it. Membership is independent of grouping, sharing and nearby sorting.
+do
+    local id = 6544
+    current, zones[id] = 331, 331
+    mine[id] = {title = "Torek's Assault", header = "Ashenvale",
+        objectives = {{kind = "other", label = "Take Silverwing Outpost."}}}
+    local function torek()
+        ns.rows, ns.byID = ns.Goals.Build(members, ns.Adapter, "catchup")
+        ns.PartyLocation:Apply(ns.rows)
+        assert(not ns.PartyLocation.lastError, ns.PartyLocation.lastError)
+        return ns.byID[id]
+    end
+    local row = torek()
+    assert(row.localQuest and row.mine and not row.shared and row.holders == 1)
+    assert(ns.PartyFocus:ShouldGroup(row), "Torek's Assault missing from the holder's party section")
+    assert(row.players[2].state == "Not in log" and not ns:PartyText(row))
+    assert(#ns.PartyFocus:TrackerQuests({row}, ns.byID) == 0)
+    peer[id] = mine[id]
+    row = torek()
+    assert(row.shared and ns.PartyFocus:ShouldGroup(row) and row.holders == 2)
+    mine[id] = nil
+    row = torek()
+    assert(ns.PartyFocus:IsPeerQuest(row) and not ns.PartyFocus:ShouldGroup(row))
+    assert(ns.PartyFocus:TrackerQuests({row}, ns.byID)[1] == row)
+    mine[id], peer[id] = peer[id], nil
+    current = 17
+    assert(not ns.PartyFocus:ShouldGroup(torek()))
+    ns.settings.localPartyQuests = false
+    assert(not ns.PartyFocus:ShouldGroup(torek()))
+    current = 331
+    row = torek()
+    assert(ns.PartyFocus:ShouldGroup(row))
+    ns.settings.partySection = false
+    assert(not ns.PartyFocus:ShouldGroup(row) and not ns.PartyFocus:ShouldGroup(torek()))
+    ns.settings.partySection, ns.settings.localPartyQuests = true, true
+    mine[id], zones[id] = nil, nil
 end
 
 -- When the player's zone is unavailable the filter steps aside.
