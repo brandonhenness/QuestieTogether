@@ -157,20 +157,47 @@ assert(pin.width == 16 and pin.height == 16 and pin.icon.file:find("Pin.tga", 1,
 pin.scripts.OnEnter(pin)
 assert(tip.owner == pin and tip.text == "Pin party goal" and pin.icon.left == 0)
 pin.scripts.OnClick(pin)
-assert(ns.pin == 3 and ns.refresh and pin.icon.left == .5 and tip.text == "Unpin party goal")
+assert(ns.pins[3] and ns.refresh and pin.icon.left == .5 and tip.text == "Unpin party goal")
 assert(not ns.open and not lit and not ns.PartyFocus:FocusedID())
 pin.scripts.OnClick(pin)
 pin.scripts.OnLeave(pin)
-assert(not ns.pin and not tip.owner and pin.icon.left == 0)
-ns.settings.syncPin, ns.transport, ns.pin = true, true, 3
+assert(not next(ns.pins) and not tip.owner and pin.icon.left == 0)
+ns.settings.syncPin, ns.transport, ns.pins = true, true, {[3] = true}
 ns.members = {{key = "A"}, {key = "B", name = "Mira"}}
-ns.Sync = {PinOwner = function(_, id) assert(id == 3); return "B" end}
+local changes = {}
+ns.Sync = {
+    PinOwner = function(_, id) return id == 3 and "B" or "A" end,
+    SetPin = function(_, id, on) changes[#changes + 1] = {id, on} end,
+}
 refresh()
 pin.scripts.OnEnter(pin)
 assert(tip.lines[1] == "Pinned by Mira" and tip.owner == pin and pin.icon.left == .5)
 pin.scripts.OnLeave(pin)
-ns.settings.syncPin, ns.transport, ns.pin, ns.members, ns.Sync = nil, nil, nil, nil, nil
+-- A teammate can pin the same quest between mouse down and release.
+-- A change to an unrelated pin must leave this click usable.
+local other = block.items[2].children[3]
+other.scripts.OnMouseDown(other, "LeftButton")
+ns.pins = {[3] = true, [4] = true}
 refresh()
+other.scripts.OnClick(other, "LeftButton")
+assert(ns.pins[3] and ns.pins[4] and #changes == 0 and other.icon.left == .5)
+other.scripts.OnMouseDown(other, "LeftButton")
+ns.pins = {[3] = true, [4] = true, [5] = true}
+local snapshot = ns.pins
+refresh()
+other.scripts.OnClick(other, "LeftButton")
+assert(snapshot[4] and not ns.pins[4] and ns.pins[3] and ns.pins[5])
+assert(pin.icon.left == .5 and other.icon.left == 0 and changes[1][1] == 4 and changes[1][2] == false)
+other.scripts.OnClick(other, "LeftButton")
+assert(ns.pins[3] and ns.pins[4] and ns.pins[5] and changes[2][1] == 4 and changes[2][2] == true)
+assert(not ns.open and not lit and not ns.PartyFocus:FocusedID())
+ns.settings.syncPin, ns.transport, ns.pins, ns.members, ns.Sync = nil, nil, {}, nil, nil
+refresh()
+pin.scripts.OnMouseDown(pin, "LeftButton")
+ns.session = {}
+refresh()
+pin.scripts.OnClick(pin, "LeftButton")
+assert(b.id == 3 and not next(ns.pins), "A click crossed into another party with the same quest")
 b.scripts.OnEnter(b)
 assert(lit == 3 and tip.id == 3)
 b.scripts.OnClick(b)
@@ -187,7 +214,7 @@ pin.scripts.OnMouseDown(pin, "LeftButton")
 block.next.scripts.OnClick()
 assert(not lit and not tip.owner and b.id == 6 and block.back.enabled)
 pin.scripts.OnClick(pin, "LeftButton")
-assert(not ns.pin, "A page change must not pin a recycled quest")
+assert(not next(ns.pins), "A page change must not pin a recycled quest")
 block.next.scripts.OnClick()
 assert(b.id == 9 and not block.items[2].shown and not block.next.enabled)
 block.header.click()
@@ -242,7 +269,7 @@ assert(block.height < 100 and not block.items[2].shown)
 ns.session, ns.preview, ns.active, ns.open = {}, true, false, nil
 b.scripts.OnClick(b)
 pin.scripts.OnClick(pin)
-assert(not ns.open and not ns.pin)
+assert(not ns.open and not next(ns.pins))
 ns.byID[2].previewHidden = true
 scroll.EmptyText:Hide()
 refresh()
@@ -283,7 +310,7 @@ C_QuestLog = {
 }
 local function compare()
     me.quests, me.complete = ns.Adapter:LocalLog(me.quests)
-    ns.rows, ns.byID = ns.Goals.Build({me, friend}, ns.Adapter, "catchup", ns.pin)
+    ns.rows, ns.byID = ns.Goals.Build({me, friend}, ns.Adapter, "catchup", ns.pins)
     refresh()
 end
 for _, n in ipairs({40, 39, 37}) do
@@ -307,16 +334,43 @@ assert(b.id == 81)
 -- Pinning the last peer row reveals it on page one. Don't force page
 -- one again as the user browses other pages during regular refreshes.
 pin.scripts.OnClick(pin)
-assert(ns.pin == 81)
+assert(ns.pins[81])
 compare()
 assert(b.id == 81 and not block.back.enabled and block.items[2].id == 1)
+other.scripts.OnClick(other)
+compare()
+assert(ns.pins[1] and ns.pins[81] and b.id == 1 and block.items[2].id == 81)
+assert(pin.icon.left == .5 and other.icon.left == .5)
+block.next.scripts.OnClick()
+assert(b.id == 2)
+pin.scripts.OnClick(pin)
+compare()
+assert(b.id == 1 and block.items[2].id == 2 and not block.back.enabled)
+block.next.scripts.OnClick()
+compare()
+assert(b.id == 81 and block.back.enabled and pin.icon.left == .5 and other.icon.left == 0)
+-- The third pin cannot fit on page one. A new remote selection should
+-- reveal page two, without moving the page on unrelated refreshes.
+pin.scripts.OnClick(pin)
+compare()
+assert(b.id == 3 and block.back.enabled)
+block.back.scripts.OnClick()
+ns.pins = {[1] = true, [2] = true, [81] = true}
+compare()
+assert(b.id == 81 and block.back.enabled and pin.icon.left == .5)
+block.back.scripts.OnClick()
+other.scripts.OnClick(other)
+compare()
+pin.scripts.OnClick(pin)
+compare()
+assert(b.id == 81 and ns.pins[81] and not ns.pins[1] and not ns.pins[2])
 block.next.scripts.OnClick()
 compare()
 assert(b.id ~= 81 and block.back.enabled)
 block.back.scripts.OnClick()
 assert(b.id == 81)
 pin.scripts.OnClick(pin)
-assert(not ns.pin)
+assert(not next(ns.pins))
 compare()
 for _, value in ipairs({true, "restricted"}) do
     absent = value

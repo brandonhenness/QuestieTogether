@@ -138,7 +138,7 @@ for i, name in ipairs({"You", "Kai", "Mira"}) do
             objectives = {{kind = "monster", have = kills, need = 5, done = kills == 5, label = "Chickens"}}}}}
 end
 local function update()
-    ns.rows, ns.byID = ns.Goals.Build(ns.members, {Parents = function() return {} end}, "shared", ns.pin)
+    ns.rows, ns.byID = ns.Goals.Build(ns.members, {Parents = function() return {} end}, "shared", ns.pins)
     if ns.preview then for _, row in ipairs(ns.rows) do row.previewLevel = 40 end end
     ns.PartyFocus:Refresh()
     ns.Tracker:Refresh(ns.rows)
@@ -261,7 +261,7 @@ ns.PinButton = {
     Detach = function(_, f) pins[f] = nil end,
 }
 ns.members[3].quests[17] = {title = "Kindling", objectives = {}}
-ns.pin = 17
+ns.pins = {[17] = true}
 update()
 assert(#frames == 3 and frames[2].label.text:find("Kindling") and frames[2].label.face == "QuestieFont")
 assert(not pins[frames[1]] and pins[frames[2]] == ns.byID[17] and not pins[frames[3]])
@@ -360,7 +360,7 @@ for i = 1, 12 do
     drain()
     assert(child.height == h and base.height == 160 and #frames == 3)
 end
-ns.pin = nil
+ns.pins = {}
 update()
 assert(not frames[1].shown and first.point[5] == 0 and base.height == 120 and child.height == 90)
 assert(not next(pins))
@@ -453,7 +453,7 @@ assert(frames[1].shown and frames[1].row.id == 17 and frames[1].point[2] == obje
 assert(frames[2].label.text:find("Mira") and title.point[5] == 0 and #lines == 3)
 update()
 assert(draws == 1, "unchanged party grouping should not force a full redraw")
-ns.pin = 17
+ns.pins = {[17] = true}
 update()
 local gap = title.point[5]
 assert(frames[1].shown and frames[1].row.id == 17 and frames[1].point[2] == first)
@@ -506,7 +506,7 @@ Questie.db.char.collapsedZones[0] = nil
 mods.QuestieTracker:Update()
 update()
 assert(title.point[5] == gap and frames[1].shown and #lines == 3)
-ns.pin, ns.settings.partySection, combat = nil, false, true
+ns.pins, ns.settings.partySection, combat = {}, false, true
 update()
 assert(first.label.text:find("Party quests"))
 combat = false

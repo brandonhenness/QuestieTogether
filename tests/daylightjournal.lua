@@ -126,7 +126,7 @@ ns.PinButton = {}
 function ns.PinButton:Attach(b, row, anchor, point, relativePoint, x, y, size)
     assert(b == anchor and point == "RIGHT" and relativePoint == point and x == -4 and y == 0 and size == 15)
     assert(row == ns.byID[row.id] and not inCombat)
-    b.pin, b.pinned = row.id, ns.pin == row.id
+    b.pin, b.pinned = row.id, ns.PartyFocus:IsPinned(row.id)
 end
 function ns.PinButton:Detach(b) b.pin, b.pinned = nil, nil end
 ns.MapLog = {Refresh = function() transitions = transitions + 1 end}
@@ -194,17 +194,30 @@ expect(party)
 
 -- A peer can jump ahead of a taller accepted quest, then yield to it.
 local offset, height = stack.offset, stack.height
-ns.pin = 3
+ns.pins = {[3] = true}
 journal:Refresh()
 expect("zone:Party quests,qtg:3,quest:1,zone:The woods,quest:2")
 assert(stack.pieces[2].pinned and not stack.pieces[3].pinned)
 assert(stack.pieces[2].stackY == 26 and stack.pieces[3].stackY == 60)
 assert(stack.offset == offset and stack.height == height)
-ns.pin = 1
+-- Mixed native and peer pins follow the tracker, even when proximity
+-- changes only their order and leaves the set of pins unchanged.
+ns.pins = {[3] = true, [1] = true}
+journal:Refresh()
+expect(party)
+assert(stack.pieces[2].pinned and stack.pieces[3].pinned)
+ns.rows = {prior, mine, unknown}
+journal:Refresh()
+expect("zone:Party quests,qtg:3,quest:1,zone:The woods,quest:2")
+assert(stack.pieces[2].pinned and stack.pieces[3].pinned and stack.offset == offset)
+local unchanged = fills
+journal:Refresh()
+assert(fills == unchanged)
+ns.rows, ns.pins = {mine, prior, unknown}, {[1] = true}
 journal:Refresh()
 expect(party)
 assert(stack.pieces[2].pinned and not stack.pieces[3].pinned)
-ns.pin = nil
+ns.pins = {}
 journal:Refresh()
 expect(party)
 assert(not stack.pieces[2].pinned and not stack.pieces[3].pinned)

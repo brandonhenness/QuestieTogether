@@ -45,7 +45,7 @@ local members = {
     {key = "friend", name = "Friend", unit = "party1", status = "live", complete = true, quests = peer},
 }
 local function refresh(expected)
-    ns.rows, ns.byID = ns.Goals.Build(members, ns.Adapter, "catchup", ns.pin)
+    ns.rows, ns.byID = ns.Goals.Build(members, ns.Adapter, "catchup", ns.pins)
     ns.PartyLocation:Apply(ns.rows)
     assert(not ns.PartyLocation.lastError, ns.PartyLocation.lastError)
     local visible = {}
@@ -58,7 +58,7 @@ local function refresh(expected)
 end
 -- Ratchet and Crossroads share the Barrens parent. Include local work
 -- and a turn-in, ignore unknown locations and distant pins.
-ns.pin = 10
+ns.pins = {[10] = true, [2] = true}
 refresh("2,3,6,7,8,11")
 assert(ns:IsPriority(ns.byID[2]) and not ns:IsPriority(ns.byID[10]))
 assert(#ns.PartyFocus:TrackerQuests(ns.rows, ns.byID) == 0)
@@ -67,7 +67,7 @@ refresh("5,8")
 -- The exterior map can still be reported while inside the dungeon.
 instance = 389
 refresh("1,7,10")
-assert(ns.pin == 10 and ns:IsPriority(ns.byID[10]))
+assert(ns.pins[2] and ns.pins[10] and ns:IsPriority(ns.byID[10]))
 assert(ns.PartyFocus:TrackerQuests(ns.rows, ns.byID)[1] == ns.byID[10])
 instance = 43
 refresh("4")

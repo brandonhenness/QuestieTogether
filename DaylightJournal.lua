@@ -6,7 +6,7 @@ ns.DaylightJournal = Journal
 local PARTY = "Party quests"
 local host, buttons, deferred, grouped, inLog, displayed, session
 local PIN, pinRows = 15, {}
-local displayedPin
+local displayedPins
 
 function Journal:Visible()
     local f = host and host.frame
@@ -118,29 +118,31 @@ local function showPins(s)
     end
 end
 
--- Both kinds of quest have zero gap inside this section. Move the selected
--- piece and the entries it passed, preserving the stack height, the rest of
--- Daylight's ordering and the offsets used by keyboard/controller navigation.
-local function promotePin(s)
-    if not ns.pin then return end
-    local pieces = s.pieces
+-- Move pinned entries in tracker order. The remaining entries retain
+-- Daylight's order. Both kinds of quest have zero gap inside this section.
+local function promotePins(s, pins)
+    if not pins[1] then return end
+    local pieces, found, rest = s.pieces, {}, {}
     for i = 2, #pieces do
         local id = partyID(pieces[i])
-        if not id then return end
-        if id == ns.pin then
-            if i == 2 then return end
-            local y = pieces[2].stackY
-            table.insert(pieces, 2, table.remove(pieces, i))
-            for j = 2, i do
-                local b = pieces[j]
-                b.stackY = y
-                b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", s.child, "TOPLEFT", 0, -y)
-                y = y + b:GetHeight()
-            end
-            return
-        end
+        if not id then break end
+        if ns.PartyFocus:IsPinned(id) then found[id] = pieces[i]
+        else rest[#rest + 1] = pieces[i] end
     end
+    if not next(found) then return end
+    -- Keep stack offsets used by keyboard/controller navigation in sync.
+    local at, y = 2, pieces[2].stackY
+    local function place(b)
+        pieces[at] = b
+        if b.stackY ~= y then
+            b.stackY = y
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", s.child, "TOPLEFT", 0, -y)
+        end
+        at, y = at + 1, y + b:GetHeight()
+    end
+    for _, id in ipairs(pins) do if found[id] then place(found[id]) end end
+    for _, b in ipairs(rest) do place(b) end
 end
 
 local function make(parent)
@@ -182,11 +184,15 @@ local function paint(b, row)
 end
 
 local function collect()
-    local list = {}
+    local list, pins = {}, {}
     for _, row in ipairs(ns.rows) do
-        if wanted(row) then list[#list + 1] = row end
+        local peer = wanted(row)
+        if peer then list[#list + 1] = row end
+        if (peer or (grouped and grouped[row.id])) and ns.PartyFocus:IsPinned(row.id) then
+            pins[#pins + 1] = row.id
+        end
     end
-    return list
+    return list, pins
 end
 
 local function locked()
@@ -261,11 +267,11 @@ local function fill(original, lift)
     displayed, buttons = nil, nil
     if not keep or stack() ~= s or not (s.Section and s.Piece and s.End and s.ScrollTo)
         or locked() then return end
-    local rows = collect()
-    displayed, session, displayedPin = {}, ns.session, ns.pin
+    local rows, pins = collect()
+    displayed, session, displayedPins = {}, ns.session, pins
     for i, row in ipairs(rows) do displayed[i] = row.id end
     if #rows > 0 then insertPeers(s, rows) end
-    promotePin(s)
+    promotePins(s, pins)
     showPins(s)
     s:ScrollTo(keep)
 end
@@ -322,8 +328,13 @@ function Journal:Refresh()
         return
     end
     if not stack() then return end
-    local rows = collect()
-    local rebuild = not displayed or #rows ~= #displayed or session ~= ns.session or displayedPin ~= ns.pin
+    local rows, pins = collect()
+    local rebuild = not displayed or #rows ~= #displayed or session ~= ns.session or #pins ~= #displayedPins
+    if not rebuild then
+        for i, id in ipairs(pins) do
+            if displayedPins[i] ~= id then rebuild = true; break end
+        end
+    end
     if not rebuild then
         for i, row in ipairs(rows) do
             if displayed[i] ~= row.id then rebuild = true; break end

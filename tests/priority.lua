@@ -60,10 +60,10 @@ local function quest(id, yards, level)
     mine[id] = {title = "Quest " .. id, objectives = {task(1)}}
     other[id] = {title = mine[id].title, objectives = {task(1)}}
 end
-local function refresh(pin, reset)
-    ns.pin = pin
+local function refresh(pins, reset)
+    ns.pins = pins or {}
     local old = ns.byID
-    ns.rows, ns.byID = ns.Goals.Build(ns.members, adapter, ns.settings.priority, pin)
+    ns.rows, ns.byID = ns.Goals.Build(ns.members, adapter, ns.settings.priority, ns.pins)
     ns.PartyLocation:Apply(ns.rows)
     ns.Priority:Apply(ns.rows, not reset and old or nil)
     assert(not ns.PartyLocation.lastError, ns.PartyLocation.lastError)
@@ -97,7 +97,7 @@ do
     assert(move(67) == false and wenikee().band == 0) -- 35 yd exit margin
     assert(move(60) and rows[11].order == 1 and wenikee().band == 1)
     assert(move(70) and wenikee().order == 1 and wenikee().band == 0)
-    assert(refresh(11)[11].order == 1 and wenikee().order == 2)
+    assert(refresh({[11] = true})[11].order == 1 and wenikee().order == 2)
     C_QuestLog.GetQuestTimers = function() return {{questID = 11, questTimer = 60}} end
     assert(refresh()[11].order == 1 and wenikee().order == 2)
     C_QuestLog.GetQuestTimers = nil
@@ -139,8 +139,18 @@ assert(move(0) and r[2].order == 1)
 mine[1], other[1] = nil, mine[1]
 r = refresh()
 assert(r[3].rank == 1 and r[3].order < r[4].order and r[2].order == 1)
-r = refresh(4)
+r = refresh({[4] = true})
 assert(ns:IsPriority(r[4]) and r[4].order == 1)
+-- Pinned quests sort within their own group. The catch-up step wins at
+-- equal range, but moving near the other pin reverses just those two.
+r = refresh({[3] = true, [4] = true})
+assert(r[3].order == 1 and r[4].order == 2 and r[2].order == 3)
+assert(move(620) and r[4].order == 1 and r[3].order == 2 and r[1].order == 3)
+assert(move(0) and r[3].order == 1 and r[4].order == 2)
+ns.settings.nearby = false
+r = refresh({[1] = true, [2] = true})
+assert(not r[1].order and ns.rows[1] == r[1] and ns.rows[2] == r[2] and ns.rows[3] == r[3])
+ns.settings.nearby = true
 ns.settings.priority = "shared"
 r = refresh()
 assert(r[3].rank ~= 1 and r[4].order < r[3].order)
@@ -236,6 +246,9 @@ modules.ZoneDB.IsDungeonZone = function(id) return id == 209 end
 data[20].zoneOrSort = 85
 data[20].Objectives = {{Coordinates = {[85] = {{0.8, 0}}, [209] = {{0.1, 0}}}}}
 assert(refresh()[20].outOfArea and not ns.byID[20].distance)
+r = refresh({[10] = true, [20] = true})
+assert(r[20].outOfArea and not r[20].distance and not ns.PartyFocus:ShouldGroup(r[20]))
+assert(ns:IsPriority(r[10]) and not ns:IsPriority(r[20]))
 ns.settings.localPartyQuests = false
 r = refresh()
 assert(r[20].distance == 8 and not r[20].localQuest and r[20].order == 1)
@@ -261,7 +274,7 @@ assert(move(0, 6) and r[20].risk == 0)
 groups[20] = 3
 r = refresh()
 assert(r[20].risk == 2 and ns.Priority:Describe(r[20]):find("2 of 3", 1, true))
-assert(refresh(20)[20].order == 1)
+assert(refresh({[20] = true})[20].order == 1)
 npcs[12].spawns = spawns(8)
 mine[20].ready, data[20].Finisher = true, {NPC = {12}}
 r = refresh()
@@ -289,7 +302,8 @@ C_QuestLog.GetQuestTimers = function()
 end
 assert(not refresh()[20].urgent)
 assert(move(0, 4) and ns.byID[20].order == 1 and ns.byID[20].urgent)
-assert(refresh(10)[10].order == 1)
+assert(refresh({[10] = true})[10].order == 1)
+assert(refresh({[10] = true, [20] = true})[20].order == 1)
 assert(refresh()[20].order == 1)
 assert(move(0, 120) and ns.byID[10].order == 1 and not ns.byID[20].urgent)
 expires = now + 11
@@ -328,7 +342,7 @@ assert(r[101].deferred and r[102].order == 1 and ns:IsPriority(r[102]))
 assert(ns.Priority:Describe(r[101]):find("You need level 22", 1, true))
 assert(ns.Priority:Describe(r[101]):find("Objective ~6 yd", 1, true))
 assert(ns.PartyFocus:TrackerQuests(ns.rows, r)[1] == r[101])
-assert(not refresh(101)[101].deferred and ns:IsPriority(ns.byID[101]))
+assert(not refresh({[101] = true})[101].deferred and ns:IsPriority(ns.byID[101]))
 -- If the blocked goal is the only party option, keep it visible but
 -- don't tell the player to do it now.
 local a, b = mine[102], other[102]

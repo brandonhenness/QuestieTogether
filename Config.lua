@@ -40,8 +40,8 @@ local options = {
         "Difficult fights can move down based on party level and recommended group size. Turn this off to use party priorities alone."},
     {"inline", "Show Party Progress", "Show totals, missed credit and confirmed past turn-ins in the tracker, on map objectives and when hovering quests in the map log."},
     {"focus", "Suggest the Next Quest", "Highlight the next party goal. Turning this off keeps the tracker order."},
-    {"syncPin", "Sync Party Pin",
-        "Share one pinned quest with teammates using Questie Together. Anyone can move or clear the pin. Each player's navigation and quest filters stay personal.\n\nTurn this off to pin quests just for yourself."},
+    {"syncPin", "Sync Party Pins",
+        "Share pinned quests with teammates using Questie Together. Anyone can pin or unpin individual quests. Each player's navigation and quest filters stay personal.\n\nTurn this off to pin quests just for yourself. Switching modes clears your current pins."},
     {"toasts", "Show Progress Notifications", "Show contributions, completed quests and share requests. Move the sample in HUD Edit Mode or DaylightUI's Unlock Frames. Right-click it to reset."},
     {"priority", "Quest Priority", "Choose which party goals come first at similar distances and difficulty. Quests a teammate is too low to accept move down until they reach the minimum level. Pin a quest to do it now.",
         {{"catchup", "Catch up on earlier steps"}, {"shared", "Shared by everyone first"}}},
@@ -236,7 +236,7 @@ function Config:Set(key, value, source)
         end
         ns:UpdateRoster()
     elseif key == "syncPin" and not ns.preview then
-        ns.pin = nil
+        ns.pins = {}
         ns.Sync:ResetPin()
         if value and ns.active then ns.Sync:Resync() end
     elseif key == "autoShare" and not value then ns.Sharing:Stop()

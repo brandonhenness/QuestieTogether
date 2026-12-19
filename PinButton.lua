@@ -19,7 +19,7 @@ local function current(button)
 end
 
 local function paint(button)
-    local on = button.id and button.id == ns.pin
+    local on = button.id and ns.PartyFocus:IsPinned(button.id)
     button.icon:SetTexCoord(on and .5 or 0, on and 1 or .5, 0, 1)
     if button.icon.SetAlpha then button.icon:SetAlpha((on or button.hover) and 1 or .76) end
 end
@@ -28,7 +28,7 @@ local function tooltip(button)
     local tip = GameTooltip
     if not tip or not current(button) or (Questie and Questie.db and Questie.db.profile
         and Questie.db.profile.enableTooltips == false) then return end
-    local on, sync = button.id == ns.pin, sharing()
+    local on, sync = ns.PartyFocus:IsPinned(button.id), sharing()
     tip:SetOwner(button, "ANCHOR_LEFT")
     tip:SetText(on and "Unpin party goal" or "Pin party goal", 1, .82, 0)
     if on and sync then
@@ -42,7 +42,7 @@ local function tooltip(button)
             end
         end
     end
-    tip:AddLine(on and "Restore normal quest order." or "Keep this quest first in Party quests.", 1, 1, 1, true)
+    tip:AddLine(on and "Return this quest to its normal place." or "Keep this quest near the top of Party quests.", 1, 1, 1, true)
     tip:AddLine(sync and "Shared with teammates who sync pins." or "Only you see this pin.", .8, .8, .8, true)
     tip:Show()
 end
@@ -54,16 +54,18 @@ local function leave(button)
 end
 
 -- This is the only local write path, including the Party progress menu.
--- An old Unpin menu entry cannot clear a teammate's newer choice.
+-- Keep snapshots immutable so the journal and map can detect changes.
 function ns:SetPartyPin(row, enabled)
     if not (self.active or self.preview) or not row or self.byID[row.id] ~= row
-        or (self.pin == row.id) == enabled then return end
-    local previous = self.pin
-    self.pin = enabled and row.id or nil
+        or self.PartyFocus:IsPinned(row.id) == enabled then return end
+    local pins = {}
+    for id in pairs(self.pins or {}) do pins[id] = true end
+    pins[row.id] = enabled or nil
+    self.pins = pins
     local sync = sharing()
-    if sync then sync:SetPin(self.pin) end
+    if sync then sync:SetPin(row.id, enabled) end
     for _, button in pairs(buttons) do
-        if button.id and (button.id == previous or button.id == self.pin) then
+        if button.id == row.id then
             paint(button)
             if button.hover then tooltip(button) end
         end
@@ -88,16 +90,18 @@ local function create(host)
     -- down and release. Never toggle the quest that replaced that row.
     button:SetScript("OnMouseDown", function(self, mouse)
         if mouse == "LeftButton" then
-            self.press = {session = self.session, id = self.id, pin = ns.pin}
+            self.press = {session = self.session, id = self.id, pinned = ns.PartyFocus:IsPinned(self.id)}
         end
     end)
     button:SetScript("OnClick", function(self, mouse)
         if mouse and mouse ~= "LeftButton" then return end
         local press = self.press
         self.press = nil
-        if press and (press.session ~= self.session or press.id ~= self.id or press.pin ~= ns.pin) then return end
         local row = current(self)
-        if row then ns:SetPartyPin(row, ns.pin ~= row.id) end
+        if not row then return end
+        local pinned = ns.PartyFocus:IsPinned(row.id)
+        if press and (press.session ~= self.session or press.id ~= self.id or press.pinned ~= pinned) then return end
+        ns:SetPartyPin(row, not pinned)
     end)
     buttons[host] = button
     return button

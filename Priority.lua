@@ -255,7 +255,9 @@ local function before(a, b)
     if a.deferred ~= b.deferred then return not a.deferred end
     if a.rangeOrder ~= b.rangeOrder then return a.rangeOrder < b.rangeOrder end
     if a.risk ~= b.risk then return a.risk < b.risk end
-    if a.rank ~= b.rank then return a.rank < b.rank end
+    -- Category already put every pin first. Compare the underlying goals
+    -- within that group just as we do for unpinned quests.
+    if a.normalRank ~= b.normalRank then return a.normalRank < b.normalRank end
     if a.missedCredit ~= b.missedCredit then return a.missedCredit end
     if a.holders ~= b.holders then return a.holders > b.holders end
     if a.almostDone ~= b.almostDone then return a.almostDone end

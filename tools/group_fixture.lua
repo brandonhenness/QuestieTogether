@@ -410,7 +410,7 @@ function mods.QuestieCompat.ClearSuperTrackedQuest() C_SuperTrack.SetSuperTracke
 function mods.MapIconVisibility.ToggleQuestNotes(restore) restored = restore end
 function ns:RequestRefresh()
     refreshed = refreshed + 1
-    self.rows, self.byID = self.Goals.Build(members, self.Adapter, "shared", self.pin)
+    self.rows, self.byID = self.Goals.Build(members, self.Adapter, "shared", self.pins)
     self.PartyLocation:Apply(self.rows)
     self.Priority:Apply(self.rows)
     self.QuestieRows:Group(self.rows)
@@ -426,14 +426,14 @@ local function button(id, pin)
     end
     error("missing tracker button for " .. id)
 end
-local function focused(id, pin)
+local function focused(id, firstPin, secondPin)
     local steps = 0
     while queued[1] do
         steps = steps + 1
         assert(steps < 10, "focus feedback loop")
         table.remove(queued, 1)()
     end
-    assert(refreshed == 1 and ns.pin == pin and ns.PartyFocus:FocusedID() == id)
+    assert(refreshed == 1 and ns.PartyFocus:FocusedID() == id)
     refreshed = 0
     assert(char.TrackerFocus == id and tracked == (id or 0) and restored == (id == nil))
     assert(char.TrackerHiddenQuests[13])
@@ -444,9 +444,11 @@ local function focused(id, pin)
         local state = key == 3921 and "complete" or "incomplete"
         assert(button(key).shown and button(key).texture == textures[state .. (id == key and "Focused" or "")])
         local pushpin = button(key, true)
-        assert(pushpin.shown and pushpin.icon.left == (pin == key and .5 or 0))
+        local pinned = firstPin == key or secondPin == key
+        assert(ns.PartyFocus:IsPinned(key) == pinned)
+        assert(pushpin.shown and pushpin.icon.left == (pinned and .5 or 0))
     end
-    check(pin == 3921 and "0,3921,13" or "0,13,3921")
+    check(firstPin == 3921 and "0,3921,13" or "0,13,3921")
 end
 mods.QuestieTracker:Update()
 C_SuperTrack.SetSuperTrackedQuestID(3921)
@@ -456,10 +458,14 @@ oldPin:OnClick("LeftButton")
 focused(3921, 3921)
 assert(not oldPin.shown)
 oldPin:OnClick("LeftButton") -- a retired title cannot toggle the new row
-assert(ns.pin == 3921 and refreshed == 0)
+assert(ns.pins[3921] and refreshed == 0)
+button(13, true):OnClick("LeftButton")
+focused(3921, 13, 3921)
 button(13):OnClick("LeftButton") -- Questie clears the old selection before setting this one.
-focused(13, 3921)
+focused(13, 13, 3921)
 button(13):OnClick("LeftButton")
+focused(nil, 13, 3921)
+button(13, true):OnClick("LeftButton")
 focused(nil, 3921)
 ns.PartyFocus:SetFocus(ns.byID[3921], true)
 focused(3921, 3921)

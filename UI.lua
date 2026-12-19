@@ -676,7 +676,7 @@ local function actions(row)
             if ns.preview or not current.mine then ns.PartyFocus:Toggle(current) end
         end)
     end
-    local pinned = ns.pin == row.id
+    local pinned = ns.PartyFocus:IsPinned(row.id)
     entries[#entries + 1] = command(row, pinned and "Unpin party goal" or "Pin party goal", function(current)
         if current.mine == row.mine then ns:SetPartyPin(current, not pinned) end
     end)
@@ -714,8 +714,8 @@ local function list(filter)
     for _, row in ipairs(ns.rows) do
         if not filter or filter(row) then
             local label = ns:QuestTitle(row)
-            if row.requested then label = label .. "  (requested)"
-            elseif row.id == ns.pin then label = label .. "  (pinned)" end
+            if row.requested then label = label .. "  (requested)" end
+            if ns.PartyFocus:IsPinned(row.id) then label = label .. "  (pinned)" end
             if row.main and row.main.count then label = label .. "   " .. color(SILVER, row.main.count) end
             entries[#entries + 1] = command(row, label, function(current)
                 local session, id = ns.session, current.id
@@ -748,6 +748,9 @@ local function allQuests()
         end
         menus[#menus + 1] = {text = label, menuList = actions(row)}
         menus[#menus + 1] = divider()
+    end
+    if next(ns.pins) then
+        menus[#menus + 1] = {text = "Pinned quests", menuList = list(function(r) return ns.PartyFocus:IsPinned(r.id) end)}
     end
     menus[#menus + 1] = {text = "Shared quests", menuList = list(function(r) return r.shared end)}
     menus[#menus + 1] = {text = "Different progress", menuList = list(different)}

@@ -40,7 +40,7 @@ local function client(name, other)
     end
     function ns:build()
         peer.quests, peer.status, peer.complete, peer.turnedIn = self.Sync:Get(peer.key)
-        self.rows, self.byID = self.Goals.Build(self.members, self.Adapter, "catchup", self.pin, self.PartyChains)
+        self.rows, self.byID = self.Goals.Build(self.members, self.Adapter, "catchup", self.pins, self.PartyChains)
     end
     function ns:publish()
         self.Sync:Publish(self.log, true)
@@ -102,10 +102,10 @@ me.settings.keepFinishedChains = false
 me:build()
 assert(not me.byID[890].retained and not me.PartyFocus:ShouldGroup(me.byID[890]))
 me.settings.keepFinishedChains = true
-me.pin = 890
+me.pins = {[890] = true}
 me:build()
 assert(me.rows[1].rank == 0 and me.rows[1].retained)
-me.pin = nil
+me.pins = {}
 friend.settings.shareTurnIns = false
 tick(2)
 assert(not me.byID[890].retained)

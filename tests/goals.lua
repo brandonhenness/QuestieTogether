@@ -44,8 +44,8 @@ local function party(...)
     return members
 end
 
-local function build(members, mode, pin)
-    return ns.Goals.Build(members, adapter, mode or "catchup", pin)
+local function build(members, mode, pins)
+    return ns.Goals.Build(members, adapter, mode or "catchup", pins)
 end
 
 local function progress(objective, a, b, c)
@@ -169,6 +169,24 @@ assert(build(members, "shared")[1].id == 200)
 assert(build(members, "catchup", 103)[1].id == 103)
 assert(build(members, "shared", 101)[1].rank == 0)
 assert(build(members, "shared", 999)[1].id == 200)
+-- Pinned goals keep the selected mode's order, even when a higher-ranked
+-- unpinned quest belongs to everyone. Unknown IDs never create a quest.
+do
+    local pins = {[103] = true, [101] = true, [999] = true, [200] = false}
+    local list, map = build(members, "catchup", pins)
+    assert(#list == 3 and list[1] == map[101] and list[2] == map[103] and list[3] == map[200])
+    assert(map[101].rank == 0 and map[103].rank == 0 and map[200].rank == 2)
+    assert(map[101].reason == "Pinned" and map[103].reason == "Pinned" and map[101].chain)
+    list = build(members, "shared", pins)
+    assert(list[1].id == 103 and list[2].id == 101 and list[3].id == 200)
+    pins[103] = nil
+    list = build(members, "shared", pins)
+    assert(list[1].id == 101 and list[2].id == 200 and list[3].id == 103)
+    assert(build(members, "shared", {})[1].id == 200)
+    local tied = party({[77] = quest(), [33] = quest(), [11] = quest()}, {})
+    list = build(tied, "shared", {[77] = true, [33] = true})
+    assert(list[1].id == 33 and list[2].id == 77 and list[3].id == 11)
+end
 members[3].status = "questie"
 assert(build(members)[1].id == 200)
 members[3].status = "live"

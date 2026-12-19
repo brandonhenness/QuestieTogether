@@ -374,11 +374,13 @@ assert(#zones.groups[1].quests == 2 and #zones.groups[2].quests == 1)
 local pooled = {}
 n.Rows.Paint(pooled, list[4])
 assert(pooled.pin == 11 and pooled.room == options.width - n.Layout.TITLE_X - 18)
-state.narrow, ns.pin = true, 11
-local longer = build(zones)[4]
+state.narrow, ns.pins = true, {[11] = true, [missed.id] = true}
+local marked = build(zones)
+local longer = marked[4]
+assert(marked[3].qtgPinned and not marked[6].qtgPinned)
 assert(longer.qtgPinned and longer.lines[1].h == 33 and longer.lines[2].y == list[4].lines[2].y + 17)
 assert(longer.h == list[4].h + 17 and not list[4].qtgPinned)
-state.narrow, ns.pin = false, nil
+state.narrow, ns.pins = false, {}
 n.Rows.Paint(pooled, list[6])
 assert(not pooled.pin and not list[6].qtgPinned, "A personal quest inherited a party control")
 options.folds[header.id] = true

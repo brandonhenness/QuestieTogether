@@ -185,14 +185,21 @@ advance(.4)
 assert(ns.PartyFocus:FocusedID() == 2)
 entry(menu, "Pin party goal").func()
 advance(1)
-assert(ns.pin == 2)
+assert(ns.pins[2])
+ns:Open(4)
+entry(menu, "Pin party goal").func()
+advance(.3)
+assert(ns.pins[2] and ns.pins[4] and not ns.byID[4].previewHidden)
+assert(ns.rows[1].rank == 0 and ns.rows[2].rank == 0 and ns.rows[3].rank ~= 0)
+assert(ns.PartyFocus:FocusedID() == 2)
 command("")
+assert(#entry(menu, "Pinned quests").menuList == 2)
 assert(#entry(menu, "Shared quests").menuList == 3)
 assert(#entry(menu, "Different progress").menuList == 4)
 entry(menu, "End preview").func()
 assert(not visibleToast(), "Ending preview must remove the sample immediately")
 advance(10)
-assert(not ns.preview and not ns.pin and not ns.active and #ns.members == 0 and #sent == 0)
+assert(not ns.preview and not next(ns.pins) and not ns.active and #ns.members == 0 and #sent == 0)
 assert(not ns.PartyFocus:FocusedID() and not ns.MapLog.lastError and not ns.MapProgress.lastError)
 command("preview")
 sampleToast()
@@ -242,12 +249,14 @@ do
         Questie.db.char.TrackerFocus = nil
         return true
     end
-    local function checkFocus(id, pin)
+    local function checkFocus(id, ...)
         advance(.3)
-        assert(ns.pin == pin and ns.PartyFocus:FocusedID() == id)
+        assert(ns.PartyFocus:FocusedID() == id)
         assert(Questie.db.char.TrackerFocus == id and selected == (id or 0))
-        if pin then assert(ns.rows[1].id == pin and ns.rows[1].rank == 0)
-        else assert(ns.rows[1].rank ~= 0) end
+        local expected = {...}
+        for _, qid in ipairs(expected) do assert(ns.pins[qid] and ns.byID[qid].rank == 0) end
+        for i, row in ipairs(ns.rows) do assert((row.rank == 0) == (i <= #expected)) end
+        if #expected == 0 then assert(not next(ns.pins)) end
     end
     selectQuest(1)
     checkFocus(1)
@@ -258,7 +267,7 @@ do
     issecretvalue = function(value) return value == "protected" end
     selectQuest("protected")
     advance(.3)
-    assert(not ns.pin and ns.PartyFocus:FocusedID() == 1 and calls == 1 and writes == 0)
+    assert(not next(ns.pins) and ns.PartyFocus:FocusedID() == 1 and calls == 1 and writes == 0)
     issecretvalue = secret
     selectQuest(0)
     selectQuest(2)
@@ -270,23 +279,33 @@ do
     checkFocus(2, 1)
     advance(.8)
     local stamp = tonumber(assert(sent[#sent]:match("^1:6:(%d+):1$")))
-    assert(#sent == before + 1 and calls == 2 and writes == 0)
+    assert(#sent == before + 2 and sent[before + 1]:match("^1:7:") and calls == 2 and writes == 0)
     selectQuest(0)
     checkFocus(nil, 1)
     selectQuest(2)
     checkFocus(2, 1)
     ns:Open(1)
-    local stale = entry(menu, "Unpin party goal")
-    packet("Rowan Moss", "1:6:" .. (stamp + 1) .. ":2")
+    local removeFirst = entry(menu, "Unpin party goal")
+    packet("Rowan Moss", "1:7:200:" .. (stamp + 1) .. ",2,1")
+    checkFocus(2, 1, 2)
+    assert(ns.Sync:PinOwner(1) == ns.members[1].key and ns.Sync:PinOwner(2) == ns.members[2].key)
+    local both = ns.pins
+    fire("UNIT_QUEST_LOG_CHANGED", "party1")
+    checkFocus(2, 1, 2)
+    assert(ns.pins == both, "Unchanged pins must not invalidate journal layout")
+    command("")
+    assert(#entry(menu, "Pinned quests").menuList == 2)
+    removeFirst.func()
     checkFocus(2, 2)
-    stale.func()
+    removeFirst.func() -- an old menu action cannot toggle the pin back on
     checkFocus(2, 2)
-    assert(#sent == before + 1 and ns.Sync:PinOwner(2) == ns.members[2].key)
+    assert(not ns.pins[1] and ns.Sync:PinOwner(2) == ns.members[2].key)
     ns:Open(2)
     entry(menu, "Unpin party goal").func()
     checkFocus(2)
-    advance(.8)
-    assert(#sent == before + 2 and sent[#sent]:match("^1:6:%d+:0$"))
+    advance(1.5)
+    assert(sent[#sent]:match("^1:6:%d+:0$"))
+    local afterPins = #sent
     assert(calls == 4 and writes == 0)
     selectQuest(0)
     checkFocus(nil)
@@ -300,7 +319,7 @@ do
     Questie.db.char.TrackerFocus = 1
     selectQuest(1)
     advance(.2)
-    assert(not ns.pin and calls == 5)
+    assert(not next(ns.pins) and calls == 5)
     InCombatLockdown = unlocked
     fire("PLAYER_REGEN_ENABLED")
     advance(.4)
@@ -316,26 +335,29 @@ do
     api.SetFocusQuest = function() return false end
     selectQuest(1)
     advance(.3)
-    assert(not ns.pin and ns.PartyFocus:FocusedID() == 1 and selected == 1 and not Questie.db.char.TrackerFocus)
+    assert(not next(ns.pins) and ns.PartyFocus:FocusedID() == 1 and selected == 1 and not Questie.db.char.TrackerFocus)
     selectQuest(0)
     checkFocus(nil)
     ns.PartyFocus:Toggle(ns.byID[1], true)
     advance(.3)
-    assert(not ns.pin and ns.PartyFocus:FocusedID() == 1 and selected == 1 and writes == 1)
+    assert(not next(ns.pins) and ns.PartyFocus:FocusedID() == 1 and selected == 1 and writes == 1)
     ns.PartyFocus:Toggle(ns.byID[1], true)
     advance(.3)
-    assert(not ns.pin and selected == 0 and writes == 2 and #sent == before + 2)
+    assert(not next(ns.pins) and selected == 0 and writes == 2 and #sent == afterPins)
     -- Private pins never go out, even when sync is turned on again.
     proxies.QuestieTogether_syncPin.set(false)
     ns:SetPartyPin(ns.byID[1], true)
-    packet("Mira Vale", "1:6:" .. (stamp + 100) .. ":2")
+    ns:SetPartyPin(ns.byID[2], true)
+    packet("Mira Vale", "1:7:100:" .. (stamp + 100) .. ",2,0")
     advance(1)
+    checkFocus(nil, 1, 2)
+    ns:SetPartyPin(ns.byID[2], false)
     checkFocus(nil, 1)
-    assert(#sent == before + 2 and writes == 2)
+    assert(#sent == afterPins and writes == 2)
     proxies.QuestieTogether_syncPin.set(true)
     advance(1.2)
     checkFocus(nil)
-    for i = before + 3, #sent do assert(not sent[i]:match("^1:6:")) end
+    for i = afterPins + 1, #sent do assert(not sent[i]:match("^1:[67]:")) end
     C_SuperTrack, api.SetFocusQuest, api.ClearFocusQuest, Questie.db.char = nil, nil, nil, nil
     Questie.db.profile.trackerFollowSuperTracking = nil
 end
@@ -397,7 +419,7 @@ online = false
 fire("UNIT_CONNECTION", "party2")
 assert(not visibleToast(), "Roster changes must dismiss active notifications")
 entry(menu, "Pin party goal").func()
-assert(not ns.pin)
+assert(not next(ns.pins))
 advance(.3)
 assert(ns.byID[1].partial and ns.byID[1].main.count == "8/12")
 assert(ns.byID[2].players[3].state == "Offline")
@@ -492,7 +514,9 @@ assert(ns.byID[1].players[3].source == "native")
 -- Zone transitions can fire a roster event before WoW repopulates a unit.
 -- No second event is required to resume. Never use the old roster to act.
 local session = ns.session
-ns.pin = 1
+packet("Rowan Moss", "1:7:400:" .. math.floor(GetTime()*1000) .. ",1,1")
+advance(1.3)
+assert(ns.Sync:PinOwner(1) == ns.members[2].key)
 for _, api in ipairs({"GetUnitName", "UnitGUID", "GetNumGroupMembers", "UnitIsConnected"}) do
     local saved, traffic = _G[api], #sent
     _G[api] = function(unit, ...)
@@ -506,7 +530,7 @@ for _, api in ipairs({"GetUnitName", "UnitGUID", "GetNumGroupMembers", "UnitIsCo
     assert(not ns.active and not ns.Sharing:Share(1) and #sent == traffic)
     _G[api] = saved
     advance(1.3)
-    assert(ns.active and ns.session == session and ns.pin == 1, api)
+    assert(ns.active and ns.session == session and ns.pins[1], api)
     assert(ns.byID[1].main.count == "20/32" and ns.members[2].status == "live", api)
 end
 -- A flight from the Barrens to Orgrimmar can leave native fallback data
@@ -535,7 +559,7 @@ assert(ns.byID[1].outOfArea and ns.PartyFocus:ShouldGroup(ns.byID[2]) and ns:IsP
 command("status")
 assert(table.concat(chat, " "):find("1/2 shared quests in this area", 1, true))
 command("")
-assert(#entry(menu, "All party quests").menuList == 2 and ns.pin == 1)
+assert(#entry(menu, "All party quests").menuList == 2 and ns.pins[1])
 proxies.QuestieTogether_localPartyQuests.set(false)
 advance(.4)
 assert(ns.PartyFocus:ShouldGroup(ns.byID[1]) and ns:IsPriority(ns.byID[1]))
@@ -543,7 +567,7 @@ proxies.QuestieTogether_localPartyQuests.set(true)
 here = 17
 fire("ZONE_CHANGED_NEW_AREA")
 advance(2.4)
-assert(ns.pin == 1 and ns.session == session and ns.byID[2].outOfArea and ns:IsPriority(ns.byID[1]))
+assert(ns.pins[1] and ns.session == session and ns.byID[2].outOfArea and ns:IsPriority(ns.byID[1]))
 -- Crossing the cave boundary can change only the subzone, without a new
 -- quest, roster event or instance loading screen.
 local previousZone = modules.QuestieDB.QueryQuestSingle
@@ -559,7 +583,7 @@ here = 10073
 fire("ZONE_CHANGED_INDOORS")
 advance(.4)
 assert(ns.PartyFocus:ShouldGroup(ns.byID[2]) and not ns.byID[2].localQuest)
-assert(ns.byID[1].outOfArea and ns.pin == 1)
+assert(ns.byID[1].outOfArea and ns.pins[1])
 command("status 2")
 assert(table.concat(chat, " "):find("Dungeon entrance"))
 here, GetRealZoneText, GetSubZoneText, IsInInstance = 17, nil, nil, previousInstance
@@ -592,13 +616,16 @@ assert(scans == 4 and not ns.members[1].complete)
 C_QuestLog.GetInfo = originalInfo
 fire("QUEST_LOG_UPDATE")
 advance(.4)
--- A replacement during the gap must lose the old player's data and pin.
+-- Replacing the author loses only their pin while the rest of the party stays.
+ns:SetPartyPin(ns.byID[2], true)
+advance(1.3)
+assert(ns.pins[1] and ns.pins[2])
 local guid = UnitGUID
 function UnitGUID(unit) if unit ~= "party1" then return guid(unit) end end
 fire("GROUP_ROSTER_UPDATE")
 function UnitGUID(unit) return unit == "party1" and "Player-new" or guid(unit) end
 advance(1.3)
-assert(ns.active and ns.session ~= session and not ns.pin and ns.members[2].status ~= "live")
+assert(ns.active and ns.session ~= session and not ns.pins[1] and ns.pins[2] and ns.members[2].status ~= "live")
 -- A longer interruption clears cached rows, then recovers without an
 -- unrelated quest log change. Leaving during another gap cancels retries.
 local getName = GetUnitName

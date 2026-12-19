@@ -121,8 +121,12 @@ end
 -- A peer row and a native title share the same position in the party's
 -- ordered list. Older snapshots still sort by priority and missed credit.
 function Rows.Order(row)
-    -- Eight ranks with two credit states each when nearby sorting is off.
-    return row.order or (row.deferred and 16 or 0) + (row.rank or 3) * 2 + (row.missedCredit and 0 or 1)
+    if row.order then return row.order end
+    -- Without nearby sorting, compare the normal quest priority inside
+    -- each group. Questie's own sort still breaks ties within a priority.
+    local group = row.rank == 0 and 0 or (row.deferred and 2 or 1)
+    local rank = row.normalRank or row.rank or 3
+    return (group * 8 + rank) * 2 + (row.missedCredit and 0 or 1)
 end
 
 -- Only the relative order of native IDs affects Questie's own draw. A

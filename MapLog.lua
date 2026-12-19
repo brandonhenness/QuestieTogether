@@ -169,17 +169,24 @@ end
 
 local function populate(f, rows, scroll, width)
     if ns.session ~= f.session then
-        f.session, f.collapsed, f.page = ns.session, false, 1
-    end
-    if f.pin ~= ns.pin then
-        f.pin = ns.pin
-        if f.pin and rows[1].id == f.pin then f.page = 1 end
+        f.session, f.collapsed, f.page, f.pins = ns.session, false, 1, ns.pins
     end
     -- The empty-log caption sits 50px above center on this client. Keep
     -- this section above it even when OpenMap shrinks the window.
     local room = scroll:GetHeight() / 2
     if scroll.EmptyText and scroll.EmptyText:IsShown() then room = room - 74 end
     local capacity = math.min(PAGE, math.floor((room - HEADER - FOOTER) / ROW))
+    -- Reveal a new visible pin even when there are more pins than slots.
+    -- Ordinary progress updates and unpins leave the current page alone.
+    if f.pins ~= ns.pins then
+        for i, row in ipairs(rows) do
+            if ns.PartyFocus:IsPinned(row.id) and not (f.pins and f.pins[row.id]) then
+                f.page = math.ceil(i / math.max(capacity, 1))
+                break
+            end
+        end
+        f.pins = ns.pins
+    end
     f.compact = capacity < 1
     local collapsed = f.collapsed or f.compact
     local pages = math.ceil(#rows / math.max(capacity, 1))
@@ -244,7 +251,7 @@ local function update()
     local rows, missing = {}, {}
     for _, row in ipairs(ns.rows) do
         if eligible(row) then
-            local list = (ns.preview or row.mine or row.id == ns.pin) and rows or missing
+            local list = (ns.preview or row.mine or ns.PartyFocus:IsPinned(row.id)) and rows or missing
             list[#list + 1] = row
         end
     end

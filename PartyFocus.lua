@@ -119,6 +119,11 @@ function Focus:IsFocused(row)
     return row ~= nil and self:FocusedID() == row.id
 end
 
+-- Navigation has one target. Priority pins are independent for each quest.
+function Focus:IsPinned(questID)
+    return ns.pins ~= nil and ns.pins[questID] == true
+end
+
 -- Group only actual tracker entries. Both hosts apply their own visibility
 -- filters before asking whether a quest belongs alongside the shared goals.
 -- Show local work to its holder too. This does not imply shared credit or
@@ -127,7 +132,7 @@ function Focus:ShouldGroup(row)
     return ns.active and not ns.preview and ns.settings and ns.settings.partySection
         and row and not row.outOfArea and row.mine
         and (row.localQuest == true or row.entranceQuest == true or row.shared
-            or row.id == ns.pin or row.rank == 1 or row.retained == true)
+            or self:IsPinned(row.id) or row.rank == 1 or row.retained == true)
 end
 
 -- A partial local snapshot isn't proof of absence. The log and both

@@ -75,6 +75,13 @@ function ns:PartyText(row, index)
 end
 assert(loadfile("QuestieRows.lua"))("QuestieTogether", ns)
 local rows = ns.QuestieRows
+-- With nearby ordering off, all pins still lead the list, using the
+-- underlying quest priority before returning to Questie's own sort.
+local sharedPin = rows.Order({rank = 0, normalRank = 2})
+local readyPin = rows.Order({rank = 0, normalRank = 7})
+assert(sharedPin < readyPin and readyPin < rows.Order({rank = 1, missedCredit = true}))
+assert(rows.Order({rank = 0, normalRank = 2, missedCredit = true}) < sharedPin)
+assert(rows.Order({rank = 0, normalRank = 7, order = 1}) == 1)
 local objectives = {
     {index = 1, text = "Party total 12/18"},
     {index = 2, text = "WRONG"},

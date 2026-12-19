@@ -47,7 +47,7 @@ local function reservePin(b, o, measure)
     if not pinHooks or not row or row.outOfArea or (not b.qtgID and not row.mine) then return end
     -- Keep the pin in the plain layout data. Daylight skips painting when a
     -- pin changes without moving a row or changing its objective text.
-    b.qtgPinned, b.qtgSession = ns.pin == id, generation
+    b.qtgPinned, b.qtgSession = ns.PartyFocus:IsPinned(id), generation
     if titleSlots and not b.qtgID then return end
     local l, title = native.Layout, b.lines[1]
     local right = (title.party and l.PARTY_W or 0) + (title.voice and l.VOICE_W or 0)

@@ -341,15 +341,15 @@ daylightNearby.set(false)
 assert(not f.checks.QuestieTogether_nearby.get() and not page.items.tracker.items.nearby.get())
 local sharedPin = module.options.pages[1].groups[2].items[7]
 local wowPin, trackerPin = f.checks.QuestieTogether_syncPin, page.items.tracker.items.syncPin
-assert(sharedPin.label == "Sync Party Pin" and sharedPin.default() and sharedPin.get())
+assert(sharedPin.label == "Sync Party Pins" and sharedPin.default() and sharedPin.get())
 assert(wowPin.get() and trackerPin.get() and sharedPin.desc == trackerPin.tooltip)
-ns.active, ns.pin = true, 12
+ns.active, ns.pins = true, {[12] = true, [54] = true}
 sharedPin.set(false)
-assert(not ns.pin and f.calls.pinReset and not f.calls.pinSync)
+assert(not next(ns.pins) and f.calls.pinReset and not f.calls.pinSync)
 assert(not wowPin.get() and not trackerPin.get() and not env.QuestieTogetherDB.syncPin)
-ns.pin = 54
+ns.pins = {[54] = true, [39] = true}
 wowPin.set(true)
-assert(not ns.pin and f.calls.pinSync and trackerPin.get() and sharedPin.get())
+assert(not next(ns.pins) and f.calls.pinSync and trackerPin.get() and sharedPin.get())
 local daylightChecks = module.options.pages[1].groups[2].items[11]
 assert(daylightChecks.type == "toggle" and daylightChecks.label == checks.title and daylightChecks.desc == checks.tooltip)
 assert(daylightChecks.default() and daylightChecks.get() and not daylightChecks.disabled())

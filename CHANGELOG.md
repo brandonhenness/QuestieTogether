@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.12 · December 18, 2026
+
+- Pin several quests at once on the Questie or DaylightUI tracker and map quest log. Each gold pin toggles independently. The three dots still select a single navigation target.
+- Find all your current pins under **Pinned quests** in `/qtg`, including quests hidden by your area filter.
+- **Sync Party Pins** shares changes per quest. Two teammates can pin different quests at the same time. Update everyone to Beta 12 for the full list, or turn off sync for private pins. See the [beta notes](docs/beta.12.md).
+
 ## 0.1.0-beta.11 · December 18, 2026
 
 This release includes local builds 4 through 10. See [what changed since Beta 3](docs/beta.11.md).

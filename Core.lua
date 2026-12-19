@@ -2,7 +2,7 @@ local _, ns = ...
 local frame = CreateFrame("Frame")
 local ticker, rosterKey, pending, scan, started
 local requests = {}
-ns.members, ns.rows, ns.byID = {}, {}, {}
+ns.members, ns.rows, ns.byID, ns.pins = {}, {}, {}, {}
 ns.active, ns.preview = false, false
 
 function ns:Print(message)
@@ -40,7 +40,7 @@ local function previewDetails()
         ns.byID[id].previewLevel = math.max(1, level + offset)
     end
     -- The later step supplies the chain explanation in the comparison menu.
-    ns.byID[4].previewHidden = ns.pin ~= 4
+    ns.byID[4].previewHidden = not ns.PartyFocus:IsPinned(4)
 end
 
 local function updateDisplays(orderOnly)
@@ -97,8 +97,25 @@ local function scanLog(me)
     end
 end
 
+-- Keep pins across area changes. Remove only quests that left the party's
+-- logs. The journals use table identity to avoid rebuilding on every update.
+local function updatePins(pins)
+    local kept, changed = {}, false
+    for id in pairs(pins) do
+        if ns.byID[id] then
+            kept[id] = true
+            if not ns.pins[id] then changed = true end
+        end
+    end
+    for id in pairs(ns.pins) do
+        if not kept[id] then changed = true break end
+    end
+    if changed then ns.pins = kept end
+end
+
 local function refresh()
     pending = false
+    local pins = ns.pins
     if ns.active then
         local me = ns.members[1]
         if scan or not me.quests then
@@ -106,12 +123,13 @@ local function refresh()
             scanLog(me)
         end
         readPeers(me.quests)
-        if ns.settings.syncPin then ns.pin = ns.Sync:ResolvePin() end
+        if ns.settings.syncPin then pins = ns.Sync:ResolvePins() end
     elseif not ns.preview then return end
 
     local old = ns.byID
     ns.rows, ns.byID = ns.Goals.Build(ns.members, ns.preview and demo or ns.Adapter, ns.settings.priority,
-        ns.pin, ns.active and ns.PartyChains)
+        pins, ns.active and ns.PartyChains)
+    updatePins(pins)
     ns.PartyLocation:Apply(ns.rows)
     ns.Priority:Apply(ns.rows, old)
     if ns.preview then previewDetails() end
@@ -127,7 +145,6 @@ local function refresh()
             if not row.shared then row.badge = "Requested" end
         end
     end
-    if not ns.byID[ns.pin] then ns.pin = nil end
     if ns.active then ns.Alerts:Compare(old, ns.byID) end
     updateDisplays()
     return ns.Tracker:Refresh(ns.rows)
@@ -189,7 +206,7 @@ local function reset()
     ns.Sharing:Reset()
     ns.Alerts:Reset()
     ns.Tracker:Hide()
-    ns.rows, ns.byID, ns.pin = {}, {}, nil
+    ns.rows, ns.byID, ns.pins = {}, {}, {}
     ns:ClearDetails()
     updateDisplays()
 end
@@ -248,7 +265,7 @@ function ns:UpdateRoster(event)
         ids[#ids + 1] = m.key .. "/" .. (m.guid or "?") .. (m.online and "+" or "-")
     end
     -- Zone crossings can briefly make valid party slots unreadable. Pause
-    -- sharing and transport until we can compare identities. Keep the pin
+    -- sharing and transport until we can compare identities. Keep the pins
     -- and snapshots only through a short gap, then retry at a lower rate.
     if missing or disconnected then
         gapSince = gapSince or now

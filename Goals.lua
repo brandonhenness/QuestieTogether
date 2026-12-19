@@ -292,7 +292,8 @@ local function markEarlier(rows, byID, adapter, members)
     end
 end
 
-function Goals.Build(members, adapter, priority, pin, chains)
+function Goals.Build(members, adapter, priority, pins, chains)
+    if type(pins) == "number" then pins = {[pins] = true} end
     local rows, byID = {}, {}
     for _, member in ipairs(members) do
         if member.status == "live" or member.status == "questie" then
@@ -308,8 +309,7 @@ function Goals.Build(members, adapter, priority, pin, chains)
     if chains then chains:Update(rows, byID, members, adapter) end
     for _, r in ipairs(rows) do
         local rank, reason
-        if pin == r.id then rank, reason = 0, "Pinned"
-        elseif priority == "catchup" and r.catchup then
+        if priority == "catchup" and r.catchup then
             rank, reason = 1, r.catchupReason
         elseif r.retained and not r.shared then rank, reason = 4, r.chainNote
         elseif r.ready then rank, reason = 7, "Ready to turn in"
@@ -317,10 +317,15 @@ function Goals.Build(members, adapter, priority, pin, chains)
         elseif r.shared then rank, reason = 3, "Shared quest"
         elseif r.mine then rank, reason = 5, "Your quest"
         else rank, reason = 6, "Party quest" end
+        -- Pins form a leading group. Preserve the normal rank so the same
+        -- priorities still decide which of several pinned quests comes first.
+        r.normalRank = rank
+        if pins and pins[r.id] == true then rank, reason = 0, "Pinned" end
         r.rank, r.reason = rank, reason
     end
     table.sort(rows, function(a, b)
         if a.rank ~= b.rank then return a.rank < b.rank end
+        if a.normalRank ~= b.normalRank then return a.normalRank < b.normalRank end
         if a.missedCredit ~= b.missedCredit then return a.missedCredit end
         if a.holders ~= b.holders then return a.holders > b.holders end
         return a.id < b.id
