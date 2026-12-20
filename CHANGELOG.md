@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-beta.25 · December 20, 2026
+
+- Fixed missing sword and bag icons on nameplates and the target frame when only a teammate running Questie reports an unfinished objective. This also works if you turned in the quest before grouping. A gray glow and a question mark indicate unverified progress.
+
 ## 0.1.0-beta.24 · December 20, 2026
 
 This release includes local builds 14 through 23. See [what changed since Beta 13](docs/beta.24.md).

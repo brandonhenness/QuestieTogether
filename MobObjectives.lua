@@ -43,12 +43,31 @@ local function supported(icon, kind)
     return icon == Questie.ICON_TYPE_LOOT or icon == Questie.ICON_TYPE_OBJECT
 end
 
-local function target(row, index, data)
+-- A Questie-only teammate can be the sole holder after a turn-in. Use
+-- their unfinished counter to keep the icon, leaving their mark unknown.
+-- Without a source ID (e.g. kill credit), reject shortened reports.
+local function reportedNeed(row, index, data, slots, need)
+    local reported
+    for _, player in ipairs(row.players) do
+        local quest = player.source == "questie" and player.quest
+        local obj = quest and quest.objectives[index]
+        if obj and not quest.ready and not obj.done and obj.kind == kinds[data.Type]
+            and positive(obj.need) and obj.have and obj.have < obj.need
+            and (not obj.sourceID or obj.sourceID == data.Id)
+            and (obj.sourceID or #quest.objectives == slots) then
+            if (need and need ~= obj.need) or (reported and reported ~= obj.need) then return end
+            reported = obj.need
+        end
+    end
+    return reported
+end
+
+local function target(row, index, data, slots)
     local kind = kinds[data.Type]
     if not kind or data.IsSourceItem or data.IsRequiredSourceItem or not supported(data.Icon, kind) then return end
     local need, pending
     for _, player in ipairs(row.players) do
-        -- Only direct peer data and matching in-game counters establish need.
+        -- Direct reports and matching in-game counters take precedence.
         local quest = player.verified and player.quest
         local obj = quest and quest.objectives[index]
         -- Some ready quests lose their objective counters.
@@ -62,6 +81,7 @@ local function target(row, index, data)
         end
     end
     if pending then return need end
+    return reportedNeed(row, index, data, slots, need)
 end
 
 local function matches(entry, obj)
@@ -107,7 +127,7 @@ local function indexQuest(db, items, row)
     if not quest or quest.Id ~= row.id or not quest.ObjectiveData then return end
     for index, goal in ipairs(row.objectives) do
         local data = quest.ObjectiveData[index]
-        local need = data and not goal.complete and target(row, index, data)
+        local need = data and not goal.complete and target(row, index, data, #quest.ObjectiveData)
         if need then
             local entry = {id = row.id, index = index, kind = kinds[data.Type], source = data.Id, need = need}
             local live = row.mine and quest.Objectives and quest.Objectives[index]

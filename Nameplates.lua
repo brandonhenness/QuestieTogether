@@ -32,7 +32,9 @@ local function classify(entries, kind)
         if slot == NEED then count = count + 1 end
         if slot == UNKNOWN then partial = true end
     end
-    if count == 0 then return end
+    -- The index only contains unfinished objectives. If the only evidence
+    -- is a Questie report, keep the gray icon without lighting a player.
+    if count == 0 and not partial then return end
     local status = partial and "uncertain" or count == #slots and "all" or
         slots[1] ~= NEED and "others" or count == 1 and "mine" or "some"
     return {color = ns.NameplateColors[status], slots = slots, kind = kind, count = count}
@@ -44,8 +46,8 @@ local function choose(entries, kind)
     -- Prefer a personal task, then the task that helps the most players.
     local kill, loot = classify(entries, "monster"), classify(entries, "item")
     if not kill or not loot then return kill or loot end
-    local myKill, myLoot = math.max(DONE, kill.slots[1]), math.max(DONE, loot.slots[1])
-    if myKill ~= myLoot then return myKill > myLoot and kill or loot end
+    local myKill, myLoot = kill.slots[1] == NEED, loot.slots[1] == NEED
+    if myKill ~= myLoot then return myKill and kill or loot end
     return kill.count >= loot.count and kill or loot
 end
 

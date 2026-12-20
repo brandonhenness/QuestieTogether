@@ -137,8 +137,79 @@ end
 units[token], units.target = true, true
 fire("NAME_PLATE_UNIT_ADDED", token)
 assert(#timers == 0)
-local me, amy, bob = member(1), member(2), member(3)
 ns.active = true
+
+-- Unworthy Champion requires loot from Klunk. We turned it in before
+-- grouping, and the only active counter comes from our friend's Questie.
+do
+    local id, item, turnedIn = 95425, 269257, true
+    local oldGUID, oldLog, oldItem = UnitGUID, C_QuestLog, db.GetItem
+    function UnitGUID(unit) if units[unit] then return "Creature-0-1-2-3-260973-00000001" end end
+    C_QuestLog = {
+        IsQuestFlaggedCompleted = function(q) return q == id and turnedIn end,
+        IsOnQuest = function() return false end,
+        IsRepeatableQuest = function() return false end,
+    }
+    quests[id] = {Id = id, ObjectiveData = {{Type = "item", Id = item}}}
+    function db:GetItem(key)
+        assert(key == item)
+        return {Id = key, Sources = {{Type = "monster", Id = 260973}}}
+    end
+    local me, friend = member(1), member(2)
+    local report = {index = 1, type = "i", id = item, fulfilled = 0, required = 1, finished = false}
+    local comms = {remoteQuestLogs = {[id] = {[friend.key] = {report}}}}
+    function comms:GetQuest(q, key) return self.remoteQuestLogs[q][key] end
+    QuestieLoader._modules.QuestieComms = comms
+    local function update(pattern)
+        friend.quests = ns.Adapter:Fallback(friend, me.quests)
+        friend.status, friend.complete = friend.quests and "questie" or "waiting", false
+        refresh()
+        for _, parent in ipairs({plate, TargetFrame}) do
+            check(parent, pattern and "uncertain", pattern, "loot")
+        end
+    end
+    update("D?")
+    assert(not ns.byID[id].mine and not ns.byID[id].players[2].verified)
+    report.id = item + 1 -- same kind and count, different drop
+    update()
+    report.id, report.required = item, 0
+    update()
+    report.required = 1
+    report.fulfilled, report.finished = 1, true
+    update()
+    turnedIn, report.fulfilled, report.finished = false, 0, false
+    update("-?")
+    comms.remoteQuestLogs[id] = nil
+    update()
+    UnitGUID, C_QuestLog, db.GetItem = oldGUID, oldLog, oldItem
+    QuestieLoader._modules.QuestieComms, quests[id], ns.members = nil, nil, {}
+end
+
+-- The same fallback draws a sword for a direct kill. Prefer a verified
+-- drop from the same creature, then restore the sword after looting.
+do
+    local me, friend = member(1), member(2)
+    friend.status, friend.complete, friend.quests[2] = "questie", false, kill(0)
+    me.quests[1] = loot(1)
+    refresh()
+    check(plate, "uncertain", "X?", "loot")
+    me.quests[1] = loot(5)
+    refresh()
+    for _, parent in ipairs({plate, TargetFrame}) do check(parent, "uncertain", "-?", p.ICON_SLAY) end
+    -- An unreadable local log leaves our kill slot unknown. It must
+    -- still yield to another teammate's verified loot objective.
+    local ally = member(3)
+    me.complete, ally.quests[1] = false, loot(1)
+    refresh()
+    check(plate, "uncertain", "D?X", "loot")
+    me.complete, ns.members[3] = true, nil
+    friend.quests[2] = kill(5)
+    refresh()
+    check(plate)
+    check(TargetFrame)
+end
+
+local me, amy, bob = member(1), member(2), member(3)
 checkCatchup()
 me.quests[1], amy.quests[1], bob.quests[1] = loot(0), loot(2), loot(4)
 refresh()

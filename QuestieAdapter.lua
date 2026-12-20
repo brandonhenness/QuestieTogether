@@ -318,6 +318,9 @@ local function report(raw, localQuest)
     for i, obj in ipairs(list) do
         if obj.need and obj.have then
             if expected and (expected[i].kind ~= obj.kind or expected[i].need ~= obj.need) then return end
+            -- Questie can compact the objective list. Keep the reported NPC
+            -- or item ID for comparison with the local database slot.
+            if validID(raw[i].id) then obj.sourceID = raw[i].id end
             counted = true
         end
     end

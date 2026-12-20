@@ -4,12 +4,12 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download Beta 24](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.24)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.24.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download Beta 25](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.25)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.25.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
 1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
-2. Extract `QuestieTogether-0.1.0-beta.24.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
+2. Extract `QuestieTogether-0.1.0-beta.25.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
@@ -131,11 +131,13 @@ Under **Settings → AddOns → Questie Together → Tracker and map**, turn off
 | Blue | One or more teammates, after you finish or if you lack the quest |
 | Green | Everyone in the party |
 | Violet | You and some teammates |
-| Gray | At least one confirmed need, with incomplete information about others |
+| Gray | Someone has reported an unfinished objective, but at least one player's progress is unconfirmed |
 
 At 5/5, 5/5 and 3/5 chicken kills, the first two players see blue with the late player's mark lit. The late player sees gold. The party cue clears after the last two kills. If a mob also drops a quest item, its loot icon tracks that item separately. Several objectives of the same kind still light each player's mark just once.
 
-Enable the desired icons in **Questie → Nameplates**. **Questie → Party → Tracker → Color Nameplate and Target Icons** is on by default. It follows Questie's position, scale and theme. It can keep the matching symbol visible for a teammate after yours disappears. The cues need a real party outside instances on Forever. Direct Questie Together updates and matching in-game counts can light each mark. A cached Questie report alone leaves that player's mark unknown. Ambiguous sources and noncombat icons are left alone.
+If you turned in **Unworthy Champion** before grouping and your teammate's Questie reports that they still need the drop from Klunk, you'll see a bag on his nameplate and the target frame. Your mark shows a green check. A gray glow and a question mark on your teammate's mark mean that their last Questie report may be out of date. A quest name alone can't identify an unfinished objective.
+
+Enable the desired icons in **Questie → Nameplates**. **Questie → Party → Tracker → Color Nameplate and Target Icons** is on by default. It follows Questie's position, scale and theme. The cues need a real party outside instances on Forever. Direct Questie Together updates and matching in-game counts can light each mark. Ambiguous sources and noncombat icons are left alone.
 
 ## Reading a goal
 

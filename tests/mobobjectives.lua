@@ -107,13 +107,34 @@ expect(11)
 peer.quests[1] = quest(kill(0))
 refresh()
 expect(10, 1, 1, "monster")
--- Questie-only reports are too old to establish a fresh need by themselves.
+-- Without a source ID, a shortened list could have shifted the second
+-- objective into the first slot. Don't guess, even after our last kill.
 me.quests = {}
 refresh()
 expect(10)
 me.quests[1] = quest(kill(5))
 refresh()
 expect(10)
+peer.quests[1] = quest(kill(0), loot(6))
+refresh()
+expect(10, 1, 1, "monster")
+expect(11)
+peer.quests[1].objectives[1].need = 4
+refresh()
+expect(10)
+
+-- Multi-target credit has no single source ID. A full Questie report
+-- can still identify the real targets, until it disappears or goes stale.
+me.quests, peer.quests = {}, {[2] = quest(kill(0))}
+refresh()
+expect(20, 2, 1, "monster")
+expect(21)
+for _, status in ipairs({"offline", "stale", "waiting", "incompatible"}) do
+    peer.status = status
+    refresh()
+    expect(20)
+end
+peer.status, peer.quests = "questie", {}
 -- Membership without counters preserves the confirmed local task.
 me.quests[1], peer.quests[1] = quest(kill(1)), quest()
 refresh()
