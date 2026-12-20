@@ -115,6 +115,7 @@ function C_QuestLog.GetQuestObjectives(id)
     if id == 13 then return {
         {type = "object", finished = true, numFulfilled = 0, numRequired = 0},
         {type = secret, text = secret, numFulfilled = secret, numRequired = -1},
+        {type = "event", finished = false},
     } end
 end
 local mine, complete = adapter:LocalLog()
@@ -122,12 +123,13 @@ assert(complete and not mine[14] and not mine[0] and mine[11].title == "Dinner")
 assert(mine[11].header == "Zone")
 local rows = mine[11].objectives
 assert(#rows == 3 and rows[1].kind == "item" and rows[1].have == 0 and rows[1].label == "Viande")
-assert(rows[2].kind == "other" and not rows[2].have)
+assert(rows[2].kind == "other" and not rows[2].have and rows[2].done == nil)
 assert(rows[3].kind == "monster" and rows[3].have == 3 and rows[3].need == 5 and rows[3].label == "Hens")
 assert(mine[12].ready and mine[12].objectives[1].kind == "monster" and mine[12].objectives[1].done)
 assert(mine[12].objectives[1].label == "Chickens slain")
 assert(mine[13].objectives[1].done and not mine[13].objectives[1].need)
 assert(not mine[13].objectives[2].have and not mine[13].objectives[2].label)
+assert(mine[13].objectives[2].done == nil and mine[13].objectives[3].done == false)
 rows[1].have = 99
 assert(cache[11].objectives[1].numFulfilled == 0 and cache[11].objectives[1].text == "Viande : 0/6")
 

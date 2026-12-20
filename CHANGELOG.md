@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.1.0-beta.24 · December 20, 2026
+
+This release includes local builds 14 through 23. See [what changed since Beta 13](docs/beta.24.md).
+
+- Notifications now show separate **Party** and **You** bars, class-colored contributor names and a gain badge. Turn off **Show Personal Progress** to keep just the party row.
+- When you advance both bars, the party bar starts as yours reaches its new count. Each completed bar shimmers and earns its own green check. DaylightUI's motion setting applies throughout.
+- Full event counts such as `2/2 *` on **Vorsha the Lasher** now turn green. The asterisk still flags partial information. Quest turn-in readiness requires separate confirmation.
+- Use **Test notification** to cycle through six local examples or try `/qtg toast finish` to see both checks in sequence.
+
+## 0.1.0-beta.23 · Local build
+
+- **Party** and **You** now have separate green checks beside their counts. Each new check pops into place with a brief glow as its bar fills. If you finish both rows together, your check appears first and the party check follows a tenth of a second later.
+- The portrait keeps the gain badge. Checks you already earned stay still, and DaylightUI users with motion off see the final checks immediately.
+- Try `/qtg toast finish` for both checks, `/qtg toast kill` for personal completion or `/qtg toast ready` to watch the party finish after you.
+
+## 0.1.0-beta.22 · Local build
+
+- Added `/qtg toast complete` to preview the last pickup for an objective and `/qtg toast finish` to preview a final kill that makes the party ready to turn in. Both include the **+1** badge. Use `/qtg toast ready` to compare a turn-in update without a new gain.
+- **Test notification** now cycles through all six previews in Questie, WoW and DaylightUI settings.
+
+## 0.1.0-beta.21 · Local build
+
+- A thin bright edge follows each moving bar. Only the new progress lights up, then fades to the usual color. When your contribution advances both bars, **You** moves first and **Party** follows a tenth of a second later.
+- A single diagonal shimmer crosses a bar when it reaches its goal. The personal effect is softer. Unchanged bars stay still, and turning off DaylightUI motion shows the final counts immediately.
+- Try `/qtg toast mine` for your own loot or `/qtg toast` for a teammate's. Both examples are available from **Test notification**.
+
+## 0.1.0-beta.20 · Local build
+
+- The glow now lights the front of the icon border and pulses for the full notification. A transparent center keeps the artwork clear, and the gain badge stays on top.
+- Green completions pulse slightly faster than regular progress. DaylightUI's motion setting still lets you keep the light steady.
+
+## 0.1.0-beta.19 · Local build
+
+- The notification icon now has a soft glow that fades to transparent at the edges. It brightens and expands as the party makes progress. Green completion notifications get a second, softer pulse.
+- Your own gains also highlight the icon itself. Turning off DaylightUI motion keeps the glow still.
+
+## 0.1.0-beta.18 · Local build
+
+- Added space between the notification icon and text in both skins. Questie's glow is smaller and softer, and the DaylightUI flash stays inside the icon column.
+
+## 0.1.0-beta.17 · Local build
+
+- Kill notifications show who earned credit. A shared kill gets one **+1** badge even if several players earned credit or the party bar stayed put. You can still see who needs more kills in the tracker.
+- Green objective completions and **Ready to turn in** use the full line for the result. They omit player names and keep the badge only when an item or kill just counted.
+
+## 0.1.0-beta.16 · Local build
+
+- The **Party** bar is now more than twice as thick as **You**, with a larger count and more room between rows. Both bars keep the same width.
+- Item gains appear in a badge on the lower-right corner of the icon. Two simultaneous pickups show one **+2**, even when the quest becomes ready to turn in. Contributor names stay beside the objective in class colors when available.
+- Try `/qtg toast` to see Mira's mage color and the **+1** badge. DaylightUI uses its own accent and respects the motion setting.
+
+## 0.1.0-beta.15 · Local build
+
+- Questie and DaylightUI notifications now give **Party** and **You** separate rows. Each count sits beside its own bar. The bars have more space between them, and the white glow at the end of the party bar is gone.
+- The completion check stays beside **You**. Try `/qtg toast` to compare a party at `12/18` with your own `2/6`.
+
+## 0.1.0-beta.14 · Local build
+
+- Objective notifications now show a thin personal bar and your count beneath the party total. When you finish, your bar turns green and a checkmark stays beside your count as teammates make progress. **Show Personal Progress** is on by default.
+- Your icon briefly lights up when you contribute. Class-colored names identify contributors, and simultaneous pickups share one notification. Quests only a teammate has show just the main bar.
+- A full count such as `2/2 *` now turns green for events like **Vorsha the Lasher** as well as items and kills. The asterisk still marks partial data. Turn-in readiness requires separate confirmation.
+
 ## 0.1.0-beta.13 · December 18, 2026
 
 - Completed item and kill counts turn green on Questie and DaylightUI trackers, notifications and map tooltips. If three players finish Serpentbloom while two other quest holders have unreadable counts, the toast shows `30/30 *` in green with **3 done, 2 unknown**. Quest readiness still requires confirmation. See the [beta notes](docs/beta.13.md).

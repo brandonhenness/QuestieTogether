@@ -30,7 +30,7 @@ C_Timer = {
     end,
 }
 local function region()
-    local r = {SetPoint = noop, SetSize = noop, SetJustifyH = noop, SetJustifyV = noop, SetTextColor = noop,
+    local r = {shown = true, SetPoint = noop, SetSize = noop, SetJustifyH = noop, SetJustifyV = noop, SetTextColor = noop,
         SetWordWrap = noop, SetColorTexture = noop, SetWidth = noop, SetHeight = noop, SetAllPoints = noop,
         SetShadowOffset = noop, SetShadowColor = noop, SetTexCoord = noop, SetVertexColor = noop,
         SetBlendMode = noop, SetAlpha = noop, ClearAllPoints = noop}
@@ -38,7 +38,10 @@ local function region()
     function r:SetText(str) self.text = str end
     function r:SetFont(face, size, flags) self.font = {face, size, flags} return true end
     function r:GetFont() return unpack(self.font or {STANDARD_TEXT_FONT, 12, ""}) end
-    function r:GetUnboundedStringWidth() return #(self.text or "") * 6 end
+    function r:GetUnboundedStringWidth()
+        local text = (self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        return #text * 6
+    end
     function r:SetShown(value) self.shown = value end
     function r:Show() self:SetShown(true) end
     function r:Hide() self:SetShown(false) end
@@ -163,8 +166,13 @@ local function visibleToast(title, count, note)
 end
 local function sampleToast()
     local f = assert(visibleToast("Supper at the Lodge", "12/18"))
-    assert(f.objective.text:find("Bear Meat") and f.note.text:find("Mira"))
+    assert(f.objective.text:find("Bear Meat") and f.note.text:match("^|c%x%x%x%x%x%x%x%xMira|r$"))
+    assert(f.badge.shown and f.badge.text == "+1" and f.card.note == "Mira +1")
+    assert(f.scope.text == "Preview" and not f.note.text:find("Preview"))
+    assert(f.partyTag.shown and f.partyTag.text == "Party" and f.personalTag.shown and f.personalTag.text == "You")
+    assert(f.personalLabel.text == "2/6" and not f.check.shown)
     assert(#messages == 0, "The toast should replace the center-screen message")
+    return f
 end
 assert(plain(ns:QuestTitle(ns.byID[3])) == "[37] Gather Kindling")
 assert(plain(ns:QuestTitle(ns.byID[2])) == "[38] The Runaway Flock")
@@ -365,7 +373,26 @@ end
 -- the party, triggering an offer or sending a fresh snapshot.
 local traffic, liveRows = #sent, ns.rows
 command("toast")
-sampleToast()
+local sample = sampleToast()
+local started = sample.start
+proxies.QuestieTogether_personalProgress.set(false)
+assert(not sample.personalTag.shown and not sample.personalLabel.shown and not sample.personalTrack.shown)
+assert(sample.partyTag.shown and plain(sample.note.text) == "Mira" and sample.count.text == "12/18")
+assert(sample.badge.shown and sample.badge.text == "+1")
+proxies.QuestieTogether_personalProgress.set(true)
+assert(sampleToast() == sample and sample.start == started and sample.personalTrack.shown)
+command("toast complete")
+local objective = assert(visibleToast("Supper at the Lodge", "18/18"))
+assert(objective.card.preview and objective.card.complete and objective.scope.text == "Objective complete")
+assert(objective.badge.shown and not objective.check.shown and not objective.partyCheck.shown)
+assert(objective.personalLabel.text == "6/6")
+command("toast finish")
+local final = assert(visibleToast("The Runaway Flock", "3/3"))
+assert(final.card.preview and final.objective.text == "Ready to turn in")
+assert(final.badge.shown and not final.check.shown and not final.partyCheck.shown and final.personalLabel.text == "5/5")
+command("toast ready")
+assert(visibleToast("The Runaway Flock", "3/3") == final and not final.badge.shown and final.check.shown)
+assert(not final.checkGlow.shown and not final.partyCheck.shown)
 assert(#sent == traffic and ns.active and not ns.preview and ns.rows == liveRows)
 command("toasts off")
 assert(not ns.settings.toasts and not visibleToast())
@@ -383,7 +410,10 @@ advance(1.7)
 ns:Open(2)
 assert(count == 1 and entry(menu, "Mira Vale needs 1"))
 local progress = assert(visibleToast("Chickens", "4/5"))
-assert(progress.note.text:find("Mira Vale"))
+assert(progress.note.shown and plain(progress.note.text) == "Mira Vale")
+assert(progress.badge.shown and progress.badge.text == "+1" and progress.card.note == "Mira Vale +1")
+assert(progress.scope.text == "" and progress.partyTag.text == "Party" and progress.personalTag.text == "You")
+assert(progress.personalLabel.text == "5/5" and progress.check.shown and not progress.partyCheck.shown and not ns.byID[2].ready)
 personal = 4
 fire("QUEST_LOG_UPDATE")
 fire("QUEST_LOG_UPDATE")
@@ -396,7 +426,9 @@ packet("Rowan Moss", "1:4:2")
 advance(.4)
 assert(count == 2, "one progress alert and one request")
 local request = assert(visibleToast("Chickens", nil, "/qtg"))
-assert(request.objective.text:find("Rowan Moss"))
+assert(request.objective.text:find("Rowan Moss") and not request.badge.shown)
+assert(not request.check.shown and not request.partyCheck.shown)
+assert(not request.partyTag.shown and not request.personalTag.shown and not request.track.shown and not request.personalTrack.shown)
 assert(ns.byID[2].requested == "Rowan Moss" and ns.byID[2].badge:find("4/5"))
 command("")
 assert(entry(menu, "Rowan Moss asked to share"))
@@ -781,5 +813,50 @@ do
     fire("GROUP_ROSTER_UPDATE")
     advance(3)
     assert(not ns.active and not next(ns.byID) and #queue == 0)
+end
+
+-- Vorsha in a five-player pickup group. Two QT reports, one Questie
+-- membership with a spurious 0/0 completion flag and two unreadable logs.
+-- Run real quest scans and protocol messages through to the displayed card.
+do
+    local id, done = 6641, false
+    function IsInInstance() return false, "none" end
+    function C_QuestLog.GetInfo(i) if i == 1 then return {questID=id, title="Vorsha the Lasher"} end end
+    function C_QuestLog.GetQuestObjectives()
+        return {{type="event", numFulfilled=0, numRequired=0, finished=done, text="Defeat Vorsha"}}
+    end
+    function C_QuestLog.IsComplete() return done end
+    function C_QuestLog.IsOnQuest(qid) return qid == id end
+    C_TooltipInfo = nil
+    comms.remoteQuestLogs = {[id] = {["Mira Vale"] = {{type="o", fulfilled=0, required=0, finished=true}}}}
+    grouped = true
+    fire("GROUP_ROSTER_UPDATE")
+    packet("Rowan Moss", "1:1001:1:1:1:6641,0,3.-.-")
+    advance(.5)
+    assert(ns.byID[id].holders == 3 and ns.byID[id].unreported == 1 and ns.byID[id].main.reporting == 2)
+    assert(ns.byID[id].main.finished == 0 and not visibleToast())
+    done = true
+    fire("QUEST_LOG_UPDATE")
+    advance(1.7)
+    local f = assert(visibleToast("Vorsha the Lasher", "1/2 *", "You"))
+    advance(.5)
+    f:OnUpdate()
+    assert(f.card.kind == "other" and f.card.localCredit and f.check.shown and f.duration < 5)
+    assert(not f.partyCheck.shown and not f.badge.shown)
+    packet("Rowan Moss", "1:1002:3:1:1:6641,1,6.-.-")
+    advance(3)
+    assert(visibleToast("Vorsha the Lasher", "2/2 *") == f)
+    assert(not f.note.shown and f.note.text == "" and not f.badge.shown)
+    assert(not f.card.contributors and f.card.note == "")
+    assert(not f.card.localCredit and f.card.reportedComplete and f.duration == 5)
+    advance(.5)
+    f:OnUpdate()
+    assert(f.partyCheck.shown and not f.checkGlow.shown)
+    assert(f.check.shown and f.personalTag.text == "You" and f.personalLabel.text == "1/1" and not ns.byID[id].ready)
+    assert(ns:PartyText(ns.byID[id], 1):find("|cFF28FF282 of 2 done|r", 1, true))
+    grouped = false
+    fire("GROUP_ROSTER_UPDATE")
+    advance(3)
+    assert(not visibleToast() and not ns.active and #queue == 0)
 end
 print("Manifest, settings, UI and multiplayer session passed")

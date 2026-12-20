@@ -46,32 +46,53 @@ function Goals.Value(obj)
     return "?"
 end
 
+-- Items and kills have a shared numeric target. For events, the displayed
+-- units are players with credit, even when the game supplies a 0/1 counter.
+function Goals.DisplayCount(o)
+    if not o then return 0, 0 end
+    if (o.kind == "item" or o.kind == "monster") and type(o.have) == "number"
+        and type(o.need) == "number" and o.need > 0 then return o.have, o.need end
+    return type(o.finished) == "number" and o.finished or 0, type(o.reporting) == "number" and o.reporting or 0
+end
+
+function Goals.CountComplete(have, need)
+    return type(have) == "number" and type(need) == "number"
+        and need > 0 and have >= need and have < math.huge
+end
+
 local function summarize(row, index)
     local result = {index = index, finished = 0, values = {}}
     local n, total, minimum, who, tied = row.holders - row.unreported, 0, math.huge, nil, false
     result.reporting = n
-    local kind, target, uncertain
+    local kind, target, flags, uncertain
     for _, p in ipairs(row.players) do
         if p.quest and p.source ~= "membership" then
             local o = p.quest.objectives[index]
             local have = amount(o)
+            -- Some clients report the same event as a boolean, others
+            -- as 0/1. Keep a bare flag distinct from a missing objective.
+            local flag = o and o.kind == "other" and (not o.need or o.need == 0) and type(o.done) == "boolean"
             if o then
                 result.label = result.label or o.label
-                kind, target = kind or o.kind, target or o.need
+                kind = kind or o.kind
+                if flag then flags = true else target = target or o.need end
             end
-            if not o or not have or o.kind ~= kind or o.need ~= target then uncertain = true end
-            if o and (o.done or (have and have == o.need)) then result.finished = result.finished + 1 end
+            if not o or o.kind ~= kind or (not flag and (not have or o.need ~= target)) then uncertain = true end
+            local done = o and o.done
             if have then
+                done = Goals.CountComplete(have, o.need)
                 total = total + have
                 if have < minimum then minimum, who, tied = have, p.name, false
                 elseif have == minimum then tied = true end
             end
-            result.values[p.key] = {have = have, text = Goals.Value(o), kind = o and o.kind, need = o and o.need}
+            if done then result.finished = result.finished + 1 end
+            result.values[p.key] = {have = have, done = done, text = Goals.Value(o), kind = o and o.kind, need = o and o.need}
         end
     end
+    if flags and target and target ~= 1 then uncertain = true end
     local done = result.finished .. "/" .. n .. " done"
     result.label = result.label or ("Objective " .. index)
-    result.complete = result.finished == row.holders
+    result.complete = not uncertain and result.finished == row.holders
     -- An "On quest" line confirms membership only. Avoid presenting the
     -- player's own counter as a party total or filling in the missing counts.
     if row.unreported > 0 and n < 2 then
@@ -84,9 +105,6 @@ local function summarize(row, index)
         result.have = kind == "item" and total or minimum
         result.need = kind == "item" and target * n or target
         result.count = result.have .. "/" .. result.need
-        -- This fraction covers only readable counters. A full subtotal can
-        -- be green while result.complete still waits for other quest holders.
-        result.countComplete = result.finished == n
         result.badge = result.count
         result.summary = result.count .. "  ·  " .. done
         result.inStep = minimum * n == total
@@ -124,6 +142,9 @@ local function summarize(row, index)
             end
         end
     end
+    -- This fraction covers only readable reports. A full subtotal can be
+    -- green while result.complete still waits for other quest holders.
+    result.countComplete = not uncertain and Goals.CountComplete(Goals.DisplayCount(result))
     return result
 end
 

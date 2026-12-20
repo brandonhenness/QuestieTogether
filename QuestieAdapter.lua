@@ -152,9 +152,12 @@ local function objectives(raw, remote)
             label = label:gsub("^%s*%d+%s*/%s*%d+%s+", ""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
             if label == "" then label = nil end
         else label = nil end
-        result[i] = {kind = kind, have = have, need = need,
-            done = ((not remote or need ~= nil) and clean(v.finished) == true)
-                or (have and need and have >= need) or false, label = label}
+        -- Only an explicit local flag can establish an event without a
+        -- quota. Empty slots and Questie's synthetic 0/0 flags are unknown.
+        local finished, done = clean(v.finished)
+        if need then done = finished == true or (have and have >= need) or false
+        elseif not remote and type(finished) == "boolean" then done = finished end
+        result[i] = {kind = kind, have = have, need = need, done = done, label = label}
     end
     return result
 end

@@ -126,6 +126,24 @@ r = row(party({[10] = quest({kind = "other", done = true})},
     {[10] = quest({kind = "other", done = false})}))
 assert(r.main.finished == 1 and not r.main.count and r.main.values["Me-Realm"].text == "Done")
 
+-- The displayed units depend on the objective, not merely on whether the
+-- game happens to return numbers. Zero and missing quotas never mean done.
+do
+    local function check(o, expected, target)
+        local have, need = ns.Goals.DisplayCount(o)
+        assert(have == expected and need == target)
+    end
+    check(row(progress(meat, 6, 4, 2)).main, 12, 18)
+    check(row(progress(chickens, 5, 5, 3)).main, 3, 5)
+    check(r.main, 1, 2)
+    check({kind = "other", have = 1, need = 1, finished = 1, reporting = 3}, 1, 3)
+    check({kind = "other"}, 0, 0)
+    local full = ns.Goals.CountComplete
+    assert(full(3, 3) and full(4, 3) and not full(2, 3))
+    assert(not full(0, 0) and not full(1, -1) and not full(1, nil) and not full(nil, 1))
+    assert(not full("1", 1) and not full(1, "1") and not full(math.huge, math.huge))
+end
+
 -- Missing evidence never describes an absent quest. Last-known offline
 -- and stale progress must not inflate the current total.
 members = progress(meat, 6, 4, 2)
@@ -303,18 +321,44 @@ assert(#toasts == 0)
 tick(0.6)
 tick(3)
 assert(#toasts == 1 and toasts[1].title == "Quest 10" and toasts[1].kind == "monster")
-local text = toasts[1].note
-assert(text:find("Kai") and text:find("Mira") and not text:find("+3", 1, true))
+assert(toasts[1].note == "You, Kai, Mira +1" and toasts[1].gain == 1)
+assert(#toasts[1].contributors == 3 and toasts[1].localCredit)
 assert(toasts[1].count == "4/5" and toasts[1].previous == 3 and toasts[1].have == 4 and toasts[1].need == 5)
 update(progress(chickens, 5, 5, 4))
 tick(3)
-assert(#toasts == 2 and toasts[2].kind == "monster" and toasts[2].note:find("Mira needs 1 more"))
+assert(#toasts == 2 and toasts[2].kind == "monster" and toasts[2].note == "You, Kai +1")
+assert(toasts[2].gain == 1 and #toasts[2].contributors == 2 and ns.byID[10].main.laggard == "Mira")
 assert(toasts[2].previous == 4 and toasts[2].have == 4 and toasts[2].count == "4/5")
 update(progress(chickens, 5, 5, 5))
 tick(3)
 tick(3)
 assert(#toasts == 3 and toasts[3].kind == "ready" and toasts[3].objective == "Ready to turn in")
-assert(toasts[3].count == "3/3" and toasts[3].note:find("Mira"))
+assert(toasts[3].count == "3/3" and toasts[3].gain == 1 and toasts[3].note == "+1")
+assert(toasts[3].previous == 2, "Turn-in progress should start from the number already ready")
+assert(not toasts[3].contributors and not toasts[3].short and not toasts[3].localCredit)
+
+-- The final kill can reach us in several messages before the toast opens.
+-- The ready bar should include every player's gain in this batch.
+reset(progress(chickens, 4, 4, 4))
+update(progress(chickens, 5, 4, 4))
+tick(.1)
+update(progress(chickens, 5, 5, 4))
+tick(.1)
+update(progress(chickens, 5, 5, 5))
+tick(1)
+assert(#toasts == 1 and toasts[1].kind == "ready" and toasts[1].previous == 0)
+assert(toasts[1].count == "3/3" and toasts[1].gain == 1)
+
+-- Coalesced credit can arrive in separate updates with different totals.
+-- Two kills for Kai, one shared by Mira, and none for the local player.
+reset(progress(chickens, 1, 1, 1))
+update(progress(chickens, 1, 2, 1))
+tick(.1)
+update(progress(chickens, 1, 3, 2))
+tick(1)
+assert(#toasts == 1 and toasts[1].gain == 2 and toasts[1].note == "Kai, Mira +2")
+assert(toasts[1].count == "1/5" and not toasts[1].localCredit)
+assert(toasts[1].contributors[1].name == "Kai" and toasts[1].contributors[2].name == "Mira")
 
 -- One shared kill can bring both counters to 8/8 before the quest is
 -- marked ready. The same rule applies to the last player catching up.
@@ -332,7 +376,7 @@ tick(1)
 local kill = toasts[1]
 assert(#toasts == 1 and kill.kind == "monster" and kill.complete and kill.scope == "Objective complete")
 assert(kill.previous == 7 and kill.count == "8/8" and kill.have == 8 and kill.need == 8)
-assert(kill.note:find("You") and kill.note:find("Kai") and not kill.note:find("+", 1, true))
+assert(kill.gain == 1 and kill.note == "+1" and not kill.contributors and kill.localCredit)
 assert(not ns.byID[10].ready)
 update(progress(wolves, 8, 8))
 tick(3)
@@ -342,10 +386,11 @@ reset(kills(7, 7, 6))
 update(kills(8, 8, 7))
 tick(1)
 assert(#toasts == 1 and toasts[1].count == "7/8" and not toasts[1].complete)
-assert(toasts[1].note:find("Mira needs 1 more"))
+assert(toasts[1].note == "You, Kai, Mira +1" and toasts[1].gain == 1)
 update(kills(8, 8, 8))
 tick(3)
-assert(#toasts == 2 and toasts[2].count == "8/8" and toasts[2].complete and toasts[2].note == "Mira")
+assert(#toasts == 2 and toasts[2].count == "8/8" and toasts[2].complete and toasts[2].note == "+1")
+assert(not toasts[2].contributors and not toasts[2].localCredit)
 
 -- Each player needs one heart. Both counters can arrive
 -- before the quest-wide flags, or WoW can provide only the counters.
@@ -373,7 +418,7 @@ for _, source in ipairs({"live", "native"}) do
     local card = toasts[1]
     assert(#toasts == 1 and card.kind == "item" and card.complete and card.scope == "Objective complete")
     assert(card.count == "2/2" and card.objective == "Riptear's Heart" and card.previous == 0)
-    assert(card.note:find("You") and card.note:find("Kai") and card.note:find("+2", 1, true))
+    assert(card.gain == 2 and card.note == "+2" and not card.contributors)
     assert(not ns.byID[10].ready, "objective completion cannot mark a quest ready")
     if source == "live" then
         tick(1)
@@ -397,7 +442,8 @@ assert(#toasts == 1 and toasts[1].complete and toasts[1].count == "2/2")
 tick(6)
 update(progress(heart, 1, 1))
 tick(1)
-assert(#toasts == 2 and toasts[2].kind == "ready")
+assert(#toasts == 2 and toasts[2].kind == "ready" and not toasts[2].gain)
+assert(toasts[2].note == "" and not toasts[2].contributors)
 
 -- If the flags catch up before display, send just the ready notification.
 reset(hearts(0, 0))
@@ -406,7 +452,8 @@ tick(.1)
 update(progress(heart, 1, 1))
 tick(1)
 tick(3)
-assert(#toasts == 1 and toasts[1].kind == "ready")
+assert(#toasts == 1 and toasts[1].kind == "ready" and toasts[1].gain == 2)
+assert(toasts[1].note == "+2" and not toasts[1].contributors)
 
 -- All known holders reported complete, but a cached counter cannot
 -- establish verified quest readiness. Keep the distinction on the card.
@@ -429,6 +476,7 @@ for _, case in ipairs({{heart, 1, "2/2 *"}, {wolves, 8, "8/8 *"}}) do
     tick(1)
     local row, card = ns.byID[10], toasts[1]
     assert(#toasts == 1 and card.count == case[3] and card.scope == "2 done, 1 unknown")
+    assert(not card.contributors and card.gain == (case[1] == heart and 2 or 1))
     assert(card.reportedComplete and not card.complete and not row.ready and not row.main.complete)
     assert(row.holders == 3 and row.main.reporting == 2 and row.main.finished == 2)
 end
@@ -472,13 +520,106 @@ reset(event(false))
 update(event(true))
 tick(3)
 assert(#toasts == 1 and toasts[1].kind == "ready" and toasts[1].count == "2/2")
+assert(toasts[1].note == "" and not toasts[1].contributors and not toasts[1].gain)
+
+-- Vorsha the Lasher. Players can report this event as 0/1 or a bare
+-- completion flag. The notification counts credited players either way.
+do
+    local id = 6641
+    local function encounter(a, b, form, coverage)
+        local function holder(done, numeric)
+            local o = {kind = "other", label = "Vorsha the Lasher", done = done}
+            if numeric then o.have, o.need, o.done = done and 1 or 0, 1, nil
+            elseif form == "zero" then o.need = 0 end
+            return {[id] = {title = o.label, objectives = {o}, ready = false}}
+        end
+        local group = party(holder(a, form == "numeric" or form == "mixed"),
+            holder(b, form == "numeric" or form == "reverse"), {})
+        if coverage == "member" then
+            group[3].status, group[3].complete = "questie", false
+            group[3].quests[id] = {source = "membership", objectives = {}}
+        elseif coverage == "unknown" then
+            group[3].status, group[3].complete = "waiting", false
+        end
+        return group
+    end
+    for _, form in ipairs({"numeric", "flags", "zero", "mixed", "reverse"}) do
+        reset(encounter(false, false, form, "member"))
+        update(encounter(true, false, form, "member"))
+        tick(1)
+        local first = assert(toasts[1], form)
+        assert(first.kind == "other" and first.previous == 0 and first.count == "1/2 *")
+        assert(first.have == 1 and first.need == 2 and not first.complete and not first.reportedComplete)
+        update(encounter(true, true, form, "member"))
+        tick(3)
+        local last, eventRow = assert(toasts[2], form), ns.byID[id]
+        assert(#toasts == 2 and last.previous == 1 and last.have == 2 and last.need == 2)
+        assert(last.note == "" and last.count == "2/2 *" and last.scope == "2 done, 1 unknown")
+        assert(not last.gain and not last.contributors)
+        assert(last.reportedComplete and not last.complete and not eventRow.ready)
+        local o = eventRow.main
+        assert(o.countComplete and not o.complete and not o.incomplete and not o.count)
+        assert(o.finished == 2 and o.reporting == 2 and not o.values["Mira-Realm"])
+        if form == "flags" then
+            local kai = o.values["Kai-Realm"]
+            assert(kai.done and kai.text == "Done" and not kai.have and not kai.need)
+        end
+    end
+    reset(encounter(true, false, "flags", "unknown"))
+    update(encounter(true, true, "flags", "unknown"))
+    tick(1)
+    assert(#toasts == 1 and toasts[1].count == "2/2 *" and toasts[1].scope == "Reported complete")
+    assert(toasts[1].reportedComplete and not ns.byID[id].ready)
+
+    -- A correction during the coalescing window cancels the pending gain.
+    reset(encounter(true, false, "flags"))
+    update(encounter(true, true, "flags"))
+    update(encounter(true, false, "flags"))
+    tick(1)
+    assert(#toasts == 0)
+    update(encounter(true, true, "flags"))
+    tick(1)
+    assert(#toasts == 1 and toasts[1].count == "2/2" and toasts[1].complete and not ns.byID[id].ready)
+
+    -- One teammate's 3/3 on a non-additive event is a single player's
+    -- credit. It must not fill the displayed bar if the other is at 2/3.
+    local function steps(n)
+        local group = encounter(false, false, "numeric")
+        for i = 1, 2 do
+            local o = group[i].quests[id].objectives[1]
+            o.have, o.need = i == 1 and 2 or n, 3
+        end
+        return group
+    end
+    reset(steps(2))
+    update(steps(3))
+    tick(1)
+    assert(#toasts == 1 and toasts[1].count == "1/2" and toasts[1].previous == 0)
+    assert(not toasts[1].complete and not ns.byID[id].main.countComplete and not ns.byID[id].ready)
+
+    -- A different numeric requirement, a missing row, and an absent
+    -- boolean are not equivalent to a confirmed event flag.
+    for _, form in ipairs({"numeric", "mixed", "missing", "noFlag"}) do
+        reset(encounter(true, false, form))
+        local group = encounter(true, true, form)
+        local objectives = group[1].quests[id].objectives
+        if form == "missing" then objectives[1] = nil
+        elseif form == "noFlag" then objectives[1].done = nil
+        else objectives[1].need, objectives[1].have = 2, 2 end
+        update(group)
+        tick(1)
+        local o = ns.byID[id].main
+        assert(o.incomplete and not o.countComplete and not o.complete and not ns.byID[id].ready)
+        assert(#toasts == 0)
+    end
+end
 
 -- Count just the observed gains and honor the player's notification setting.
 reset(progress(meat, 1, 1, 1))
 update(progress(meat, 1, 2, 1))
 update(progress(meat, 1, 3, 1))
 tick(1)
-assert(#toasts == 1 and toasts[1].note == "Kai +2" and toasts[1].count == "5/18")
+assert(#toasts == 1 and toasts[1].gain == 2 and toasts[1].note == "Kai +2" and toasts[1].count == "5/18")
 assert(toasts[1].kind == "item" and toasts[1].objective == "Bear meat" and toasts[1].index == 1)
 assert(not toasts[1].complete)
 assert(toasts[1].previous == 3 and toasts[1].have == 5 and toasts[1].need == 18)

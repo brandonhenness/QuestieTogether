@@ -3,8 +3,8 @@ local Config = {}
 ns.Config = Config
 local defaults = {
     enabled = true, partySection = true, keepFinishedChains = true, localPartyQuests = true, nearby = true, inline = true, focus = true,
-    toasts = true, nameplates = true, classMarks = true, completionChecks = true, partyPins = true, priority = "catchup",
-    syncPin = true, shareTurnIns = true, autoShare = false, autoAccept = false,
+    toasts = true, personalProgress = true, nameplates = true, classMarks = true, completionChecks = true, partyPins = true,
+    priority = "catchup", syncPin = true, shareTurnIns = true, autoShare = false, autoAccept = false,
 }
 local legend, hints = {}, {}
 ns.NameplateColors = {}
@@ -43,6 +43,8 @@ local options = {
     {"syncPin", "Sync Party Pins",
         "Share pinned quests with teammates using Questie Together. Anyone can pin or unpin individual quests. Each player's navigation and quest filters stay personal.\n\nTurn this off to pin quests just for yourself. Switching modes clears your current pins."},
     {"toasts", "Show Progress Notifications", "Show contributions, completed quests and share requests. Move the sample in HUD Edit Mode or DaylightUI's Unlock Frames. Right-click it to reset."},
+    {"personalProgress", "Show Personal Progress",
+        "Show your own bar and count below Party. A green check appears beside each completed count. Turning this off keeps the party bar, its check and contributor highlights."},
     {"priority", "Quest Priority", "Choose which party goals come first at similar distances and difficulty. Quests a teammate is too low to accept move down until they reach the minimum level. Pin a quest to do it now.",
         {{"catchup", "Catch up on earlier steps"}, {"shared", "Shared by everyone first"}}},
     {"nameplates", "Color Nameplate and Target Icons", nameplateHint},
@@ -93,18 +95,19 @@ local engine = type(modules) == "table" and modules.QuestieOptionsEngine
 local pageLoaded, pageDeclared
 local function enabled() return (ns.settings or defaults).enabled end
 local function marksEnabled() return enabled() and (ns.settings or defaults).nameplates end
+local function notifications() return enabled() and (ns.settings or defaults).toasts end
 local function optionPredicate(key)
     if key == "enabled" then return nil end
+    if key == "personalProgress" then return notifications end
     return (key == "classMarks" or key == "completionChecks") and marksEnabled or enabled
 end
-local function notifications() return enabled() and (ns.settings or defaults).toasts end
 local function grouped() return enabled() and ns.active == true end
 
 -- All three settings surfaces share the same per-character values and actions.
-local samples, sampleIndex = {"item", "kill", "ready"}, 1
+local samples, sampleIndex = {"item", "kill", "ready", "mine", "complete", "finish"}, 1
 local actions = {
     test = {title = "Test notification", button = "Preview", enabled = notifications,
-        hint = "Click again to cycle through loot, missed kills and turn-in readiness. Only you see these samples.",
+        hint = "Cycle through six samples, including a completed objective and a quest ready to turn in with or without a final gain. Only you see them.",
         run = function()
             ns.Alerts:Preview(samples[sampleIndex])
             sampleIndex = sampleIndex % #samples + 1
@@ -135,7 +138,7 @@ local actions = {
 local sections = {
     {label = "Party quests", keys = {"enabled"}},
     {label = "Tracker and map", keys = {"partySection", "keepFinishedChains", "localPartyQuests", "nearby", "inline", "focus", "syncPin", "priority", "nameplates", "classMarks", "completionChecks", "partyPins"}},
-    {label = "Notifications", keys = {"toasts", "test", "move", "reset"}},
+    {label = "Notifications", keys = {"toasts", "personalProgress", "test", "move", "reset"}},
     {label = "Quest sharing", keys = {"shareTurnIns", "autoShare", "autoAccept", "stop"}},
     {label = "Party tools", keys = {"quests", "preview", "refresh", "status"}},
 }
@@ -241,7 +244,8 @@ function Config:Set(key, value, source)
         if value and ns.active then ns.Sync:Resync() end
     elseif key == "autoShare" and not value then ns.Sharing:Stop()
     elseif key == "autoShare" and value and ns.Exchange then ns.Exchange:Resume()
-    elseif key == "toasts" and not value then ns.Alerts:Reset() end
+    elseif key == "toasts" and not value then ns.Alerts:Reset()
+    elseif key == "personalProgress" then ns.Alerts:RefreshProgress() end
     if key == "enabled" or key == "toasts" then ns.Alerts:RefreshPlacement() end
     if key == "autoAccept" and value and ns.Sharing:QuestieAccepts() then
         ns:Print("Questie's auto-accept is enabled. Questie will handle offers.")
@@ -401,7 +405,7 @@ function Config:Command(message)
         self:Set(cmd == "autoshare" and "autoShare" or "autoAccept", arg == "on")
         ns:Print(cmd .. " " .. arg)
     else
-        ns:Print("/qtg  ·  options  ·  preview  ·  toast [kill|ready]  ·  move  ·  reset  ·  status [quest ID]  ·  resync  ·  priority catchup|shared  ·  nearby on|off")
+        ns:Print("/qtg  ·  options  ·  preview  ·  toast [mine|kill|complete|finish|ready]  ·  move  ·  reset  ·  status [quest ID]  ·  resync  ·  priority catchup|shared  ·  nearby on|off")
         ns:Print("share <quest ID>  ·  stop  ·  enabled|autoshare|autoaccept|toasts|section|inline|focus|nameplates on|off")
     end
 end

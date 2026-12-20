@@ -3,12 +3,19 @@
 import hashlib
 import io
 import re
+import struct
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = "QuestieTogether"
 COMPANION = ADDON + "_DaylightUI"
+TEXTURES = {
+    "Pin.tga": ("pushpin", 64, 32),
+    "ToastGlow.tga": ("toast glow", 128, 128),
+    "ToastRim.tga": ("toast rim", 128, 128),
+    "ToastShimmer.tga": ("toast shimmer", 64, 32),
+}
 
 
 def _read(path: Path) -> bytes:
@@ -16,10 +23,12 @@ def _read(path: Path) -> bytes:
         raise ValueError(f"Missing or linked runtime file: {path}")
     data = path.read_bytes()
     if path.suffix == ".tga":
-        # The pushpin sprite has two 32px cells in uncompressed BGRA.
-        # Never perform text newline conversion on its pixel data.
-        if len(data) != 18 + 64 * 32 * 4 or data[:3] != b"\0\0\2" or data[12:18] != bytes((64, 0, 32, 0, 32, 8)):
-            raise ValueError(f"Invalid pushpin texture: {path}")
+        # Uncompressed 32-bit BGRA, bottom-left origin, eight alpha bits.
+        # Never perform text newline conversion on pixel data.
+        label, width, height = TEXTURES[path.name]
+        header = struct.pack("<2xB9xHHBB", 2, width, height, 32, 8)
+        if len(data) != len(header) + width * height * 4 or not data.startswith(header):
+            raise ValueError(f"Invalid {label} texture: {path}")
         return data
     data = data.replace(b"\r\n", b"\n")
     if not data.strip():
@@ -35,7 +44,8 @@ def _manifest(root: Path, addon: str) -> tuple[dict[str, str], dict[str, bytes]]
     # Both installed addons carry the same license from the project root.
     files = {toc: _read(folder / toc), "LICENSE": _read(root / "LICENSE")}
     if addon == ADDON:
-        files["Pin.tga"] = _read(folder / "Pin.tga")
+        for name in TEXTURES:
+            files[name] = _read(folder / name)
     metadata = {}
     seen = set()
     for raw in files[toc].decode("utf-8-sig").splitlines():

@@ -146,7 +146,7 @@ local function progress(row, o, hue, hidden)
         if o.inStep and not row.partial then return end
         return color(hue, "Party progress ") .. partyCount(o)
     end
-    if not o.incomplete then return color(hue, o.finished .. " of " .. reporting .. " done") end
+    if not o.incomplete then return color(o.countComplete and GREEN or hue, o.finished .. " of " .. reporting .. " done") end
 end
 
 local function sharedWith(row)
@@ -360,7 +360,8 @@ local function addObjective(tip, row, o)
     elseif o.incomplete and o.finished == 0 then
         counterLine(tip, o.label, "Partial", SILVER)
     else
-        counterLine(tip, o.label, o.finished .. "/" .. o.reporting .. " done", o.complete and GREEN or WHITE)
+        counterLine(tip, o.label, o.finished .. "/" .. o.reporting .. " done",
+            (o.countComplete or o.complete) and GREEN or WHITE)
     end
     if not row.shared or o.complete or o.inStep then return end
 

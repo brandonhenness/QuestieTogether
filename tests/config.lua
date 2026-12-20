@@ -23,9 +23,9 @@ local function fixture(engine, ready)
                 return {GetID = function() return 91 end}, {AddInitializer = add}
             end,
             VarType = {Boolean = "boolean", String = "string"},
-            RegisterProxySetting = function(_, id, _, _, _, get, set)
+            RegisterProxySetting = function(_, id, kind, title, default, get, set)
                 assert(not f.checks[id])
-                local setting = {get = get, set = set, AddModifyPredicate = predicate,
+                local setting = {kind = kind, title = title, default = default, get = get, set = set, AddModifyPredicate = predicate,
                     NotifyUpdate = function() f.updates = f.updates + 1 end}
                 f.checks[id] = setting
                 return setting
@@ -49,6 +49,7 @@ local function fixture(engine, ready)
             Resync = function() f.calls.pinSync = true end},
         Alerts = {Reset = function() f.calls.reset = true end,
             RefreshPlacement = function() f.calls.placement = true end,
+            RefreshProgress = function() f.calls.progress = (f.calls.progress or 0) + 1 end,
             Preview = function(_, kind) f.calls.toast = kind end,
             Move = function() f.calls.move = true end,
             ResetPosition = function() f.calls.place = true end},
@@ -82,18 +83,22 @@ assert(f.checks.QuestieTogether_priority.values.shared == "Shared by everyone fi
 assert(f.checks.QuestieTogether_priority.values.catchup == "Catch up on earlier steps")
 local test = f.buttons["Test notification"]
 assert(test.allowed() and not f.buttons["Refresh party progress"].allowed())
-test.click()
-assert(f.calls.toast == "item")
-test.click()
-assert(f.calls.toast == "kill")
-test.click()
-assert(f.calls.toast == "ready")
+for _, kind in ipairs({"item", "kill", "ready", "mine", "complete", "finish", "item"}) do
+    test.click()
+    assert(f.calls.toast == kind, "Unexpected notification preview at " .. kind)
+end
 f.buttons["Party sync status"].click()
 assert(f.calls.status)
 local root, trackerItems, sharing = page.items, page.items.tracker.items, page.items.sharing.items
 assert(not trackerItems.side and not trackerItems.badges and not trackerItems.inline.get())
 assert(not ns.settings.badges and not ns.settings.side and env.QuestieTogetherDB == ns.settings)
 assert(root.enabled.get() and trackerItems.focus.get() and trackerItems.toasts.get())
+local personal, wowPersonal = trackerItems.personalProgress, f.checks.QuestieTogether_personalProgress
+assert(personal.type == "checkbox" and personal.order == trackerItems.toasts.order + 1)
+assert(personal.title == "Show Personal Progress" and personal.title == wowPersonal.title)
+assert(personal.tooltip == wowPersonal.tooltip and personal.tooltip:find("contributor highlights", 1, true))
+assert(wowPersonal.kind == "boolean" and wowPersonal.default and personal.get() and wowPersonal.get())
+assert(personal.enabled() and wowPersonal.allowed() and env.QuestieTogetherDB.personalProgress)
 assert(sharing.shareTurnIns.get() and f.checks.QuestieTogether_shareTurnIns.get())
 f.checks.QuestieTogether_shareTurnIns.set(false)
 assert(not sharing.shareTurnIns.get() and not env.QuestieTogetherDB.shareTurnIns)
@@ -197,6 +202,7 @@ engine.refresh = nil
 assert(not sharing.autoAccept.get() and not sharing.autoShare.get())
 root.enabled.set({}, false)
 assert(not f.checks.QuestieTogether_inline.allowed() and not test.allowed())
+assert(not personal.enabled() and not wowPersonal.allowed() and personal.get())
 assert(f.calls.roster and not sharing.autoAccept.enabled() and not trackerItems.focus.enabled() and not nameplates.enabled())
 assert(not section.enabled() and not marks.enabled() and not wowMarks.allowed())
 assert(not checks.enabled() and not wowChecks.allowed() and checks.get())
@@ -217,15 +223,24 @@ sharing.autoShare.set({}, false)
 assert(f.calls.stop)
 sharing.autoAccept.set({}, true)
 assert(f.messages[1]:find("Questie") and ns.settings.autoAccept)
-f.calls.placement = nil
+f.calls.placement, f.calls.reset = nil, nil
+personal.set({}, false)
+assert(not wowPersonal.get() and not env.QuestieTogetherDB.personalProgress and trackerItems.toasts.get())
+assert(f.calls.progress == 1 and not f.calls.placement and not f.calls.reset and test.allowed())
+wowPersonal.set(false)
+assert(f.calls.progress == 1)
 trackerItems.toasts.set({}, false)
 assert(f.calls.reset and f.calls.placement and not ns.settings.toasts)
 assert(not test.allowed() and not f.checks.QuestieTogether_toasts.get())
+assert(not personal.enabled() and not wowPersonal.allowed() and not personal.get())
 f.calls.toast = false
 test.click()
 assert(not f.calls.toast)
 f.checks.QuestieTogether_toasts.set(true)
 assert(trackerItems.toasts.get() and test.allowed())
+assert(personal.enabled() and wowPersonal.allowed() and not wowPersonal.get())
+wowPersonal.set(true)
+assert(personal.get() and env.QuestieTogetherDB.personalProgress and f.calls.progress == 2)
 config:Command("inline on")
 assert(engine.refresh and f.calls.refresh and trackerItems.inline.get())
 config:Command("")
@@ -252,16 +267,18 @@ for _, pos in ipairs({"top", {}, {x = false, y = 1}, {x = -1, y = .2}, {x = .5, 
 end
 config:Initialize({toastPosition = {x = .8, y = .35, other = "discarded"}})
 assert(ns.settings.toastPosition.x == .8 and ns.settings.toastPosition.y == .35 and not ns.settings.toastPosition.other)
-config:Initialize({completionChecks = "off"})
-assert(ns.settings.completionChecks == true)
+config:Initialize({completionChecks = "off", personalProgress = "off"})
+assert(ns.settings.completionChecks == true and ns.settings.personalProgress == true)
 config:Initialize({badges = true, inline = false, nameplates = false, partySection = false,
-    classMarks = false, completionChecks = false, keepFinishedChains = false, localPartyQuests = false, partyPins = false})
+    classMarks = false, completionChecks = false, keepFinishedChains = false, localPartyQuests = false, partyPins = false,
+    personalProgress = false})
 assert(ns.settings.completionChecks == false and ns.settings.partyPins == false)
 assert(not ns.settings.classMarks and not ns.settings.keepFinishedChains and not ns.settings.localPartyQuests)
 config:Register()
 config:Register()
 config:Command("options")
 assert(f.categories == 1 and f.opened == 91)
+assert(f.checks.QuestieTogether_personalProgress.get() == false and ns.settings.toasts)
 assert(not f.checks.QuestieTogether_inline.get() and not f.checks.QuestieTogether_side)
 f.checks.QuestieTogether_inline.set(true)
 assert(ns.settings.inline and f.updates == 0)
@@ -365,6 +382,20 @@ assert(daylightPins.default() and daylightPins.get() and daylightPins.label == p
 assert(daylightPins.desc == pins.tooltip)
 daylightPins.set(false)
 assert(not page.items.tracker.items.partyPins.get() and not f.checks.QuestieTogether_partyPins.get())
+local notifications = module.options.pages[1].groups[3]
+local daylightToasts, daylightPersonal = notifications.items[1], notifications.items[2]
+assert(notifications.label == "Notifications" and daylightToasts.label == "Show Progress Notifications")
+assert(daylightPersonal.type == "toggle" and daylightPersonal.label == personal.title and daylightPersonal.desc == personal.tooltip)
+assert(daylightPersonal.default() and daylightPersonal.get() and not daylightPersonal.disabled())
+daylightPersonal.set(false)
+assert(not page.items.tracker.items.personalProgress.get() and not f.checks.QuestieTogether_personalProgress.get())
+assert(not env.QuestieTogetherDB.personalProgress and f.calls.progress == 1)
+daylightToasts.set(false)
+assert(daylightPersonal.disabled() and not daylightPersonal.get())
+f.checks.QuestieTogether_toasts.set(true)
+assert(not daylightPersonal.disabled() and not daylightPersonal.get())
+page.items.tracker.items.personalProgress.set({}, true)
+assert(daylightPersonal.get() and f.calls.progress == 2)
 
 config, f, ns, env = fixture(nil, true)
 env.DaylightUI = {API = {major = 1}, RegisterPlugin = function() end, RegisterModule = function() error("unreachable") end}

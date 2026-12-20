@@ -4,12 +4,12 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download Beta 13](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.13)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.13.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download Beta 24](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.24)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.24.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
 1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
-2. Extract `QuestieTogether-0.1.0-beta.13.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
+2. Extract `QuestieTogether-0.1.0-beta.24.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
@@ -23,7 +23,7 @@ These menus edit the same per-character preferences. Changes take effect immedia
 | Questie | **Questie → Party** |
 | DaylightUI | **General → Plugins → Questie Together → Open** |
 
-Use **Test notification** repeatedly to preview loot, missed kills and turn-in readiness. **Party tools** lets you preview the tracker, compare quests, refresh progress or print sync status in chat. Automatic sharing and acceptance are off by default.
+Use **Test notification** repeatedly to cycle through six examples of loot, kill credit, objective completion and turn-in readiness. **Party tools** lets you preview the tracker, compare quests, refresh progress or print sync status in chat. Automatic sharing and acceptance are off by default.
 
 [DaylightUI](https://github.com/dayightt/DaylightUI) is optional. Its settings page works with the core alone. Enable **Questie Together (DaylightUI Plugin)** in the AddOns list if you want that page. The optional DaylightUI Quests module keeps its own controls and styling. [Questie Zone Completion](https://github.com/brandonhenness/QuestieZoneCompletion) is also optional.
 
@@ -75,7 +75,13 @@ Turn-in reports cover quests active in the party and the specific goal of a catc
 
 ## Party notifications
 
-Type **`/qtg toast`** while solo or grouped to try a loot notification. Use **`/qtg toast kill`** for missed credit and **`/qtg toast ready`** for turn-in readiness. These samples are local. Your tracker and party stay unchanged.
+Type **`/qtg toast mine`** to preview your own loot or **`/qtg toast`** for a teammate's loot. Use **`/qtg toast kill`** to see your personal checkmark while a teammate still needs kills. You can try these while solo or grouped. Only you see the samples.
+
+| Completion preview | What you'll see |
+|---|---|
+| `/qtg toast complete` | Your final Bear Meat pickup finishes the objective at 18/18. The loot icon keeps the **+1** badge. |
+| `/qtg toast finish` | Your last chicken kill gets all three players ready to turn in. The question mark shows **+1**. |
+| `/qtg toast ready` | All three players are ready to turn in. No new credit arrived, so the question mark has no badge. |
 
 The newest notification starts centered horizontally, 18% down from the top of the screen. You can move it outside combat, even while solo. Leave **Show Progress Notifications** enabled.
 
@@ -86,11 +92,21 @@ The newest notification starts centered horizontally, 18% down from the top of t
 
 **DaylightUI** automatically styles live notifications, samples and the draggable preview when its compatible core is enabled. They follow your DaylightUI window style, text settings, accent, progress bars and motion preference. You can keep Questie's tracker and leave DaylightUI's Quests module disabled. With DaylightUI absent or incompatible, notifications use Questie's parchment and fonts.
 
-Live notifications let clicks pass through. Each shows the quest, an icon and the players involved. The bar follows the party's item total or the lowest confirmed kill count. Share requests tell you how to offer the quest manually.
+Progress notifications show who just earned credit, in class colors when available. The badge on the icon counts the gain. If you and a friend each loot one item together, you see **+2**. If you both get credit for the same kill, you see **+1**. When several kill updates arrive together, the badge uses the largest increase for any one player. Check the tracker to see who still needs kills.
 
-When everyone holding the quest finishes an objective, the notification turns green and says **Objective complete** (**Complete** at larger font sizes). If you both loot Riptear's Heart together, you'll see one green notification at `2/2`. If everyone is already confirmed ready, it says **Ready to turn in**.
+Live notifications let clicks pass through. The icon border pulses throughout the notification, a little faster on green completions. When you contribute, the icon itself also lights up briefly.
 
-An asterisk marks partial or cached information. If three players each collect ten Serpentbloom and two other quest holders have unreadable counts, `30/30 *` turns green on the tracker and notification. The notification says **3 done, 2 unknown** (**3 done** at larger font sizes). If QT can't tell whether the other players have the quest, it says **Reported complete**. Green means everyone included in that count finished the objective. **Ready to turn in** still requires verified quest readiness.
+A bright edge traces each gain and the new section briefly lights up. When you advance both bars, **You** moves to its new count first. **Party** starts moving as soon as **You** gets there. If only one bar changes, it moves immediately.
+
+Each bar shimmers and displays a green check when it reaches its goal. Try `/qtg toast finish` to see your check pop as the party bar starts moving, followed by the party check when that bar fills. Earlier checks stay still. Turning off DaylightUI motion shows the final progress and checks immediately.
+
+- **Party** is the thicker bar. It shows the sum of item pickups, the lowest confirmed kill count or the number of players who have completed an event. The count sits to the right of the bar.
+- **You** shows your own progress in your class color. If you finish your 20 Wrathtail Heads while a friend has 12, you see **✓ 20/20** and the party shows **32/40**. Your check stays in place as your friend collects the remaining heads. The party gets its own check at **40/40**.
+- **Show Personal Progress** is enabled by default under **Questie → Party → Tracker** and **Questie Together → Notifications** in the WoW and DaylightUI settings. Turn it off to hide your bar, count and checkmark. Quests only your teammates have show just the main bar.
+
+Green notifications leave out player names. When everyone holding the quest finishes an objective, the notification says **Objective complete** (**Complete** when space is tight). If everyone is already confirmed ready, it says **Ready to turn in**. Both keep the badge for the final kill or pickup. A separate readiness update has no new gain to show.
+
+An asterisk marks partial or cached information. Green means everyone included in the displayed count finished that objective. Two reported completions on **Vorsha the Lasher** give a green `2/2 *` even in a five-player group. If three players each collect ten Serpentbloom and two other quest holders have unreadable counts, the notification shows a green `30/30 *` and **3 done, 2 unknown** (**3 done** at larger font sizes). If QT can't tell whether the other players have the quest, it says **Reported complete**. **Ready to turn in** still requires verified quest readiness.
 
 Up to two notifications can appear at once. Use **Questie → Party → Tracker → Show Progress Notifications** or `/qtg toasts off` to dismiss and mute them.
 
@@ -197,7 +213,8 @@ WoW sends offers to the whole group. QT waits for everyone to be online, fully s
 | --- | --- |
 | `/qtg` or `/questietogether` | Open the Party quests menu |
 | `/qtg preview` | Toggle solo sample data |
-| `/qtg toast`, `/qtg toast kill`, `/qtg toast ready` | Try a notification, including while grouped |
+| `/qtg toast`, `/qtg toast mine`, `/qtg toast kill` | Preview a teammate's loot, your loot or kill credit |
+| `/qtg toast complete`, `/qtg toast finish`, `/qtg toast ready` | Preview a completed objective or a turn-in with or without a final gain |
 | `/qtg move` | Open DaylightUI's Unlock Frames or a one-time draggable sample |
 | `/qtg reset` | Restore the 18% default and reset the notification handle in the active DaylightUI profile if present |
 | `/qtg toasts off` or `/qtg toasts on` | Mute or restore party notifications |

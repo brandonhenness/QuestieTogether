@@ -14,7 +14,8 @@ end
 -- An increase must belong to the same people on the same objective. Switching
 -- sources, rejoining, and losing a participant are silent baseline changes.
 local function comparable(a, b)
-    if not a or not b.shared or a.holders ~= b.holders or #a.players ~= #b.players then return false end
+    if not a or a.holders ~= b.holders or #a.players ~= #b.players then return false end
+    if not b.shared and (b.mine or b.outOfArea or a.outOfArea) then return false end
     for i, p in ipairs(a.players) do
         local q = b.players[i]
         if p.key ~= q.key or p.status ~= q.status or p.source ~= q.source or (not p.quest) ~= (not q.quest) then return false end
@@ -22,21 +23,37 @@ local function comparable(a, b)
     return true
 end
 
-local function collect(row, o, old)
+-- Some events have no quota. Their explicit completion flag is one step,
+-- distinct from a missing count or a player whose log we cannot read.
+local function amount(v)
+    if not v then return end
+    if v.have and v.need and v.need > 0 then return v.have, v.need end
+    if v.kind == "other" and v.done ~= nil and (not v.need or v.need == 0) then return v.done and 1 or 0, 1 end
+end
+
+local function gain(a, b)
+    local before, need = amount(a)
+    local after, target = amount(b)
+    if before and after and need == target and a.kind == b.kind then return after - before end
+end
+
+local function collect(row, o, prior)
+    local old = prior.objectives[o.index]
     if not old or old.kind ~= o.kind or old.need ~= o.need or old.incomplete or o.incomplete then return end
     local key = row.id .. "." .. o.index
     for _, p in ipairs(row.players) do
-        local a, b = old.values[p.key], o.values[p.key]
-        if a and b and a.have and b.have and b.have > a.have and a.need == b.need and a.kind == b.kind then
+        local delta = gain(old.values[p.key], o.values[p.key])
+        if delta and delta > 0 then
             local event = pending[key]
             if not event and #queue < 6 then
-                event = {key = key, id = row.id, index = o.index, names = {}, credits = {},
-                    previous = old.have or old.finished, at = GetTime() + 0.85}
+                -- A later update may promote this batch to a ready toast.
+                -- Keep both baselines from before the first credit arrived.
+                event = {key = key, id = row.id, index = o.index, credits = {},
+                    previous = ns.Goals.DisplayCount(old), previousReady = prior.finished, at = GetTime() + 0.85}
                 queue[#queue + 1], pending[key] = event, event
             end
             if event then
-                if not event.credits[p.key] then event.names[#event.names + 1] = p.name end
-                event.credits[p.key] = (event.credits[p.key] or 0) + b.have - a.have
+                event.credits[p.key] = (event.credits[p.key] or 0) + delta
             end
         end
     end
@@ -49,8 +66,8 @@ local function stillValid(event, previous, current)
     local old, new = a.objectives[event.index], b.objectives[event.index]
     if not old or not new or new.incomplete or old.kind ~= new.kind or old.need ~= new.need then return false end
     for key in pairs(event.credits) do
-        local before, after = old.values[key], new.values[key]
-        if not before or not after or not after.have or not before.have or after.have < before.have then return false end
+        local delta = gain(old.values[key], new.values[key])
+        if not delta or delta < 0 then return false end
     end
     return true
 end
@@ -82,67 +99,107 @@ function Alerts:Compare(previous, current)
     for id, row in pairs(current) do
         local prior = previous[id]
         if comparable(prior, row) then
-            for i, o in ipairs(row.objectives) do collect(row, o, prior.objectives[i]) end
+            for _, o in ipairs(row.objectives) do collect(row, o, prior) end
             if row.ready and not prior.ready and not row.partial then
                 -- Promote the last credit instead of showing two completion toasts.
                 local found
                 for _, event in ipairs(queue) do
                     if event.id == id then found = event end
                 end
-                if found then found.ready = true
+                if found then
+                    found.ready = true
                 elseif not recentFinal[id] and #queue < 6 then
-                    queue[#queue + 1] = {id = id, ready = true, at = GetTime() + 0.85}
+                    queue[#queue + 1] = {id = id, ready = true, previousReady = prior.finished, at = GetTime() + 0.85}
                 end
             end
         end
     end
 end
 
--- Keep labels separate from numbers. The fill follows the party total for
--- drops, the lowest confirmed count for kills, and holders for other goals.
-local function notification(row, event)
-    if event.ready and row.ready then
-        local names = {}
-        for _, player in ipairs(row.players) do
-            if player.quest then names[#names + 1] = player.name end
+local function successCard(card)
+    return card.kind ~= "request" and ns.Goals.CountComplete(card.have, card.need)
+end
+
+-- A kill can advance several counters at once. The largest individual
+-- increase is the number of kills we can confirm from these reports.
+-- Pickups, on the other hand, are separate contributions to the total.
+local function describeGain(card, row, event, o)
+    local names = {}
+    local finished = successCard(card)
+    if not finished then card.contributors = {} end
+    for i, p in ipairs(row.players) do
+        local credit = event.credits[p.key]
+        if credit then
+            if o.kind == "item" then
+                card.gain = (card.gain or 0) + credit
+            elseif o.kind == "monster" then
+                card.gain = math.max(card.gain or 0, credit)
+            end
+            if not finished then
+                local member = ns.members and ns.members[i]
+                local unit = i == 1 and "player" or (member and member.key == p.key and member.unit)
+                names[#names + 1] = p.name
+                card.contributors[#names] = {name = p.name, unit = unit}
+            end
         end
-        return {id = row.id, title = row.title, kind = "ready", objective = "Ready to turn in",
-            note = table.concat(names, ", "), short = row.holders .. " players",
-            have = row.holders, need = row.holders, count = row.holders .. "/" .. row.holders}
     end
+    local me = row.players[1].key
+    local have, need = amount(o.values[me])
+    card.localCredit = event.credits[me] ~= nil
+    if row.mine and have then
+        -- For shared kills our own count can advance while the lowest
+        -- party count stays put. Animate from our own previous value.
+        card.personal = {have = have, need = need, previous = math.max(0, have - (event.credits[me] or 0))}
+    end
+
+    -- Plain chat has no icon badge. Keep its quantity even when the last
+    -- credit is promoted to a nameless completion or turn-in notification.
+    card.note = table.concat(names, ", ")
+    if card.gain then card.note = card.note .. (finished and "+" or " +") .. card.gain end
+    if not finished then
+        card.short = #names .. (#names == 1 and " player" or " players")
+        if card.localCredit then card.short = #names == 1 and "You" or "You and " .. (#names - 1) .. " more" end
+    end
+end
+
+local function notification(row, event)
     local o = row.objectives[event.index]
-    if not o then return end
-    local names = table.concat(event.names, ", ")
-    local short = #event.names .. (#event.names == 1 and " player" or " players")
-    if o.kind == "item" then
-        local credit = 0
-        for _, n in pairs(event.credits) do credit = credit + n end
-        names, short = names .. " +" .. credit, short .. " +" .. credit
-    elseif o.kind == "monster" and o.laggard and o.remaining then
-        local gap = o.laggard .. (o.laggard == "You" and " need " or " needs ") .. o.remaining .. " more"
-        names, short = names == o.laggard and gap or (names .. "  ·  " .. gap), gap
+    if event.ready and row.ready then
+        local card = {id = row.id, title = row.title, kind = "ready", objective = "Ready to turn in",
+            note = "", previous = event.previousReady, have = row.holders, need = row.holders,
+            count = row.holders .. "/" .. row.holders}
+        if o then
+            describeGain(card, row, event, o)
+        elseif row.mine and row.main then
+            -- Readiness can arrive without a new credit. Keep a confirmed
+            -- personal total, but don't flash the icon or attribute a gain.
+            local have, need = amount(row.main.values[row.players[1].key])
+            if ns.Goals.CountComplete(have, need) then
+                card.personal = {have = have, need = need, previous = have}
+            end
+        end
+        return card
     end
-    local count = o.count or (o.finished .. "/" .. o.reporting)
-    if row.partial then count = count .. " *" end
-    -- Match the color to the displayed fraction. Keep missing counters
-    -- explicit and leave objective completion and turn-in flags untouched.
+    if not o then return end
+    -- Choose the displayed numbers once. Every kind of objective uses
+    -- those same numbers for text, fill, success color and duration.
+    local have, need = ns.Goals.DisplayCount(o)
+    local finished = ns.Goals.CountComplete(have, need)
     local missing = row.holders - o.reporting
-    local complete = o.complete and not o.incomplete and not row.partial
-    local reportedComplete = row.partial and not o.incomplete and (o.complete or o.countComplete)
+    local complete = finished and not row.partial
+    local reportedComplete = finished and row.partial
     local scope
     if complete then scope = "Objective complete"
     elseif reportedComplete then
         scope = missing > 0 and (o.reporting .. " done, " .. missing .. " unknown") or "Reported complete"
     elseif missing > 0 then scope = o.reporting .. " reporting" end
-    return {id = row.id, index = o.index, title = row.title, kind = o.kind, objective = o.label,
-        note = names, short = short, count = count, have = o.have or o.finished,
+    local card = {id = row.id, index = o.index, title = row.title, kind = o.kind, objective = o.label,
+        count = have .. "/" .. need .. (row.partial and " *" or ""), have = have, need = need,
         complete = complete, reportedComplete = reportedComplete, scope = scope,
         shortScope = reportedComplete and (o.reporting .. " done") or nil,
-        need = o.need or o.reporting, previous = event.previous}
-end
-
-local function successCard(card)
-    return card.complete or card.reportedComplete or card.kind == "ready"
+        previous = event.previous}
+    describeGain(card, row, event, o)
+    return card
 end
 
 function Alerts:Tick()
@@ -173,18 +230,32 @@ end
 function Alerts:Preview(kind)
     if not ns.settings.toasts then return ns:Print("Turn on notifications with /qtg toasts on.") end
     local card
-    if kind == "ready" then
+    if kind == "complete" then
+        card = {title = "Supper at the Lodge", kind = "item", objective = "Bear Meat",
+            scope = "Objective complete", complete = true, count = "18/18", previous = 17, have = 18, need = 18,
+            note = "+1", gain = 1, localCredit = true, personal = {previous = 5, have = 6, need = 6}}
+    elseif kind == "ready" or kind == "finish" then
+        -- Same ready toast, with or without the last kill in this update.
+        local finish = kind == "finish"
         card = {title = "The Runaway Flock", kind = "ready", objective = "Ready to turn in",
-            note = "You, Rowan, Mira", count = "3/3", have = 3, need = 3}
+            count = "3/3", previous = 2, have = 3, need = 3,
+            note = finish and "+1" or "", gain = finish and 1 or nil, localCredit = finish,
+            personal = {previous = finish and 4 or 5, have = 5, need = 5}}
     elseif kind == "kill" then
         card = {title = "The Runaway Flock", kind = "monster", objective = "Chickens slain",
-            note = "Mira needs 2 more", count = "3/5", previous = 3, have = 3, need = 5}
+            note = "You +1", count = "3/5", previous = 3, have = 3, need = 5,
+            contributors = {{name = "You", unit = "player"}}, gain = 1,
+            personal = {previous = 4, have = 5, need = 5}, localCredit = true}
     else
+        local mine = kind == "mine"
+        local contributor = mine and {name = "You", unit = "player"} or {name = "Mira", class = "MAGE"}
         card = {title = "Supper at the Lodge", kind = "item", objective = "Bear Meat",
-            note = "Mira +1", count = "12/18", previous = 11, have = 12, need = 18}
+            note = contributor.name .. " +1", count = "12/18", previous = 11, have = 12, need = 18,
+            contributors = {contributor}, gain = 1, localCredit = mine,
+            personal = {previous = mine and 1 or 2, have = 2, need = 6}}
     end
     card.preview = true
-    card.note = "Preview  ·  " .. card.note
+    card.scope = card.scope or "Preview"
     ns:Toast(card)
 end
 
@@ -195,8 +266,15 @@ local theme, rejected, listening
 local placement = {}
 local moverKey = "notifications"
 local fullKey = "plugin." .. addon .. "." .. moverKey
-local WIDTH, HEIGHT, LEFT, RIGHT = 398, 98, 82, 19
-local BAR = WIDTH - LEFT - RIGHT
+local WIDTH, HEIGHT = 398, 106
+local glowTexture = "Interface\\AddOns\\" .. addon .. "\\ToastGlow.tga"
+local rimTexture = "Interface\\AddOns\\" .. addon .. "\\ToastRim.tga"
+local shimmerTexture = "Interface\\AddOns\\" .. addon .. "\\ToastShimmer.tga"
+local GLOW_RISE, PROGRESS_PERIOD, COMPLETE_PERIOD = .28, 1.50, 1.18
+local PARTY_HEIGHT, PERSONAL_HEIGHT = 12, 5
+local FILL_TIME, GAIN_END, SWEEP_END = .46, .84, .90
+local CHECK_COLUMN, CHECK_SIZE, CHECK_PEAK = 28, 16, 21
+local CHECK_RISE, CHECK_SETTLE, CHECK_FADE = .12, .34, .40
 local fallback = {
     bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
     edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -206,7 +284,6 @@ local gold, green, blue = {1, .80, .30}, {.44, 1, .56}, {.51, .83, 1}
 local symbols = {item = "loot", monster = "slay", other = "event", request = "available", ready = "complete"}
 local glyphs = {item = "objective-loot.png", monster = "objective-kill.png", other = "quest-progress.png",
     request = "ui-mail.png", ready = "quest-ready.png"}
-local scopes = {item = "Party total", monster = "Party credit", other = "Players done", ready = "Players"}
 
 -- Styling belongs to the DaylightUI core. The player can keep Questie's
 -- tracker or disable the optional Quests module and still use this look.
@@ -215,6 +292,49 @@ local function daylightAPI()
     if type(api) == "table" and api ~= rejected and api.major == 1
         and type(api.Skin) == "function" and type(api.Text) == "function" and type(api.Bar) == "function"
         and type(api.Colors) == "function" and type(api.Accent) == "function" then return api end
+end
+
+-- Only ask about friendly roster units when a toast is painted. A class
+-- may be unavailable during a zone change or hidden by the client.
+local function unitColor(api, unit, token)
+    -- A preview has a fixed class. Never borrow a real teammate's color.
+    if not token and UnitClassBase then token = UnitClassBase(unit) end
+    if issecretvalue and issecretvalue(token) then return end
+    if not token and UnitClass then token = select(2, UnitClass(unit)) end
+    if (issecretvalue and issecretvalue(token)) or type(token) ~= "string" then return end
+    if api and api.ClassColor then return api.ClassColor(token) end
+    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
+    if c then return c.r, c.g, c.b end
+    if GetClassColor then return GetClassColor(token) end
+end
+
+local function classColor(api, unit, token)
+    if not unit and not token then return end
+    local ok, r, g, b = pcall(unitColor, api, unit, token)
+    if not ok or (issecretvalue and (issecretvalue(r) or issecretvalue(g) or issecretvalue(b))) then return end
+    if type(r) == "number" and type(g) == "number" and type(b) == "number"
+        and r >= 0 and g >= 0 and b >= 0 and r <= 1 and g <= 1 and b <= 1 then return {r, g, b} end
+end
+
+local function contributorText(card, api)
+    if not card.contributors then return card.note end
+    local parts, compact, seen, ambiguous = {}, {}, {}
+    for i, entry in ipairs(card.contributors) do
+        local name = entry.name
+        local first = name:match("^%S+") or name
+        if seen[first] then ambiguous = true end
+        seen[first] = true
+        local rgb = classColor(api, entry.unit, entry.class) or (card.preview and blue)
+        if rgb then
+            local hue = ("|cff%02x%02x%02x"):format(math.floor(rgb[1]*255+.5),
+                math.floor(rgb[2]*255+.5), math.floor(rgb[3]*255+.5))
+            name, first = hue .. name .. "|r", hue .. first .. "|r"
+        end
+        compact[i] = first
+        parts[i] = name
+    end
+    -- At larger font sizes, keep first names only when they stay distinct.
+    return table.concat(parts, " · "), not ambiguous and table.concat(compact, ", ")
 end
 
 local function itemIcon(card)
@@ -256,11 +376,8 @@ local function setIcon(f, card, tint)
     end
 end
 
-local function text(f, font, y, h, right)
+local function text(f, font, right)
     local label = f:CreateFontString(nil, "OVERLAY", font)
-    local point = right and "TOPRIGHT" or "TOPLEFT"
-    label:SetPoint(point, f, point, right and -RIGHT or LEFT, -y)
-    label:SetSize(BAR, h)
     label:SetJustifyH(right and "RIGHT" or "LEFT")
     label:SetJustifyV("MIDDLE")
     label:SetWordWrap(false)
@@ -272,16 +389,88 @@ end
 local function style(f)
     local profile = Questie and Questie.db and Questie.db.profile or {}
     local media = LibStub and LibStub("LibSharedMedia-3.0", true)
-    local function font(label, key, size)
+    local function font(label, key, size, outline)
         local face = media and profile[key] and media:Fetch("font", profile[key], true)
         face = face or label:GetFont()
-        if face then label:SetFont(face, size, profile.trackerFontOutline or "") end
+        if face then label:SetFont(face, size, outline or profile.trackerFontOutline or "") end
     end
     font(f.title, "trackerFontQuest", 17)
-    font(f.count, "trackerFontQuest", 19)
-    font(f.scope, "trackerFontObjective", 11)
+    font(f.scope, "trackerFontObjective", 12)
     font(f.objective, "trackerFontObjective", 14)
     font(f.note, "trackerFontObjective", 13)
+    font(f.partyTag, "trackerFontObjective", 14)
+    font(f.personalTag, "trackerFontObjective", 13)
+    font(f.count, "trackerFontObjective", 16)
+    font(f.personalLabel, "trackerFontObjective", 13)
+    font(f.badge, "trackerFontQuest", 15, "OUTLINE")
+end
+
+local function addHighlights(f)
+    -- Keep the text column fixed beyond the badge, even while it pops.
+    f.badgeRight = f.daylight and 64 or 76
+    -- The solid icon and its bevel obscure the brightest part of the
+    -- background light. A hollow foreground glow lights just the rim,
+    -- below the gain badge. Only local credit highlights the artwork.
+    local function glow(file, layer, sublevel, anchor)
+        local texture = f:CreateTexture(nil, layer, nil, sublevel)
+        if texture:SetTexture(file) == false then texture:SetColorTexture(0, 0, 0, 0) end
+        texture:SetBlendMode("ADD")
+        texture:SetPoint("CENTER", anchor or f.icon, "CENTER")
+        return texture
+    end
+    f.halo = glow(glowTexture, "ARTWORK", -5)
+    f.rimGlow = glow(rimTexture, "OVERLAY", -5)
+    local rimSize = f.daylight and 62 or 80
+    f.rimGlow:SetSize(rimSize, rimSize)
+    f.pulse = glow(glowTexture, "OVERLAY", -4)
+    local pulseSize = f.daylight and 56 or 62
+    f.pulse:SetSize(pulseSize, pulseSize)
+    f.pulse:Hide()
+
+    -- Anchor the center so a check grows in place without moving the count.
+    local function check(count)
+        local mark = f:CreateTexture(nil, "OVERLAY")
+        mark:SetTexture(Questie and Questie.icons and Questie.icons.checkmark or "Interface\\RaidFrame\\ReadyCheck-Ready")
+        mark:SetPoint("CENTER", count, "LEFT", -CHECK_COLUMN / 2, 0)
+        mark:Hide()
+        local light = glow(glowTexture, "OVERLAY", -1, mark)
+        light:SetVertexColor(unpack(green))
+        light:Hide()
+        return mark, light
+    end
+    f.partyCheck, f.partyCheckGlow = check(f.count)
+    f.check, f.checkGlow = check(f.personalLabel)
+
+    -- Keep the quantity above the icon pulse without adding an interactive frame.
+    f.badgeEdge = f:CreateTexture(nil, "OVERLAY", nil, -3)
+    f.badgeBack = f:CreateTexture(nil, "OVERLAY", nil, -2)
+    f.badgeBack:SetPoint("CENTER", f.badgeEdge, "CENTER")
+    f.badgeBack:SetColorTexture(.045, .035, .025, 1)
+    f.badge:SetPoint("CENTER", f.badgeEdge, "CENTER")
+    f.badge:SetTextColor(1, 1, 1)
+end
+
+-- Keep the overlays on the native StatusBar in DaylightUI, or on the
+-- toast itself when the meter is a pair of Questie textures.
+local function barEffects(parent, track, height, check, light)
+    local function layer(order)
+        local t = parent:CreateTexture(nil, "OVERLAY", nil, order)
+        t:SetBlendMode("ADD")
+        t:Hide()
+        return t
+    end
+    local fx = {track = track, height = height, check = check, light = light,
+        gain = layer(0), edge = layer(1), shimmer = layer(2)}
+    fx.gain:SetColorTexture(1, 1, 1, 1)
+    fx.edge:SetColorTexture(1, .98, .86, 1)
+    fx.shimmer:SetTexture(shimmerTexture)
+    return fx
+end
+
+local function clearEffects(fx)
+    fx.gain:Hide()
+    fx.edge:Hide()
+    fx.shimmer:Hide()
 end
 
 local function daylightFrame(f, api)
@@ -298,14 +487,24 @@ local function daylightFrame(f, api)
     f.objective = label("body", "LEFT")
     f.note = label("small", "LEFT")
     f.scope = label("small", "RIGHT")
-    f.count = label("title", "RIGHT")
+    f.partyTag = label("body", "LEFT")
+    f.personalTag = label("small", "LEFT")
+    f.count = label("head", "RIGHT")
+    f.personalLabel = label("body", "RIGHT")
+    f.badge = label("head", "CENTER")
     f.icon = f:CreateTexture(nil, "ARTWORK")
-    f.bar = api.Bar(f)
-    f.bar:EnableMouse(false)
-    f.bar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 10)
-    f.bar:SetSize(WIDTH - 32, 6)
-    f.bar:SetMinMaxValues(0, 1)
-    f.bar:SetValue(0)
+    f.icon:SetPoint("CENTER", f, "TOPLEFT", 36, -HEIGHT / 2)
+    addHighlights(f)
+    local function bar()
+        local b = api.Bar(f)
+        b:EnableMouse(false)
+        b:SetMinMaxValues(0, 1)
+        b:SetValue(0)
+        return b
+    end
+    f.bar, f.personalBar = bar(), bar()
+    f.partyFX = barEffects(f.bar, f.bar, PARTY_HEIGHT, f.partyCheck, f.partyCheckGlow)
+    f.personalFX = barEffects(f.personalBar, f.personalBar, PERSONAL_HEIGHT, f.check, f.checkGlow)
     return f
 end
 
@@ -334,49 +533,50 @@ local function build()
         paper:SetAlpha(.60)
     end
 
-    local glow = Questie and Questie.icons and Questie.icons.glow
-    if glow then
-        f.halo = texture(-5, 1, 6, 86, 86)
-        f.halo:SetTexture(glow)
-        f.halo:SetBlendMode("ADD")
-        f.halo:SetAlpha(.55)
-    end
-    texture(-4, 17, 22, 54, 54):SetColorTexture(.04, .025, .01, .96)
-    f.rim = texture(-3, 18, 23, 52, 52)
-    texture(-2, 20, 25, 48, 48):SetColorTexture(.067, .047, .027, 1)
+    local center = HEIGHT / 2
+    texture(-4, 17, center - 27, 54, 54):SetColorTexture(.04, .025, .01, .96)
+    f.rim = texture(-3, 18, center - 26, 52, 52)
+    texture(-2, 20, center - 24, 48, 48):SetColorTexture(.067, .047, .027, 1)
     f.icon = f:CreateTexture(nil, "ARTWORK")
     f.icon:SetPoint("CENTER", f.rim, "CENTER")
-    local bevel = texture(1, 5, 10, 78, 78)
+    local bevel = texture(1, 5, center - 39, 78, 78)
     bevel:SetTexture("Interface\\Buttons\\UI-Quickslot2")
     bevel:SetAlpha(.85)
 
-    f.title = text(f, "GameFontNormalLarge", 11, 22)
-    f.objective = text(f, "GameFontHighlight", 34, 19)
-    f.note = text(f, "GameFontHighlight", 54, 17)
-    f.scope = text(f, "GameFontHighlightSmall", 34, 14, true)
-    f.scope:SetTextColor(.91, .84, .70)
-    f.count = text(f, "GameFontNormalLarge", 48, 23, true)
+    f.title = text(f, "GameFontNormalLarge")
+    f.objective = text(f, "GameFontHighlight")
+    f.note = text(f, "GameFontHighlight")
+    f.scope = text(f, "GameFontHighlightSmall", true)
+    f.partyTag = text(f, "GameFontHighlight")
+    f.personalTag = text(f, "GameFontHighlight")
+    f.count = text(f, "GameFontHighlight", true)
+    f.personalLabel = text(f, "GameFontHighlight", true)
+    f.badge = text(f, "GameFontNormalLarge")
+    f.badge:SetJustifyH("CENTER")
+    addHighlights(f)
     f.title:SetTextColor(1, .82, .10)
     f.note:SetTextColor(.91, .84, .70)
 
-    f.edge = texture(-3, LEFT - 1, 76, BAR + 2, 9)
-    f.track = texture(-2, LEFT, 77, BAR, 7)
-    f.track:SetColorTexture(.025, .019, .012, 1)
-    f.fill = texture(-1, LEFT, 77, BAR, 7)
-    f.fill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
-    if glow then
-        f.spark = f:CreateTexture(nil, "ARTWORK", nil, 1)
-        f.spark:SetTexture(glow)
-        f.spark:SetSize(16, 18)
-        f.spark:SetBlendMode("ADD")
-        f.spark:SetPoint("CENTER", f.fill, "RIGHT")
+    local function meter()
+        local edge = f:CreateTexture(nil, "ARTWORK", nil, -3)
+        local track = f:CreateTexture(nil, "ARTWORK", nil, -2)
+        local fill = f:CreateTexture(nil, "ARTWORK", nil, -1)
+        track:SetColorTexture(.025, .019, .012, 1)
+        fill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        return edge, track, fill
     end
+    f.edge, f.track, f.fill = meter()
+    f.personalEdge, f.personalTrack, f.personalFill = meter()
+    f.partyFX = barEffects(f, f.track, PARTY_HEIGHT, f.partyCheck, f.partyCheckGlow)
+    f.personalFX = barEffects(f, f.personalTrack, PERSONAL_HEIGHT, f.check, f.checkGlow)
     return f
 end
 
 local function stop(f)
     f:SetScript("OnUpdate", nil)
     f:Hide()
+    clearEffects(f.partyFX)
+    clearEffects(f.personalFX)
     f.card = nil
 end
 
@@ -388,24 +588,160 @@ function ns:HideToast(keepEditor)
     end
 end
 
-local function fill(f, value)
+local function fill(f, value, personal)
     if f.daylight then
         f.bar:SetValue(value)
+        if personal then f.personalBar:SetValue(personal) end
     else
-        f.fill:SetWidth(math.max(1, value * BAR))
+        f.fill:SetWidth(math.max(1, value * f.barWidth))
         f.fill:SetShown(value > 0)
-        if f.spark then f.spark:SetShown(value > 0) end
+        if personal then
+            f.personalFill:SetWidth(math.max(1, personal * f.barWidth))
+            f.personalFill:SetShown(personal > 0)
+        end
     end
+end
+
+local function positionBadge(f, lift)
+    local y = HEIGHT / 2 + (f.daylight and 28 or 33)
+    local w, h = f.badgeWidth + lift * 2, f.badgeHeight + lift
+    f.badgeEdge:SetPoint("BOTTOMRIGHT", f, "TOPLEFT", f.badgeRight, -y + lift)
+    f.badgeEdge:SetSize(w, h)
+    f.badgeBack:SetSize(w - 2, h - 2)
+    f.badge:SetSize(w - 4, h - 2)
+    if f.badge.SetTextScale then f.badge:SetTextScale(f.badgeScale * (1 + .04 * lift)) end
+end
+
+-- Already earned checks stay visible. Otherwise the moving bar will
+-- reveal its own check on the frame it reaches the goal.
+local function prepareCheck(fx, from, target, animate)
+    fx.check:SetSize(CHECK_SIZE, CHECK_SIZE)
+    fx.check:SetShown(target == 1 and (not animate or from == target))
+    fx.light:Hide()
+end
+
+local function popCheck(mark, light, t)
+    local size = CHECK_SIZE
+    if t < CHECK_RISE then
+        local p = 1 - t / CHECK_RISE
+        size = CHECK_PEAK - (CHECK_PEAK - 8) * p * p
+    elseif t < CHECK_SETTLE then
+        local p = (t - CHECK_RISE) / (CHECK_SETTLE - CHECK_RISE)
+        size = CHECK_PEAK - (CHECK_PEAK - CHECK_SIZE) * p * p * (3 - 2 * p)
+    end
+    mark:SetSize(size, size)
+    mark:Show()
+    if t < CHECK_FADE then
+        local p = t / CHECK_FADE
+        local diameter = 18 + 14 * (1 - (1 - p)^2)
+        light:SetSize(diameter, diameter)
+        light:SetAlpha(.78 * math.min(1, t / CHECK_RISE) * (1 - p * p))
+        light:Show()
+    else
+        light:Hide()
+    end
+end
+
+local function setHalo(f, strength)
+    -- Only expand the back light. Keep the foreground aligned to the
+    -- portrait edge and lit even at the low point of each cycle.
+    local size = f.daylight and (56 + 6 * strength) or (72 + 8 * strength)
+    f.halo:SetSize(size, size)
+    f.halo:SetAlpha(f.daylight and (.14 + .42 * strength) or (.35 + .60 * strength))
+    f.rimGlow:SetAlpha(f.daylight and (.22 + .50 * strength) or (.28 + .60 * strength))
+end
+
+-- Ease up with the badge, then pulse until the toast itself fades out.
+-- Elapsed time keeps the phase stable across frame rates and repaints.
+local function glowStrength(t, period, delay)
+    if t < GLOW_RISE then
+        local p = t / GLOW_RISE
+        return p * p * (3 - 2 * p)
+    end
+    -- Keep the portrait bright through the final fill. Shift the entire
+    -- downswing with it so a delayed completion never cuts the glow off.
+    if period == COMPLETE_PERIOD then
+        t = t - delay
+        if t <= FILL_TIME then return 1 end
+        local low = GLOW_RISE + period / 2
+        if t < low then
+            return .5 + .5 * math.cos(math.pi * (t - FILL_TIME) / (low - FILL_TIME))
+        end
+    end
+    return .5 + .5 * math.cos(2 * math.pi * (t - GLOW_RISE) / period)
+end
+
+local function strip(fx, texture, x, width, alpha)
+    texture:SetPoint("TOPLEFT", fx.track, "TOPLEFT", x, 0)
+    texture:SetSize(width, fx.height)
+    texture:SetAlpha(alpha)
+    texture:Show()
+end
+
+-- Use the same fraction for the fill and the highlight. The bright lip
+-- stays inside the new segment even for very small gains.
+local function animateBar(fx, width, from, target, t, personal)
+    if not target or from == target then return target end
+    if t <= 0 then return from end
+    local p = math.min(1, t / FILL_TIME)
+    local value = p == 1 and target or from + (target - from) * p * p * (3 - 2 * p)
+    if p == 1 and target == 1 then popCheck(fx.check, fx.light, t - FILL_TIME) end
+    local start, finish = from * width, value * width
+    if t < GAIN_END and finish > start then
+        local fade = math.min(1, (GAIN_END - t) / (GAIN_END - FILL_TIME))
+        strip(fx, fx.gain, start, finish - start, (personal and .28 or .38) * fade)
+    else
+        fx.gain:Hide()
+    end
+    if p < 1 and finish > start then
+        local lip = math.min(2, finish - start)
+        strip(fx, fx.edge, finish - lip, lip, .82 * math.min(1, (FILL_TIME - t) / .08))
+    else
+        fx.edge:Hide()
+    end
+
+    -- Crop the diagonal beam at the ends instead of squeezing it into
+    -- the remaining space. Only a newly completed meter gets this pass.
+    if target == 1 and t > FILL_TIME and t < SWEEP_END then
+        local beam = math.min(width * .4, personal and 28 or 46)
+        local left = (width + beam) * (t - FILL_TIME) / (SWEEP_END - FILL_TIME) - beam
+        local x, right = math.max(0, left), math.min(width, left + beam)
+        if right > x then
+            fx.shimmer:SetTexCoord((x - left) / beam, 1 - (left + beam - right) / beam, 0, 1)
+            strip(fx, fx.shimmer, x, right - x, personal and .44 or .76)
+        end
+    else
+        fx.shimmer:Hide()
+    end
+    return value
 end
 
 local function animate(f)
     local t = GetTime() - f.start
     if t >= f.duration then stop(f) return end
     f:SetAlpha(f.still and 1 or math.min(1, f.updating and 1 or t / .16, (f.duration - t) / .48))
-    if f.target and not f.filled then
+    if f.glowPeriod then setHalo(f, glowStrength(t, f.glowPeriod, f.partyDelay)) end
+    if f.target and (not f.filled or f.effectsActive) then
+        local party, personal = f.target, f.personalTarget
+        if f.effectsActive then
+            personal = animateBar(f.personalFX, f.barWidth, f.personalFrom, personal, t, true)
+            party = animateBar(f.partyFX, f.barWidth, f.from, party, t - f.partyDelay, false)
+            f.effectsActive = t < SWEEP_END + f.partyDelay
+        end
+        if f.filled then return end
+        fill(f, party, personal)
         local p = f.still and 1 or math.min(1, t / .58)
-        fill(f, f.target - (f.target - f.from) * (1 - p)^3)
-        f.filled = p == 1
+        if f.popping then
+            f.popping = t < .32
+            positionBadge(f, f.popping and 3 * math.sin(math.pi * t / .32) or 0)
+        end
+        if f.highlight then
+            local pulse = math.sin(p * math.pi)
+            f.pulse:SetAlpha(.24 * pulse)
+            f.pulse:SetShown(p < 1)
+        end
+        -- The portrait pulse can end while the second bar is still moving.
+        f.filled = p == 1 and party == f.target and personal == f.personalTarget
     end
 end
 
@@ -450,20 +786,25 @@ local function reposition()
     end
 end
 
--- Daylight's font size can vary independently of UI scale. Center each
--- column in the space above the bar and reserve its actual text heights.
-local function daylightStyle(f, card)
+local function daylightStyle(f, card, dual)
     local api = f.daylight
     local colors, accent = api.Colors(), {api.Accent()}
     local success, request = successCard(card), card.kind == "request"
     local tone = success and colors.GOOD or accent
-    f.still = api.MotionOn and api.MotionOn() == false
+    f.halo:SetVertexColor(unpack(tone))
+    f.rimGlow:SetVertexColor(unpack(tone))
+    f.pulse:SetVertexColor(unpack(tone))
+    f.partyCheckGlow:SetVertexColor(unpack(colors.GOOD))
+    f.checkGlow:SetVertexColor(unpack(colors.GOOD))
     f.title:SetTextColor(unpack(colors.TITLE))
     f.objective:SetTextColor(unpack((success or request) and tone or colors.TEXT))
     f.note:SetTextColor(unpack(colors.LABEL))
     f.scope:SetTextColor(unpack(success and tone or colors.LABEL))
     f.count:SetTextColor(unpack(tone))
+    f.partyTag:SetTextColor(unpack(tone))
+    f.badgeEdge:SetColorTexture(unpack(tone))
     f.bar:SetShown(not request)
+    f.personalBar:SetShown(dual)
     -- Daylight's gradient supplies its own colors. Restore it when the
     -- pooled frame returns to ordinary progress.
     local style = DaylightUI.Style
@@ -476,84 +817,243 @@ local function daylightStyle(f, card)
             style.SetBarGradient(f.bar, true)
         end
         f.successBar = success
+    elseif f.bar.SetStatusBarColor then
+        f.bar:SetStatusBarColor(unpack(tone))
     end
     setIcon(f, card, tone)
-
-    local center = request and HEIGHT / 2 or (HEIGHT - 16) / 2
-    f.icon:ClearAllPoints()
-    f.icon:SetPoint("CENTER", f, "TOPLEFT", 36, -center)
-    local function lineHeight(label, minimum)
-        local _, size = label:GetFont()
-        if (issecretvalue and issecretvalue(size)) or type(size) ~= "number" then return minimum end
-        return math.max(minimum, math.ceil(size * 1.16))
-    end
-    local function place(label, right, top, height)
-        local anchor = right and "TOPRIGHT" or "TOPLEFT"
-        label:ClearAllPoints()
-        label:SetPoint(anchor, f, anchor, right and -16 or 70, -top)
-        label:SetHeight(height)
-    end
-    local h1, h2, h3 = lineHeight(f.title, 22), lineHeight(f.objective, 19), lineHeight(f.note, 17)
-    local top = center - (h1 + h2 + h3) / 2
-    place(f.title, false, top, h1)
-    place(f.objective, false, top + h1, h2)
-    place(f.note, false, top + h1 + h2, h3)
-    local caption, amount = lineHeight(f.scope, 17), lineHeight(f.count, 23)
-    top = center - (caption + amount) / 2
-    place(f.scope, true, top, caption)
-    place(f.count, true, top + caption, amount)
-    return WIDTH - 70 - 16
 end
 
-local function questieStyle(f, card)
+local function questieStyle(f, card, dual)
     style(f)
     setIcon(f, card)
     local success, request = successCard(card), card.kind == "request"
     local accent = success and green or request and blue or gold
     f:SetBackdropBorderColor(unpack(accent))
     f.rim:SetColorTexture(unpack(accent))
-    if f.halo then f.halo:SetVertexColor(unpack(accent)) end
+    f.halo:SetVertexColor(unpack(accent))
+    f.rimGlow:SetVertexColor(unpack(accent))
+    f.pulse:SetVertexColor(unpack(accent))
+    f.partyTag:SetTextColor(unpack(accent))
     f.count:SetTextColor(unpack(accent))
+    f.badgeEdge:SetColorTexture(unpack(accent))
     f.objective:SetTextColor(unpack((success or request) and accent or {1, 1, 1}))
     f.scope:SetTextColor(unpack(success and green or {.91, .84, .70}))
     f.track:SetShown(not request)
     f.edge:SetShown(not request)
+    f.personalEdge:SetShown(dual)
+    f.personalTrack:SetShown(dual)
+    f.personalFill:Hide()
     f.fill:Hide()
-    if f.spark then f.spark:Hide() end
     if not request then
-        f.edge:SetColorTexture(.51, .39, .20, 1)
+        f.edge:SetColorTexture(accent[1] * .5, accent[2] * .5, accent[3] * .5, 1)
         f.fill:SetVertexColor(success and .23 or 1, success and .83 or .65, success and .36 or .08)
     end
-    return BAR
 end
 
-local function paint(f, card)
-    local room = f.daylight and daylightStyle(f, card) or questieStyle(f, card)
-    f.title:SetText(card.title)
-    f.scope:SetWidth(room)
-    f.scope:SetText(card.scope or scopes[card.kind] or "")
-    if (card.complete or card.reportedComplete) and f.scope:GetUnboundedStringWidth() > 135 then
-        f.scope:SetText(card.shortScope or "Complete")
-    end
-    f.count:SetWidth(room)
-    f.count:SetText(card.count or "")
-    local width = math.max(f.count:GetUnboundedStringWidth(), f.scope:GetUnboundedStringWidth())
-    local counter = card.count and math.min(138, math.ceil(width) + 3) or 0
-    f.scope:SetWidth(math.max(1, counter))
-    f.count:SetWidth(math.max(1, counter))
-    local available = room - counter - (counter > 0 and 10 or 0)
-    if f.daylight then f.title:SetWidth(available) end
-    f.objective:SetWidth(available)
-    f.objective:SetText(card.objective)
-    f.note:SetWidth(available)
-    f.note:SetText(card.note)
-    if card.short and f.note:GetUnboundedStringWidth() > available then f.note:SetText(card.short) end
+local function personalStyle(f, card, personal)
+    f.personalTag:SetShown(personal ~= nil)
+    f.personalLabel:SetShown(personal ~= nil)
+    f.personalTarget, f.personalFrom, f.justDone = nil, nil, false
+    f.pulse:Hide()
+    f.highlight = card.localCredit and not f.still
+    if not personal then return end
 
-    f.target, f.filled = nil, false
-    if card.kind ~= "request" then
-        f.target = card.have / card.need
-        f.from = card.previous and math.min(f.target, card.previous / card.need) or 0
+    local good = f.daylight and f.daylight.Colors().GOOD or green
+    local done = ns.Goals.CountComplete(personal.have, personal.need)
+    local tone = done and good or classColor(f.daylight, "player") or blue
+    f.personalTarget = math.min(1, personal.have / personal.need)
+    f.personalFrom = math.min(f.personalTarget, personal.previous / personal.need)
+    f.justDone = done and f.personalFrom < 1
+    if f.justDone then f.pulse:SetVertexColor(unpack(good)) end
+    if f.daylight then
+        local style = DaylightUI.Style
+        if style and style.SetBarGradient and style.SetBarColor then
+            style.SetBarGradient(f.personalBar, false)
+            style.SetBarColor(f.personalBar, unpack(tone))
+        elseif f.personalBar.SetStatusBarColor then
+            f.personalBar:SetStatusBarColor(unpack(tone))
+        end
+    else
+        f.personalEdge:SetColorTexture(tone[1] * .5, tone[2] * .5, tone[3] * .5, 1)
+        f.personalFill:SetVertexColor(unpack(tone))
     end
+    f.personalTag:SetTextColor(unpack(tone))
+    f.personalLabel:SetTextColor(unpack(tone))
+end
+
+local function place(f, region, x, y, width, height)
+    region:ClearAllPoints()
+    region:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
+    region:SetSize(math.max(1, width), height)
+end
+
+local function measure(label)
+    return math.ceil(label:GetUnboundedStringWidth()) + 1
+end
+
+-- Reserve the finished count's width from the first gain. Keep suffixes
+-- such as the partial-data asterisk when measuring 9/10 * as 10/10 *.
+local function setCount(label, text)
+    local full = text:gsub("^%d+/(%d+)", "%1/%1")
+    label:SetText(full)
+    local width = measure(label)
+    if full == text then return width end
+    label:SetText(text)
+    return math.max(width, measure(label))
+end
+
+-- Daylight's font scale can change while the toast is visible.
+local function lineHeight(label, minimum)
+    local _, size = label:GetFont()
+    if (issecretvalue and issecretvalue(size)) or type(size) ~= "number" then return minimum end
+    return math.max(minimum, math.ceil(size))
+end
+
+local function gainBadge(f, card)
+    local visible = card.gain ~= nil and card.gain > 0
+    f.badge:SetShown(visible)
+    f.badgeEdge:SetShown(visible)
+    f.badgeBack:SetShown(visible)
+    f.popping = visible and not f.still
+    if not visible then return end
+
+    -- Reused frames may still have a wide gain or an animation in progress.
+    -- Fit large totals inside the icon column even at Daylight's largest size.
+    if f.badge.SetTextScale then f.badge:SetTextScale(1) end
+    f.badge:SetText("+" .. card.gain)
+    local natural = measure(f.badge)
+    local width = math.min(natural, f.daylight and 42 or 52)
+    f.badgeScale = width / natural
+    f.badgeWidth, f.badgeHeight = math.max(28, width + 10), lineHeight(f.badge, 16) + 5
+    positionBadge(f, 0)
+end
+
+local function header(f, card, left, room, top, titleH, detailH, noteH)
+    f.title:SetText(card.title)
+    f.scope:SetText(card.scope or "")
+    local caption = card.scope ~= nil and card.scope ~= ""
+    f.scope:SetShown(caption)
+    if caption and (card.complete or not card.preview) and successCard(card) then
+        local width = measure(f.scope)
+        if width > 135 or measure(f.title) + width + 10 > room then
+            f.scope:SetText(card.shortScope or "Complete")
+        end
+    end
+    local w = caption and measure(f.scope) or 0
+    place(f, f.title, left, top, room - (caption and w + 10 or 0), titleH)
+    if caption then place(f, f.scope, left + room - w, top, w, titleH) end
+
+    top = top + titleH
+    f.objective:SetText(card.objective)
+    if successCard(card) then
+        f.note:SetText("")
+        f.note:Hide()
+        place(f, f.objective, left, top, room, detailH)
+        return
+    end
+
+    -- Keep names beside the objective even if personal progress is disabled.
+    f.note:Show()
+    local inline = noteH == 0
+    local reserve = inline and math.min(measure(f.objective), math.floor(room * .46)) + 10 or 0
+    local available = room - reserve
+    local note, compact = contributorText(card, f.daylight)
+    f.note:SetText(note)
+    if compact and measure(f.note) > available then f.note:SetText(compact) end
+    if card.short and measure(f.note) > available then f.note:SetText(card.short) end
+    f.note:SetJustifyH(inline and "RIGHT" or "LEFT")
+    if inline then
+        local credit = math.min(available, measure(f.note))
+        place(f, f.objective, left, top, room - credit - 10, detailH)
+        place(f, f.note, left + room - credit, top, credit, detailH)
+    else
+        place(f, f.objective, left, top, room, detailH)
+        place(f, f.note, left, top + detailH, room, noteH)
+    end
+end
+
+local function layout(f, card, dual)
+    local left, right = f.badgeRight + 14, WIDTH - (f.daylight and 16 or 19)
+    local room = right - left
+    local titleH, detailH = lineHeight(f.title, 21), lineHeight(f.objective, 19)
+    local noteH = (dual or card.contributors or successCard(card)) and 0 or lineHeight(f.note, 17)
+    local rowH = lineHeight(f.count, 22)
+    local rows = card.kind == "request" and 0 or dual and 2 or 1
+    local gap = rows > 0 and 4 or 0
+    local top = math.floor((HEIGHT - titleH - detailH - noteH - gap - rows * rowH) / 2)
+    header(f, card, left, room, top, titleH, detailH, noteH)
+
+    f.partyTag:SetText("Party")
+    f.personalTag:SetText("You")
+    local countW = setCount(f.count, card.count or "")
+    f.partyTag:SetShown(card.count ~= nil)
+    f.count:SetShown(card.count ~= nil)
+    if rows == 0 then return end
+
+    -- Both checks occupy the same column, including when neither is lit.
+    local labelW = math.max(measure(f.partyTag), measure(f.personalTag))
+    if dual then
+        local mine = card.personal
+        countW = math.max(countW, setCount(f.personalLabel, mine.have .. "/" .. mine.need))
+    end
+    local barX = left + labelW + 8
+    -- Even an unusually large synced total must leave a visible track.
+    countW = math.min(math.max(30, countW), right - barX - CHECK_COLUMN - 48)
+    f.barWidth = right - countW - CHECK_COLUMN - barX
+    local function row(y, tag, count, thickness, bar, edge, track, fill)
+        place(f, tag, left, y, measure(tag), rowH)
+        place(f, count, right - countW, y, countW, rowH)
+        local barY = y + math.floor((rowH - thickness + 1) / 2)
+        if bar then
+            place(f, bar, barX, barY, f.barWidth, thickness)
+        else
+            place(f, edge, barX - 1, barY - 1, f.barWidth + 2, thickness + 2)
+            place(f, track, barX, barY, f.barWidth, thickness)
+            place(f, fill, barX, barY, 1, thickness)
+        end
+    end
+    local y = top + titleH + detailH + noteH + gap
+    row(y, f.partyTag, f.count, PARTY_HEIGHT, f.bar, f.edge, f.track, f.fill)
+    if dual then
+        row(y + rowH, f.personalTag, f.personalLabel, PERSONAL_HEIGHT, f.personalBar, f.personalEdge, f.personalTrack, f.personalFill)
+    end
+end
+
+local function paint(f, card, refresh)
+    local personal = card.personal
+    if ns.settings.personalProgress == false then personal = nil end
+    local dual = personal ~= nil
+    -- A settings change can settle an active animation. Never rewind the
+    -- same toast if motion or the personal row is then switched back on.
+    f.still = (refresh and f.still) or (f.daylight and f.daylight.MotionOn and f.daylight.MotionOn() == false)
+    if f.daylight then daylightStyle(f, card, dual) else questieStyle(f, card, dual) end
+    personalStyle(f, card, personal)
+    gainBadge(f, card)
+    layout(f, card, dual)
+
+    -- Reset pooled cards and static layout samples, including when the
+    -- player disables DaylightUI motion while a notification is visible.
+    setHalo(f, 0)
+    clearEffects(f.partyFX)
+    clearEffects(f.personalFX)
+    f.effectsActive = false
+    if not refresh or f.still then f.partyDelay = 0 end
+    f.target, f.filled, f.glowPeriod = nil, false, nil
+    if card.kind ~= "request" and card.need and card.need > 0 then
+        f.target = math.min(1, card.have / card.need)
+        f.from = card.previous and math.min(f.target, card.previous / card.need) or f.target
+        if not f.still and not f.sample then
+            local partyGain = f.from < f.target
+            local personalGain = dual and f.personalFrom < f.personalTarget
+            f.effectsActive = partyGain or personalGain
+            -- Only a local gain on both visible rows is sequential. Start
+            -- Party when You lands, even on a gain that doesn't earn a check.
+            if not refresh and card.localCredit and personalGain and partyGain then f.partyDelay = FILL_TIME end
+            f.glowPeriod = successCard(card) and COMPLETE_PERIOD or PROGRESS_PERIOD
+        end
+    end
+    prepareCheck(f.partyFX, f.from, f.target, f.effectsActive)
+    prepareCheck(f.personalFX, f.personalFrom, f.personalTarget, f.effectsActive)
 end
 
 local function display(card)
@@ -664,7 +1164,7 @@ end
 local function repaint()
     for _, f in ipairs(cards) do
         if f.card then
-            paint(f, f.card)
+            paint(f, f.card, true)
             animate(f)
         end
     end
@@ -702,6 +1202,10 @@ local function present(action, card)
     end
     if not ok then Alerts.lastError = tostring(err) end
     return ok
+end
+
+function Alerts:RefreshProgress()
+    if cards[1] or mover then present(repaint) end
 end
 
 -- DaylightUI manages a permanent, empty frame. Its native handle owns drag,
@@ -818,6 +1322,7 @@ function ns:Toast(card)
     if not self.settings.toasts then return end
     if not present(display, card) then
         local status = (card.complete or card.reportedComplete) and ("  ·  " .. card.scope) or ""
-        self:Print(card.title .. "  ·  " .. card.objective .. "  " .. (card.count or "") .. status .. "  " .. card.note)
+        local note = card.note and card.note ~= "" and ("  " .. card.note) or ""
+        self:Print(card.title .. "  ·  " .. card.objective .. "  " .. (card.count or "") .. status .. note)
     end
 end
