@@ -142,7 +142,8 @@ local function objectives(raw, remote)
     end
     for i = 1, n do
         local v = type(raw[i]) == "table" and raw[i] or {}
-        local kind = kinds[clean(v.type)] or "other"
+        local rawKind = clean(v.type)
+        local kind = kinds[rawKind] or "other"
         local have = count(remote and clean(v.fulfilled) or v.numFulfilled)
         local need = count(remote and clean(v.required) or v.numRequired)
         if need == 0 then have, need = nil, nil end
@@ -155,9 +156,15 @@ local function objectives(raw, remote)
         -- Only an explicit local flag can establish an event without a
         -- quota. Empty slots and Questie's synthetic 0/0 flags are unknown.
         local finished, done = clean(v.finished)
+        -- Forever can return 1/1 before an interactable has been used.
+        -- Questie also waits for the explicit finished flag in this case.
+        if not remote and rawKind == "object" and have == 1 and need == 1 and finished == false then
+            have = 0
+        end
         if need then done = finished == true or (have and have >= need) or false
         elseif not remote and type(finished) == "boolean" then done = finished end
         result[i] = {kind = kind, have = have, need = need, done = done, label = label}
+        if kind == "other" and rawKind then result[i].isObject = rawKind == "object" or rawKind == "o" end
     end
     return result
 end
@@ -326,6 +333,9 @@ end
 local function report(raw, localQuest)
     local list, counted = objectives(raw, true), false
     local expected = localQuest and localQuest.objectives
+    -- A ready quest may lose all its counters before hand-in. Treat that
+    -- like an absent log entry for peer reports, never like a partial list.
+    if localQuest and localQuest.ready and expected and not next(expected) then expected = nil end
     if expected and #list ~= #expected then return end
     for i, obj in ipairs(list) do
         if obj.need and obj.have then

@@ -46,7 +46,7 @@ end
 local function updateDisplays(orderOnly)
     -- Host extensions are independent. A changed host component should not
     -- interrupt the tracker or the party sync session.
-    for _, name in ipairs({"PartyPins", "BlizzardPins", "PartyFocus", "MapProgress", "NativeMapTooltip", "DaylightJournal", "MapLog", "Nameplates"}) do
+    for _, name in ipairs({"PartyPins", "BlizzardPins", "PartyFocus", "MapProgress", "NativeMapTooltip", "DaylightJournal", "MapLog", "Nameplates", "ObjectMarkers"}) do
         local component = ns[name]
         if component and (not orderOnly or name == "DaylightJournal" or name == "MapLog") then
             local ok, err = pcall(component.Refresh, component)
@@ -145,7 +145,10 @@ local function refresh()
             if not row.shared then row.badge = "Requested" end
         end
     end
-    if ns.active then ns.Alerts:Compare(old, ns.byID) end
+    if ns.active then
+        ns.Alerts:Compare(old, ns.byID)
+        if ns.PartyCompletions then ns.PartyCompletions:Compare(ns.byID) end
+    end
     updateDisplays()
     return ns.Tracker:Refresh(ns.rows)
 end
@@ -205,6 +208,7 @@ local function reset()
     requests = {}
     ns.Sharing:Reset()
     ns.Alerts:Reset()
+    if ns.PartyCompletions then ns.PartyCompletions:Reset() end
     ns.Tracker:Hide()
     ns.rows, ns.byID, ns.pins = {}, {}, {}
     ns:ClearDetails()
@@ -225,6 +229,7 @@ local function tick()
     ns.Sync:Tick()
     ns.Sharing:Tick()
     ns.Alerts:Tick()
+    if not pending and ns.PartyCompletions then ns.PartyCompletions:Tick(now) end
     if not pending and ns.Priority:Tick(now) then
         updateDisplays(true)
         ns.Tracker:Refresh(ns.rows)
@@ -271,6 +276,7 @@ function ns:UpdateRoster(event)
         gapSince = gapSince or now
         if now - gapSince < 2 and rosterKey and #self.members > 0 then
             if self.active then self.Sharing:Reset() end
+            if self.PartyCompletions then self.PartyCompletions:Reset() end
             self.active, rosterRetryAt = false, now + 0.5
             return
         end
@@ -294,7 +300,8 @@ function ns:UpdateRoster(event)
     self.members, self.active = members, #members > 1
     self.PartyChains:SetRoster(members)
     self.Sync:SetRoster(members)
-    if self.active then self:RequestRefresh(true) end
+    if self.active then self:RequestRefresh(true)
+    elseif self.ObjectMarkers then self.ObjectMarkers:Refresh() end
 end
 
 function ns:Preview()
@@ -393,7 +400,7 @@ function ns:Status(id)
     if self.active and (self.settings.autoShare or self.settings.autoAccept) and self.Exchange.status then
         self:Print("Automatic sharing  ·  " .. self.Exchange.status)
     end
-    for _, name in ipairs({"PartyFocus", "PartyLocation", "Priority", "PartyPins", "BlizzardPins", "MapProgress", "NativeMapTooltip", "DaylightJournal", "MapLog", "Nameplates", "Tracker", "QuestieRows", "Alerts", "Announcements", "Config"}) do
+    for _, name in ipairs({"PartyFocus", "PartyLocation", "Priority", "PartyPins", "BlizzardPins", "MapProgress", "NativeMapTooltip", "DaylightJournal", "MapLog", "Nameplates", "ObjectMarkers", "ObjectTargeting", "Tracker", "QuestieRows", "Alerts", "Announcements", "PartyCompletions", "ChatLogo", "Config"}) do
         local component = self[name]
         if component and component.lastError then self:Print(name .. "  ·  " .. component.lastError) end
     end
@@ -409,6 +416,7 @@ end
 
 local function questieReady()
     ns.ready = true
+    if ns.ChatLogo then ns.ChatLogo:Initialize() end
     if ns.Announcements then ns.Announcements:Refresh() end
     ns:UpdateRoster()
 end
@@ -416,7 +424,7 @@ end
 local function start()
     if started then return end
     started = true
-    ns.Config:Initialize(QuestieTogetherDB)
+    ns.Config:Initialize(QuestieTogetherAccountDB, QuestieTogetherDB)
     SLASH_QUESTIETOGETHER1, SLASH_QUESTIETOGETHER2 = "/qtg", "/questietogether"
     SlashCmdList.QUESTIETOGETHER = function(message) ns.Config:Command(message) end
     if not pcall(ns.Config.Register, ns.Config) then ns:Print("Settings unavailable. Use /qtg help.") end
@@ -461,6 +469,8 @@ local function onEvent(_, event, ...)
             if type(key) == "string" and key:lower() == "questpoi" and ns.BlizzardPins then
                 ns.BlizzardPins:Refresh()
             end
+        elseif event == "CHAT_MSG_PARTY" or event == "CHAT_MSG_PARTY_LEADER" then
+            if ns.PartyCompletions then ns.PartyCompletions:Observe(...) end
         elseif event == "CHAT_MSG_ADDON" then
             local prefix = ...
             if issecretvalue and issecretvalue(prefix) then return end
@@ -485,6 +495,6 @@ for _, event in ipairs({"PLAYER_LOGIN", "ADDON_LOADED", "PLAYER_ENTERING_WORLD",
     "UNIT_NAME_UPDATE", "PLAYER_REGEN_ENABLED", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
     "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_DETAIL",
     "QUEST_FINISHED", "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_LIST_CHANGED", "CHAT_MSG_ADDON", "CVAR_UPDATE",
-    "SUPER_TRACKING_CHANGED"}) do
+    "SUPER_TRACKING_CHANGED", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER"}) do
     frame:RegisterEvent(event)
 end

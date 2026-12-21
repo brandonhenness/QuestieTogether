@@ -4,18 +4,24 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download Beta 26](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.26)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.26.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download Beta 31](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.31)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.31.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
 1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
-2. Extract `QuestieTogether-0.1.0-beta.26.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
+2. Extract `QuestieTogether-0.1.0-beta.31.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
 ## Settings
 
-These menus edit the same per-character preferences. Changes take effect immediately.
+**QT shares one set of preferences across characters on the same WoW account.** Changes take effect immediately and carry over when you switch characters. Quest progress, turn-ins and party sessions stay separate. QT keeps its own settings even if you switch Questie profiles.
+
+**When upgrading**, restart WoW and log in first on the character whose QT settings you want to keep. The first login copies that character's preferences, including announcements, auto-share, auto-accept, quest object markers and notification placement. A character with no previous settings starts the account with QT's defaults. Later logins use the shared settings.
+
+If you started on the wrong character, log in on the one you prefer. Type `/qtg import` to check its old announcement and automatic sharing choices. Type `/qtg import confirm` to replace **all shared QT preferences** with that character's old setup. The original character settings remain available.
+
+All three menus edit the same settings.
 
 | Interface | Where to go |
 | --- | --- |
@@ -86,7 +92,7 @@ Type **`/qtg toast mine`** to preview your own loot or **`/qtg toast`** for a te
 The newest notification starts centered horizontally, 18% down from the top of the screen. You can move it outside combat, even while solo. Leave **Show Progress Notifications** enabled.
 
 - **DaylightUI** — Open **Unlock Frames** and drag **Questie Together notifications**. Scroll to resize, right-click to reset and lock frames when done. DaylightUI saves changes in your active profile. A new profile starts at your existing QT position.
-- **Default UI** — Open **Esc → Edit Mode** and drag the **Questie Together** sample. Each drop saves immediately for this character, independently of Blizzard's Save and Revert buttons. Right-click the sample to restore the 18% default. Close Edit Mode when done.
+- **Default UI** — Open **Esc → Edit Mode** and drag the **Questie Together** sample. Each drop saves immediately for all characters, independently of Blizzard's Save and Revert buttons. Right-click the sample to restore the 18% default. Close Edit Mode when done.
 
 **Move notifications** in the party menu and **`/qtg move`** remain available as shortcuts. On the default UI, the shortcut opens a one-time sample that closes on release or cancels on right-click.
 
@@ -112,18 +118,43 @@ Up to two notifications can appear at once. Use **Questie → Party → Tracker 
 
 ## Party chat announcements
 
-Starting in Beta 26, you can add the party's progress to Questie's existing objective completion message. This is off by default.
+In Beta 31, open **Settings → AddOns → Questie Together → Party chat** or use the commands below. Try **Preview Chat Messages** (`/qtg chatpreview`) to see examples privately, even while grouped. Preview leaves your settings alone.
 
-1. In **Questie → General → Social Options**, set **Channels to announce in** to **Party** or **Both** and enable **Objective completed**. Leave **Questie ShutUp!** off.
-2. Type `/qtg announce on` or enable **Settings → AddOns → Questie Together → Notifications → Add Party Progress to Questie Announcements**.
+The three announcement switches start **off** on a new account. Each switch lets QT send that type of message on all your characters, even with Questie's outgoing announcements disabled. QT uses regular party chat only. The messages include a clickable quest link and show QT's compass to QT users. Players with Questie alone see its usual quest icon. Each recipient's chat filters still apply.
 
-If you collect your eighth mushroom while your friend has four, the party sees one message.
+### When you finish an objective
 
-> Questie: Rotflesh Mushroom: 8/8 (Party 12/16 via Questie Together) for [It Takes Guts]!
+Turn on **Announce Personal Objective Completions** with `/qtg announce on`. QT replaces your matching Questie party line and leaves your other Questie notices and private prints alone. If you finish collecting mushrooms with a friend at 4/8, the party can see this line.
 
-Items add up across the party. Kills show the lowest count, just like the tracker. Everyone in the party can see the message, even without QT. The extra text contains no player names.
+> Rotflesh Mushroom: 8/8 · Party 12/16 for [It Takes Guts]! (via Questie Together)
 
-QT uses the counts WoW shows at that moment. If a party member is missing a count, the message is too long, or Questie is announcing in raid or instance chat, the original message stays unchanged. QT never sends a second line. Use `/qtg announce off` to remove the added count without changing Questie's settings.
+**Include Party Progress** is on by default. Items add up across the party. Kills show the lowest count. If WoW can't verify every count or the total won't fit, QT omits the extra count. Use `/qtg partycounts off` to hide it.
+
+### When everyone finishes
+
+Turn on **Announce Party Objective Completions** with `/qtg partycomplete on`. QT users coordinate one sender when everyone finishes together or a teammate catches up.
+
+> Party caught up! 10/10 Galak Wrangler slain for [Pacify the Centaur]! (via Questie Together)
+
+Turn on **Announce Party Ready to Turn In** with `/qtg partyready on`. When everyone is ready, this line takes priority over the final objective and personal lines.
+
+> Everyone is ready to turn in [Pacify the Centaur]! (via Questie Together)
+
+QT waits briefly to combine simultaneous updates. WoW can supply objective counts for teammates using Questie alone. Readiness needs explicit confirmation from the group. Missing reports, cached Questie counts, joining a party or enabling the option won't trigger group announcements. Other players' own Questie settings still control their messages.
+
+**Upgrading from Beta 30 or earlier** keeps the old counts-only option until you use `/qtg announce on` or `/qtg announce off`. Turning off QT's personal messages restores Questie's original behavior. The previous **Announce Party Completions** preference carries over to both group switches. You can change either independently.
+
+## Nearby quest objects
+
+Type `/qtg objects preview` to see both marker styles for seven seconds. The preview works solo and leaves your settings alone. Type `/qtg objects on` to try the markers outdoors. Icons and sparkles start off. You can enable either under **Settings → AddOns → Questie Together → Tracker and map**.
+
+- A **gold gear** and gold sparkles mean you still need the object.
+- A **blue two-person icon** and blue sparkles mean only teammates need it. A teammate running Questie alone can provide a count, but their last report can lag. Turn off **Show Party-Only Quest Objects** to limit markers to your own objectives.
+- When nobody reports needing the object, QT removes its marker. WoW may still display its own interaction icon.
+
+WoW picks one nearby interaction target at a time. Face the object and move closer. Some objects stop being available to you after you finish. Without a readable object and a usable nameplate, QT can't put a marker above it. Use the party map pins for possible gathering sites.
+
+While you or a teammate needs a quest object, QT temporarily enables Interact targeting to find it. QT requests an object icon only when WoW selects a matching object. Your normal nameplate settings, key bindings, interaction range and outlines stay unchanged. QT pauses markers while fishing, in instances and in raids. Changes to targeting settings can wait until combat ends.
 
 ## Nameplates and the target frame
 
@@ -229,13 +260,23 @@ WoW sends offers to the whole group. QT waits for everyone to be online, fully s
 | Command | Action |
 | --- | --- |
 | `/qtg` or `/questietogether` | Open the Party quests menu |
+| `/qtg import` | Review this character's old chat and automatic sharing settings before replacing the shared preferences |
 | `/qtg preview` | Toggle solo sample data |
 | `/qtg toast`, `/qtg toast mine`, `/qtg toast kill` | Preview a teammate's loot, your loot or kill credit |
 | `/qtg toast complete`, `/qtg toast finish`, `/qtg toast ready` | Preview a completed objective or a turn-in with or without a final gain |
 | `/qtg move` | Open DaylightUI's Unlock Frames or a one-time draggable sample |
 | `/qtg reset` | Restore the 18% default and reset the notification handle in the active DaylightUI profile if present |
 | `/qtg toasts off` or `/qtg toasts on` | Mute or restore party notifications |
-| `/qtg announce on` or `/qtg announce off` | Add or remove verified party counts in Questie's objective completion messages |
+| `/qtg announce on`, `off` or `status` | Announce your personal objective completions in party chat |
+| `/qtg partycomplete on`, `off` or `status` | Announce confirmed group objective completions |
+| `/qtg partyready on`, `off` or `status` | Announce when everyone can turn in a quest |
+| `/qtg partycounts on`, `off` or `status` | Include verified party counts on personal lines |
+| `/qtg chatpreview` | Show chat samples privately |
+| `/qtg objects preview` | Preview the two marker styles without changing interaction settings |
+| `/qtg objects on` or `/qtg objects off` | Enable or disable both quest object icons and sparkles |
+| `/qtg icons on` or `/qtg sparkles on` | Enable one effect independently. Use `off` to disable it. |
+| `/qtg partyobjects on` or `/qtg partyobjects off` | Show or hide the blue markers for teammates |
+| `/qtg objects status` | Check targeting settings, object identity and whether a marker can attach |
 | `/qtg options` | Open Questie's Party tab, with Blizzard's AddOns settings as a fallback |
 | `/qtg priority catchup` or `/qtg priority shared` | Change the next-step recommendation |
 | `/qtg nearby off` or `/qtg nearby on` | Switch between standard and nearby ordering. Both consider the minimum pickup level. |
@@ -251,11 +292,13 @@ WoW sends offers to the whole group. QT waits for everyone to be online, fully s
 
 ## Data and compatibility
 
-When enabled and grouped, the addon exchanges quest IDs, readiness, objective types and counts, sync control data and explicit quest requests via the current party or instance party addon channel. **Sync Party Pins** sends revision numbers, quest IDs and whether each quest is pinned. **Report Past Turn-ins** also sends matching completed quest IDs to that channel. Automatic sharing exchanges proposed quest IDs, the selected sender's party position and readiness responses on the party channel. Other addons in the group can read these messages. The payload excludes quest text, character names, inventory, coordinates and the full completion history. Only preferences are persisted in `QuestieTogetherDB`. The addon does not operate in raids.
+When enabled and grouped, the addon exchanges quest IDs, readiness, objective types and counts, sync control data and explicit quest requests via the current party or instance party addon channel. **Sync Party Pins** sends revision numbers, quest IDs and whether each quest is pinned. **Report Past Turn-ins** also sends matching completed quest IDs to that channel. Automatic sharing exchanges proposed quest IDs, the selected sender's party position and readiness responses on the party channel. Other addons in the group can read these messages. The payload excludes quest text, character names, inventory, coordinates and the full completion history. QT saves shared preferences in `QuestieTogetherAccountDB` and reads the old character settings from `QuestieTogetherDB` for migration and recovery. The addon does not operate in raids.
 
 QT checks the functions each integration provides. A new, unusual or missing addon version label alone cannot disable it. Questie checks its own database and tells QT when it is ready. If `/qtg status` keeps showing “Waiting for Questie and QuestieDB”, check that both addons are enabled and look for any startup error from Questie.
 
 DaylightUI's plugin API version is independent of its addon version. QT uses compatible API 1.x features. If the DaylightUI tracker cannot attach, QT can still use an already visible Questie tracker. The addon respects your tracker visibility settings.
+
+With either group announcement enabled, QT uses a quest ID and objective number on the party addon channel to coordinate a sender. Party chat can include the objective, count and quest link. QT checks for matching completion messages without saving chat text.
 
 This beta has English interface text. Localized quest names come from the client and Questie. A peer-only objective can appear as “Objective 1” until local wording is available.
 

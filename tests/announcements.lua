@@ -52,7 +52,7 @@ C_TooltipInfo = {GetQuestPartyProgress = function(q, omitTitle, ignorePlayer)
     if state.broken then error("tooltip unavailable") end
     return {lines = lines}
 end}
-for _, name in ipairs({"QuestieAdapter", "Goals", "Announcements"}) do
+for _, name in ipairs({"QuestieAdapter", "Goals", "ChatLogo", "Announcements"}) do
     assert(loadfile(name .. ".lua"))("QuestieTogether", ns)
 end
 local integration = ns.Announcements
@@ -87,6 +87,19 @@ expect("18/24")
 assert(reads == 1)
 scan(8, originalText)
 assert(reads == 1, "repeated log scans reread party progress")
+
+-- A signed message must preserve the entire native link and UTF-8 label.
+-- At the limit, drop the party count first, then decline an oversized line.
+local savedLink = link
+link = "|cffffff00|Hquest:95261:0|h[It Takes Guts]|h|r"
+local plain = integration:Message(id, "é", 2, 8)
+assert(plain:find("Party 18/24", 1, true))
+local long = string.rep("é", math.floor((255 - #integration:Message(id, "x") + 1) / 2))
+local bounded = integration:Message(id, long, 2, 8)
+assert(#bounded <= 255 and bounded:find(long, 1, true) and bounded:find(link, 1, true))
+assert(not bounded:find("Party ", 1, true) and not integration:Message(id, long .. "é", 2, 8))
+assert(not integration:Message(id, "Bad|Htext") and not integration:Message(id + 1, "wrong quest"))
+link = savedLink
 slot.type = "monster"
 expect("4/8", "Enemies slain: 8/8")
 slot.type = "event"

@@ -139,7 +139,8 @@ end
 fire("PLAYER_LOGIN")
 local command = SlashCmdList.QUESTIETOGETHER
 assert(ns.ready and ns.transport and not ns.active)
-assert(QuestieTogetherDB == ns.settings and ns.settings.inline and not ns.settings.side and not ns.settings.players)
+assert(QuestieTogetherAccountDB == ns.settings and ns.settings.inline and not ns.settings.side and not ns.settings.players)
+assert(QuestieTogetherDB ~= ns.settings and QuestieTogetherDB.priority == "bad")
 assert(not ns.settings.autoShare and not ns.settings.autoAccept and ns.settings.priority == "catchup")
 assert(proxies.QuestieTogether_enabled.get())
 -- The layout control is usable immediately after login, even when solo.
@@ -858,5 +859,61 @@ do
     fire("GROUP_ROSTER_UPDATE")
     advance(3)
     assert(not visibleToast() and not ns.active and #queue == 0)
+end
+
+-- Rejoin with Vorsha already done locally. Opting in must not announce
+-- past credit. Only the teammate's final update should produce party chat.
+do
+    local party = {}
+    LE_PARTY_CATEGORY_INSTANCE = 2
+    function IsInGroup(category) return grouped and category ~= LE_PARTY_CATEGORY_INSTANCE end
+    function GetNumGroupMembers() return grouped and 2 or 0 end
+    function C_ChatInfo.InChatMessagingLockdown() return false end
+    function C_ChatInfo.SendChatMessage(text, channel)
+        assert(channel == "PARTY" and grouped and not raid)
+        party[#party + 1] = text
+    end
+    local link = "|cffffff00|Hquest:6641:0|h[Vorsha the Lasher]|h|r"
+    modules.QuestieLink = {GetNativeQuestLinkStringById = function(id)
+        assert(id == 6641)
+        return link
+    end}
+    grouped = true
+    fire("GROUP_ROSTER_UPDATE")
+    packet("Rowan Moss", "1:1101:1:1:1:6641,0,3.-.-")
+    advance(.5)
+    assert(not ns.settings.partycomplete and not ns.settings.partyready and ns.byID[6641].finished == 1)
+    -- A preview in a real party is still private and leaves all opt-ins off.
+    local originalPrint = ns.Print
+    for _, counts in ipairs({"off", "on"}) do
+        local lines = {}
+        ns.Print = function(_, text) lines[#lines + 1] = text end
+        command("partycounts " .. counts)
+        lines = {}
+        local sentBefore = #sent
+        command("chatpreview")
+        assert(#lines == 5 and lines[1]:find("Only you"))
+        for i = 2, #lines do
+            assert(lines[i]:find(ns.ChatLogo.texture, 1, true) and lines[i]:find(ns.ChatLogo.signature, 1, true))
+        end
+        assert((lines[2]:find("Party 12/16", 1, true) ~= nil) == (counts == "on"))
+        assert(#party == 0 and #sent == sentBefore)
+        assert(not ns.settings.personalannounce and not ns.settings.partycomplete and not ns.settings.partyready)
+    end
+    ns.Print = originalPrint
+    command("partyready on")
+    advance(2)
+    assert(ns.settings.partyready and not ns.settings.partycomplete and not ns.settings.personalannounce and #party == 0)
+    packet("Rowan Moss", "1:1102:3:1:1:6641,1,6.-.-")
+    advance(3)
+    assert(party[1] == "{rt1} Questie: Everyone is ready to turn in " .. link .. "! (via Questie Together)", party[1])
+    fire("QUEST_LOG_UPDATE")
+    advance(3)
+    command("partyready off")
+    assert(not ns.settings.partyready and #party == 1)
+    grouped = false
+    fire("GROUP_ROSTER_UPDATE")
+    advance(3)
+    assert(not ns.active and #queue == 0)
 end
 print("Manifest, settings, UI and multiplayer session passed")

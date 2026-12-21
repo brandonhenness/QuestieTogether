@@ -14,7 +14,7 @@ The first deliverable is an installable alpha for parties of two to five, with r
 4. Show who advanced a shared objective without flooding chat. A simultaneous party kill can update three individual counters and generate one notification. A late join, a reload or a departing player must never look like a contribution.
 5. Default to helping a player on a verified earlier step. Let a group switch to prioritizing quests all members have. A manual pin takes precedence. Never reorder Questie itself. Explain whose step this is and which later quest it precedes.
 6. Ask the party for a missing quest or offer a quest to the group. Allow a player to enable sharing newly learned quests, accepting incoming party offers, both, or neither. The default is manual. Keep the game's checks and selection intact. A share is an offer to the party. A packet from another addon cannot authorize acceptance.
-7. On disband, clear peers, pending shares, pins and notifications. Keep only per-character display and behavior preferences.
+7. On disband, clear peers, pending shares, pins and notifications. Share display and behavior preferences across the account. Each character keeps its own quests and completion history.
 
 ## Progress contract
 

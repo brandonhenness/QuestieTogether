@@ -10,6 +10,19 @@ from unittest.mock import patch
 from tools import package
 
 
+class SettingsTests(unittest.TestCase):
+    def test_account_preferences_and_legacy_source_use_distinct_scopes(self):
+        metadata, files = package._manifest(package.ROOT, package.ADDON)
+        self.assertEqual(metadata["SavedVariables"], "QuestieTogetherAccountDB")
+        self.assertEqual(metadata["SavedVariablesPerCharacter"], "QuestieTogetherDB")
+        for key in ("SavedVariables", "SavedVariablesPerCharacter"):
+            broken = dict(metadata)
+            del broken[key]
+            with self.subTest(key=key), patch.object(package, "_manifest", return_value=(broken, files)):
+                with self.assertRaisesRegex(ValueError, "settings"):
+                    package.load_source()
+
+
 class TextureTests(unittest.TestCase):
     def test_runtime_textures_are_packaged_unchanged_once(self):
         version, files = package.load_source()
@@ -19,6 +32,8 @@ class TextureTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             names = [name for name in archive.namelist() if name.endswith(".tga")]
             self.assertEqual(names, [
+                "QuestieTogether/ChatLogo.tga",
+                "QuestieTogether/ObjectMarkers.tga",
                 "QuestieTogether/Pin.tga",
                 "QuestieTogether/ToastGlow.tga",
                 "QuestieTogether/ToastRim.tga",
@@ -28,7 +43,7 @@ class TextureTests(unittest.TestCase):
                 self.assertEqual(archive.read(name), (package.ROOT / Path(name).name).read_bytes())
 
     def test_reject_wrong_headers_and_pixel_lengths(self):
-        for name in ("Pin.tga", "ToastGlow.tga", "ToastRim.tga", "ToastShimmer.tga"):
+        for name in package.TEXTURES:
             path = package.ROOT / name
             data = path.read_bytes()
             for offset in (2, 12, 14, 16, 17):

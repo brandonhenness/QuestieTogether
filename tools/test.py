@@ -64,6 +64,9 @@ def main() -> None:
         announce = LuaRuntime()
         announce.globals().QuestieAnnounceSource = (host / "QuestieAnnounce.lua").as_posix()
         announce.eval("dofile")("tools/announce_fixture.lua")
+        logo = LuaRuntime()
+        logo.globals().QuestieModules = host.as_posix()
+        logo.eval("dofile")("tools/chatlogo_fixture.lua")
         print("Passed local Questie tracker, tooltip, grouping, map, nameplate and announcement checks")
     for daylight in checkouts:
         print(f"Checking DaylightUI with simulated WoW frames in {daylight}", flush=True)

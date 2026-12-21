@@ -512,6 +512,17 @@ function Sync:Receive(prefix, message, distribution, sender)
     if message:match("^1:6:%d+:%d+$") or message:match("^1:7:%d+:[%d,;]+$") then
         return receivePins(p, message)
     end
+    -- An optional claim can only suppress a locally observed completion.
+    -- No chat text, snapshot revision or request to speak is on the wire.
+    local quest, slot = message:match("^1:8:([1-9]%d*):(%d+)$")
+    if quest then
+        if channel == "PARTY" and ns.PartyCompletions and #quest <= 8 and #slot <= 2
+            and tonumber(slot) <= MAX_OBJECTIVES and p.guid
+            and ns.PartyCompletions:Claimed(p.guid, tonumber(quest), tonumber(slot)) then
+            received = received + 1
+        end
+        return
+    end
     -- Separate from snapshot revisions. Older clients ignore these records.
     -- The receiver stores a short-lived vote only. It never pushes a quest.
     if message:sub(1, 2) == "1!" then
@@ -728,6 +739,25 @@ function Sync:Announce(data, now)
         or (tickSends or 0) >= 2 then return false end
     planSerial, nextPlan = planSerial + 1, now + 1
     return send("1!" .. planSerial .. ":" .. data)
+end
+
+-- A new log can already be in flight even though the tracker has not
+-- seen an atomic replacement yet. Wait for it before announcing progress.
+function Sync:CompletionCurrent(now)
+    if channel ~= "PARTY" or partyChannel() ~= channel then return false end
+    for i = 2, #ns.members do
+        local member = ns.members[i]
+        local p = peers[member.key]
+        if not currentMember(p) or p.guid ~= member.guid or p.pending or p.pendingReport
+            or (p.status == "live" and not live(p, now)) then return false end
+    end
+    return true
+end
+
+function Sync:ClaimCompletion(id, slot, now)
+    if channel ~= "PARTY" or partyChannel() ~= channel or now < retryAt or (tickSends or 0) >= 2
+        or not integer(id, 99999999) or id == 0 or not integer(slot, MAX_OBJECTIVES) then return false end
+    return send("1:8:" .. id .. ":" .. slot)
 end
 
 function Sync:Ask(id)

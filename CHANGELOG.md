@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.0-beta.31 · December 21, 2026
+
+This release includes local builds 27 through 30. See [what changed since Beta 26](docs/beta.31.md).
+
+- Settings now apply across characters on the same WoW account. Restart WoW and log in first on the character whose preferences you want to keep. Use `/qtg import` to review a different character's old choices.
+- Added optional icons and sparkles on nearby quest objects. Gold means you need the object and blue means only a teammate needs it. Use `/qtg objects preview` to try both styles. The markers leave friendly NPC nameplates alone.
+- Added **Party chat** settings for your own objective completions, group completions and turn-in readiness. QT can announce in regular party chat even if Questie's outgoing announcements are off. Use `/qtg chatpreview` to see private examples.
+- QT gives a confirmed group result priority over your own line. When several QT users see the same completion, they coordinate one sender. Players using QT see a compass on the new messages. Players using only Questie see its quest icon.
+- Older **Add Party Progress** settings keep adding counts to existing Questie messages. To let QT send your personal completion messages independently, enable **Announce Personal Objective Completions** or type `/qtg announce on`. The previous party completion setting carries over to both group options.
+
+## 0.1.0-beta.30 · Local build
+
+- Fixed quest object markers forcing nameplates onto friendly vendors and quest givers. QT now requests an object icon only when WoW selects a quest object you or a teammate still needs.
+
+## 0.1.0-beta.29 · Local build
+
+- QT now shares settings across characters on the same WoW account. Restart WoW and log in first on the character whose preferences you want to keep. This includes chat, automatic quest sharing and acceptance, icons, sparkles and the default UI notification position.
+- To use a different character's old setup, log into that character and run `/qtg import`. Review the chat and automatic sharing choices, then use `/qtg import confirm` to replace the shared settings.
+- Quest progress and past turn-ins still belong to each character. DaylightUI keeps notification placement in its selected profile.
+
+## 0.1.0-beta.28 · Local build
+
+- Added **Announce Party Completions**. Type `/qtg partycomplete on` on each character you want to use it with. It defaults to off, independently of `/qtg announce` and local notifications.
+- If you finish first, QT can post one party chat message when everyone finishes the objective. When the last credit also makes everyone ready to turn in, QT announces readiness instead.
+- Participating QT users coordinate a single sender. WoW can confirm counts for Questie-only teammates. Missing counts and cached Questie reports alone never trigger a message.
+
+## 0.1.0-beta.27 · Local build
+
+- Try `/qtg objects preview` for a local sample, then `/qtg objects on` to enable icons and sparkles on WoW's current interaction target. Both effects are optional and off by default.
+- A gold gear marks a quest object you need. A blue two-person icon marks an object only teammates need. The matching sparkles can be enabled separately.
+- Use `/qtg objects status` if a marker is missing. WoW must still expose a nearby interaction target and its nameplate after you finish.
+
 ## 0.1.0-beta.26 · December 20, 2026
 
 - Added **Add Party Progress to Questie Announcements**, off by default. Use `/qtg announce on` to include a count like **Party 12/16 via Questie Together** in Questie's existing party message when you finish a shared objective.

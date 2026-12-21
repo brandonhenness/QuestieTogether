@@ -49,6 +49,7 @@ local function fixture(engine, ready)
             Resync = function() f.calls.pinSync = true end},
         Alerts = {Reset = function() f.calls.reset = true end,
             RefreshPlacement = function() f.calls.placement = true end,
+            ApplyPosition = function(_, pos) env.QuestieTogetherAccountDB.toastPosition = pos end,
             RefreshProgress = function() f.calls.progress = (f.calls.progress or 0) + 1 end,
             Preview = function(_, kind) f.calls.toast = kind end,
             Move = function() f.calls.move = true end,
@@ -60,6 +61,77 @@ local function fixture(engine, ready)
     }
     setfenv(assert(loadfile("Config.lua")), env)("QuestieTogether", ns)
     return ns.Config, f, ns, env
+end
+
+-- Simulate WoW loading the account file plus a different old character
+-- file on each login. Only the active account table should ever change.
+do
+    local function login(account, character)
+        local config, f, ns, env = fixture(nil, true)
+        env.QuestieTogetherAccountDB, env.QuestieTogetherDB = account, character
+        config:Initialize(env.QuestieTogetherAccountDB, env.QuestieTogetherDB)
+        config:Register()
+        assert(env.QuestieTogetherAccountDB == ns.settings and env.QuestieTogetherDB == character)
+        assert(ns.settings ~= character and not ns.settings.quests and not ns.settings.pins)
+        return config, f, ns.settings
+    end
+    local main = {badges = false, priority = "shared", objectIcons = true, objectSparkles = true,
+        toasts = false, partycomplete = true, announce = true, autoAccept = true, autoShare = true,
+        toastPosition = {x = .36, y = .82, extra = 1}, quests = {123}, pins = {456}}
+    local alt = {inline = true, priority = "catchup", objectIcons = false, toasts = true,
+        autoAccept = true, autoShare = false, toastPosition = {x = .15, y = .8}}
+    local config, f, account = login(nil, main)
+    assert(not account.inline and account.priority == "shared" and account.objectIcons and account.objectSparkles)
+    assert(not account.toasts and account.partycomplete and account.announce and account.autoAccept and account.autoShare)
+    assert(not account.personalannounce and account.partyready and account.partycounts)
+    assert(account.toastPosition.x == .36 and account.toastPosition.y == .82 and not account.toastPosition.extra)
+    assert(account.toastPosition ~= main.toastPosition)
+    config:Command("autoaccept off")
+    config:Command("announce off")
+    account.toastPosition = nil
+    config, f, account = login(account, alt)
+    assert(not account.inline and account.objectIcons and not account.toasts and account.priority == "shared")
+    assert(account.partycomplete and account.autoShare and not account.autoAccept and not account.announce)
+    assert(not account.toastPosition and main.autoAccept and main.announce and main.toastPosition.x == .36)
+    config:Command("priority catchup")
+    config:Command("partycomplete off")
+    config, f, account = login(account, main)
+    assert(account.priority == "catchup" and not account.partycomplete and account.partyready and not account.toastPosition)
+    config, f, account = login(account, nil)
+    config:Command("import confirm")
+    assert(account.objectIcons and not account.autoAccept and f.messages[1]:find("No previous"))
+    config, f, account = login(account, alt)
+    config:Command("import")
+    assert(account.objectIcons and not account.autoAccept and f.messages[2]:find("/qtg import confirm"))
+    config:Command("import confirm")
+    assert(not account.objectIcons and account.autoAccept and account.toasts and not account.autoShare)
+    assert(account.toastPosition ~= alt.toastPosition and account.toastPosition.x == .15)
+    config, f, account = login(account, main)
+    assert(not account.objectIcons and account.autoAccept and not account.autoShare)
+    assert(account.toastPosition.x == .15 and main.objectIcons and main.autoShare)
+    -- The old counts-only setting survives an import, but never opts anyone
+    -- into sending their own messages when Questie announcements are off.
+    config:Command("announce on")
+    assert(account.personalannounce and not account.announce)
+    config:Command("import")
+    assert(f.messages[#f.messages - 1]:find("personal announcements off, party objectives on, party readiness on"))
+    config:Command("import confirm")
+    assert(not account.personalannounce and account.announce and account.partycomplete and account.partyready)
+    assert(main.personalannounce == nil and main.partyready == nil and main.announce)
+    config:Command("partyready off")
+    config:Command("partycounts off")
+    config, f, account = login(account, alt)
+    assert(account.announce and not account.personalannounce and account.partycomplete and not account.partyready)
+    assert(not account.partycounts)
+    f.checks.QuestieTogether_personalannounce.set(true)
+    config, f, account = login(account, main)
+    assert(account.personalannounce and not account.announce and not account.partyready and not account.partycounts)
+    -- Missing, malformed and reset fields must not leak from old characters.
+    config, f, account = login({inline = false, autoShare = "yes", toastPosition = {x = 2, y = .5}}, main)
+    assert(not account.inline and not account.announce and not account.autoShare and not account.toastPosition)
+    config, f, account = login(nil, nil)
+    assert(account.enabled and not account.autoShare and not account.announce and not account.partycomplete)
+    assert(not account.personalannounce and not account.partyready and account.partycounts)
 end
 
 local tracker = {}
@@ -78,7 +150,7 @@ local page = engine.tabs.questieTogether:Initialize()
 env.Questie.API.isReady = true
 config:Register()
 assert(f.categories == 1 and page.title == "Party" and page.order > 2 and page.order < 3)
-assert(#f.headers == 5 and f.headers[3] == "Notifications")
+assert(#f.headers == 6 and f.headers[3] == "Notifications" and f.headers[4] == "Party chat")
 assert(f.checks.QuestieTogether_priority.values.shared == "Shared by everyone first")
 assert(f.checks.QuestieTogether_priority.values.catchup == "Catch up on earlier steps")
 local test = f.buttons["Test notification"]
@@ -91,22 +163,23 @@ f.buttons["Party sync status"].click()
 assert(f.calls.status)
 local root, trackerItems, sharing = page.items, page.items.tracker.items, page.items.sharing.items
 assert(not trackerItems.side and not trackerItems.badges and not trackerItems.inline.get())
-assert(not ns.settings.badges and not ns.settings.side and env.QuestieTogetherDB == ns.settings)
+assert(not ns.settings.badges and not ns.settings.side and env.QuestieTogetherAccountDB == ns.settings)
 assert(root.enabled.get() and trackerItems.focus.get() and trackerItems.toasts.get())
 local personal, wowPersonal = trackerItems.personalProgress, f.checks.QuestieTogether_personalProgress
 assert(personal.type == "checkbox" and personal.order == trackerItems.toasts.order + 1)
 assert(personal.title == "Show Personal Progress" and personal.title == wowPersonal.title)
 assert(personal.tooltip == wowPersonal.tooltip and personal.tooltip:find("contributor highlights", 1, true))
 assert(wowPersonal.kind == "boolean" and wowPersonal.default and personal.get() and wowPersonal.get())
-assert(personal.enabled() and wowPersonal.allowed() and env.QuestieTogetherDB.personalProgress)
-local announce, wowAnnounce = trackerItems.announce, f.checks.QuestieTogether_announce
+assert(personal.enabled() and wowPersonal.allowed() and env.QuestieTogetherAccountDB.personalProgress)
+local announce, wowAnnounce = root.chat.items.personalannounce, f.checks.QuestieTogether_personalannounce
 assert(announce.type == "checkbox" and announce.width == "full" and announce.order == personal.order + 1)
-assert(announce.title == "Add Party Progress to Questie Announcements" and announce.title == wowAnnounce.title)
-assert(announce.tooltip == wowAnnounce.tooltip and announce.tooltip:find("Party 12/16 via Questie Together", 1, true))
+assert(announce.title == "Announce Personal Objective Completions" and announce.title == wowAnnounce.title)
+assert(announce.tooltip == wowAnnounce.tooltip and announce.tooltip:find("even when Questie's announcements are off", 1, true))
+assert(not trackerItems.announce and not f.checks.QuestieTogether_announce)
 assert(announce.get() == false and wowAnnounce.default == false and wowAnnounce.get() == false)
 assert(sharing.shareTurnIns.get() and f.checks.QuestieTogether_shareTurnIns.get())
 f.checks.QuestieTogether_shareTurnIns.set(false)
-assert(not sharing.shareTurnIns.get() and not env.QuestieTogetherDB.shareTurnIns)
+assert(not sharing.shareTurnIns.get() and not env.QuestieTogetherAccountDB.shareTurnIns)
 assert(engine.refresh)
 engine.refresh = nil
 config:Command(" MOVE ")
@@ -120,7 +193,7 @@ local section = trackerItems.partySection
 assert(section.type == "checkbox" and section.width == "full" and section.get())
 assert(section.title == "Group Shared Quests at the Top" and section.tooltip:find("WoW or Questie", 1, true))
 section.set({}, false)
-assert(not env.QuestieTogetherDB.partySection and f.calls.refresh and not engine.refresh)
+assert(not env.QuestieTogetherAccountDB.partySection and f.calls.refresh and not engine.refresh)
 assert(not f.checks.QuestieTogether_partySection.get() and f.updates == 1)
 f.checks.QuestieTogether_partySection.set(true)
 assert(engine.refresh and section.get() and f.updates == 1)
@@ -134,7 +207,7 @@ assert(chains.type == "checkbox" and chains.width == "full" and chains.order == 
 assert(chains.title == "Keep Finished Party Chains" and chains.tooltip == wowChains.tooltip)
 assert(chains.get() and wowChains.get() and chains.enabled() and wowChains.allowed())
 wowChains.set(false)
-assert(not chains.get() and not env.QuestieTogetherDB.keepFinishedChains and engine.refresh and f.calls.refresh)
+assert(not chains.get() and not env.QuestieTogetherAccountDB.keepFinishedChains and engine.refresh and f.calls.refresh)
 engine.refresh, f.calls.refresh = nil, nil
 chains.set({}, true)
 assert(wowChains.get() and not engine.refresh and f.calls.refresh)
@@ -144,14 +217,14 @@ assert(area.title == "Only Show Local Party Quests" and area.tooltip == wowArea.
 assert(area.tooltip:find("current zone or dungeon", 1, true) and area.get() and wowArea.get())
 f.calls.refresh = nil
 wowArea.set(false)
-assert(not area.get() and not env.QuestieTogetherDB.localPartyQuests and engine.refresh and f.calls.refresh)
+assert(not area.get() and not env.QuestieTogetherAccountDB.localPartyQuests and engine.refresh and f.calls.refresh)
 engine.refresh, f.calls.refresh = nil, nil
 area.set({}, true)
 assert(wowArea.get() and not engine.refresh and f.calls.refresh)
 local nearby, wowNearby = trackerItems.nearby, f.checks.QuestieTogether_nearby
 assert(nearby.title == "Prioritize Nearby Quests" and nearby.get() and wowNearby.get())
 wowNearby.set(false)
-assert(not nearby.get() and not env.QuestieTogetherDB.nearby and area.get())
+assert(not nearby.get() and not env.QuestieTogetherAccountDB.nearby and area.get())
 nearby.set({}, true)
 assert(wowNearby.get())
 engine.refresh = nil
@@ -163,7 +236,7 @@ assert(pins.tooltip:find("Questie's map settings", 1, true) and pins.tooltip:fin
 assert(pins.tooltip:find("removes only the icons and areas added by Questie Together", 1, true))
 assert(not trackerItems.blizzardPins and not f.checks.QuestieTogether_blizzardPins and ns.settings.blizzardPins == nil)
 wowPins.set(false)
-assert(not pins.get() and not env.QuestieTogetherDB.partyPins)
+assert(not pins.get() and not env.QuestieTogetherAccountDB.partyPins)
 pins.set({}, true)
 assert(wowPins.get())
 engine.refresh, f.calls.refresh = nil, nil
@@ -197,7 +270,7 @@ assert(not marks.get() and not ns.settings.classMarks and f.calls.refresh)
 assert(checks.enabled() and wowChecks.allowed() and checks.get())
 engine.refresh, f.calls.refresh = nil, nil
 wowChecks.set(false)
-assert(not checks.get() and not env.QuestieTogetherDB.completionChecks and engine.refresh and f.calls.refresh)
+assert(not checks.get() and not env.QuestieTogetherAccountDB.completionChecks and engine.refresh and f.calls.refresh)
 engine.refresh, f.calls.refresh = nil, nil
 checks.set({}, true)
 assert(wowChecks.get() and not engine.refresh and f.calls.refresh and not marks.get())
@@ -206,11 +279,11 @@ assert(wowMarks.get())
 engine.refresh = nil
 assert(not sharing.autoAccept.get() and not sharing.autoShare.get())
 local decisions = {}
-ns.Announcements = {Refresh = function()
-    decisions[#decisions + 1] = ns.settings.enabled and ns.settings.announce
+ns.Announcements = {Status = function() return "Personal status" end, Refresh = function()
+    decisions[#decisions + 1] = ns.settings.enabled and ns.settings.personalannounce
 end}
 announce.set({}, true)
-assert(wowAnnounce.get() and env.QuestieTogetherDB.announce and decisions[1])
+assert(wowAnnounce.get() and env.QuestieTogetherAccountDB.personalannounce and not ns.settings.announce and decisions[1])
 root.enabled.set({}, false)
 assert(not announce.enabled() and not wowAnnounce.allowed() and announce.get() and decisions[2] == false)
 assert(not f.checks.QuestieTogether_inline.allowed() and not test.allowed())
@@ -238,7 +311,7 @@ sharing.autoAccept.set({}, true)
 assert(f.messages[1]:find("Questie") and ns.settings.autoAccept)
 f.calls.placement, f.calls.reset = nil, nil
 personal.set({}, false)
-assert(not wowPersonal.get() and not env.QuestieTogetherDB.personalProgress and trackerItems.toasts.get())
+assert(not wowPersonal.get() and not env.QuestieTogetherAccountDB.personalProgress and trackerItems.toasts.get())
 assert(f.calls.progress == 1 and not f.calls.placement and not f.calls.reset and test.allowed())
 wowPersonal.set(false)
 assert(f.calls.progress == 1)
@@ -251,6 +324,8 @@ wowAnnounce.set(false)
 assert(not announce.get() and decisions[4] == false)
 config:Command("announce on")
 assert(wowAnnounce.get() and decisions[5] and not ns.settings.toasts)
+config:Command("announce status")
+assert(f.messages[#f.messages] == "Personal status" and #decisions == 5)
 config:Command("announce off")
 assert(not announce.get() and decisions[6] == false and not ns.settings.toasts)
 f.calls.toast = false
@@ -260,7 +335,7 @@ f.checks.QuestieTogether_toasts.set(true)
 assert(trackerItems.toasts.get() and test.allowed())
 assert(personal.enabled() and wowPersonal.allowed() and not wowPersonal.get())
 wowPersonal.set(true)
-assert(personal.get() and env.QuestieTogetherDB.personalProgress and f.calls.progress == 2)
+assert(personal.get() and env.QuestieTogetherAccountDB.personalProgress and f.calls.progress == 2)
 config:Command("inline on")
 assert(engine.refresh and f.calls.refresh and trackerItems.inline.get())
 config:Command("")
@@ -287,19 +362,27 @@ for _, pos in ipairs({"top", {}, {x = false, y = 1}, {x = -1, y = .2}, {x = .5, 
 end
 config:Initialize({toastPosition = {x = .8, y = .35, other = "discarded"}})
 assert(ns.settings.toastPosition.x == .8 and ns.settings.toastPosition.y == .35 and not ns.settings.toastPosition.other)
-config:Initialize({completionChecks = "off", personalProgress = "off", announce = "on"})
+config:Initialize({completionChecks = "off", personalProgress = "off", announce = "on", partycomplete = "on",
+    personalannounce = "on", partyready = 1, partycounts = "off",
+    objectIcons = "on", objectSparkles = 1, partyObjects = "off"})
 assert(ns.settings.completionChecks == true and ns.settings.personalProgress == true and ns.settings.announce == false)
+assert(ns.settings.partycomplete == false)
+assert(not ns.settings.personalannounce and not ns.settings.partyready and ns.settings.partycounts)
+assert(ns.settings.objectIcons == false and ns.settings.objectSparkles == false and ns.settings.partyObjects == true)
 config:Initialize({badges = true, inline = false, nameplates = false, partySection = false,
     classMarks = false, completionChecks = false, keepFinishedChains = false, localPartyQuests = false, partyPins = false,
-    personalProgress = false, announce = true})
+    personalProgress = false, announce = true, partycomplete = true, objectIcons = true, objectSparkles = true, partyObjects = false})
 assert(ns.settings.completionChecks == false and ns.settings.partyPins == false)
+assert(ns.settings.objectIcons and ns.settings.objectSparkles and ns.settings.partyObjects == false)
 assert(not ns.settings.classMarks and not ns.settings.keepFinishedChains and not ns.settings.localPartyQuests)
 config:Register()
 config:Register()
 config:Command("options")
 assert(f.categories == 1 and f.opened == 91)
 assert(f.checks.QuestieTogether_personalProgress.get() == false and ns.settings.toasts)
-assert(f.checks.QuestieTogether_announce.get() and ns.settings.announce)
+assert(not f.checks.QuestieTogether_personalannounce.get() and ns.settings.announce)
+assert(f.checks.QuestieTogether_partycomplete.get() and ns.settings.partycomplete)
+assert(f.checks.QuestieTogether_partyready.get() and ns.settings.partyready)
 assert(not f.checks.QuestieTogether_inline.get() and not f.checks.QuestieTogether_side)
 f.checks.QuestieTogether_inline.set(true)
 assert(ns.settings.inline and f.updates == 0)
@@ -313,7 +396,10 @@ config:Command("nameplates off")
 assert(not fallback.get() and f.updates == 2)
 config:Command("nameplates bogus")
 assert(not fallback.get() and f.messages[#f.messages]:find("nameplates"))
-assert(f.messages[#f.messages]:find("announce", 1, true))
+for _, cmd in ipairs({"announce", "partycomplete", "partyready", "partycounts"}) do
+    assert(f.messages[#f.messages - 1]:find(cmd .. " [status|on|off]", 1, true))
+end
+assert(f.messages[#f.messages - 1]:find("chatpreview", 1, true))
 local fallbackSection = f.checks.QuestieTogether_partySection
 assert(not fallbackSection.get() and fallbackSection.tooltip == section.tooltip)
 fallbackSection.set(true)
@@ -385,7 +471,7 @@ assert(wowPin.get() and trackerPin.get() and sharedPin.desc == trackerPin.toolti
 ns.active, ns.pins = true, {[12] = true, [54] = true}
 sharedPin.set(false)
 assert(not next(ns.pins) and f.calls.pinReset and not f.calls.pinSync)
-assert(not wowPin.get() and not trackerPin.get() and not env.QuestieTogetherDB.syncPin)
+assert(not wowPin.get() and not trackerPin.get() and not env.QuestieTogetherAccountDB.syncPin)
 ns.pins = {[54] = true, [39] = true}
 wowPin.set(true)
 assert(not next(ns.pins) and f.calls.pinSync and trackerPin.get() and sharedPin.get())
@@ -404,6 +490,104 @@ assert(daylightPins.default() and daylightPins.get() and daylightPins.label == p
 assert(daylightPins.desc == pins.tooltip)
 daylightPins.set(false)
 assert(not page.items.tracker.items.partyPins.get() and not f.checks.QuestieTogether_partyPins.get())
+
+-- Object markers are opt-in and independent of tracker, map and NPC settings.
+do
+    local items = page.items.tracker.items
+    local daylight = module.options.pages[1].groups[2].items
+    local refreshes, previews = 0, 0
+    ns.ObjectMarkers = {
+        Refresh = function() refreshes = refreshes + 1 end,
+        Preview = function() previews = previews + 1 end,
+        Status = function() return "Object status " .. refreshes end,
+    }
+    items.nameplates.set({}, false)
+    items.partySection.set({}, false)
+    items.inline.set({}, false)
+    assert(refreshes == 0)
+    local function check(index, key, title, default)
+        local q, w, d = items[key], f.checks["QuestieTogether_" .. key], daylight[12 + index]
+        assert(q.type == "checkbox" and q.width == "full" and q.order == items.partyPins.order + index)
+        assert(w.kind == "boolean" and d.type == "toggle")
+        assert(q.title == title and w.title == title and d.label == title)
+        assert(q.tooltip == w.tooltip and d.desc == q.tooltip)
+        assert(w.default == default and d.default() == default)
+        return function(value, allowed)
+            assert(q.get() == value and w.get() == value and d.get() == value and env.QuestieTogetherAccountDB[key] == value)
+            assert(q.enabled() == allowed and w.allowed() == allowed and d.disabled() == not allowed)
+        end
+    end
+    local icons = check(1, "objectIcons", "Show Quest Object Icons", false)
+    local sparkles = check(2, "objectSparkles", "Show Quest Object Sparkles", false)
+    local party = check(3, "partyObjects", "Show Party-Only Quest Objects", true)
+    for _, control in ipairs({items.objectIcons, items.objectSparkles}) do
+        assert(control.tooltip:find("one nearby object", 1, true))
+        assert(control.tooltip:find("temporarily enables Interact targeting", 1, true))
+        assert(control.tooltip:find("only for an object you or a teammate needs", 1, true))
+        assert(control.tooltip:find("friendly NPC nameplates", 1, true))
+    end
+    assert(items.objectIcons.tooltip:find("gold gear", 1, true) and items.objectIcons.tooltip:find("blue two-person", 1, true))
+    assert(items.objectSparkles.tooltip:find("gold sparkles", 1, true) and items.objectSparkles.tooltip:find("Blue sparkles", 1, true))
+    icons(false, true)
+    sparkles(false, true)
+    party(true, false)
+    items.objectIcons.set({}, true)
+    icons(true, true)
+    party(true, true)
+    f.checks.QuestieTogether_partyObjects.set(false)
+    party(false, true)
+    daylight[14].set(true)
+    sparkles(true, true)
+    assert(refreshes == 3)
+    row.set(false)
+    icons(true, false)
+    sparkles(true, false)
+    party(false, false)
+    assert(refreshes == 4)
+    row.set(true)
+    party(false, true)
+    assert(refreshes == 5)
+
+    local function command(message)
+        local before = #f.messages
+        config:Command(message)
+        assert(#f.messages == before + 1 and f.messages[before + 1] == "Object status " .. refreshes, message)
+    end
+    command(" ObJeCts ")
+    command("objects status")
+    config:Command("objects preview")
+    assert(previews == 1 and not f.calls.preview and refreshes == 5)
+    command("objects off")
+    icons(false, true)
+    sparkles(false, true)
+    party(false, false)
+    command("sparkles on")
+    icons(false, true)
+    sparkles(true, true)
+    party(false, true)
+    command("partyobjects on")
+    party(true, true)
+    command("sparkles off")
+    party(true, false)
+    command("icons on")
+    icons(true, true)
+    sparkles(false, true)
+    command("partyobjects off")
+    party(false, true)
+    command("icons off")
+    party(false, false)
+    command("objects on")
+    icons(true, true)
+    sparkles(true, true)
+    party(false, true)
+    assert(not items.nameplates.get() and not items.partySection.get() and not items.partyPins.get())
+    local firstHelp = #f.messages + 1
+    config:Command("objects bogus")
+    local help = table.concat(f.messages, "\n", firstHelp)
+    assert(help:find("objects [status|preview|on|off]", 1, true) and help:find("icons|sparkles|partyobjects on|off", 1, true))
+    icons(true, true)
+    sparkles(true, true)
+end
 local notifications = module.options.pages[1].groups[3]
 local daylightToasts, daylightPersonal = notifications.items[1], notifications.items[2]
 assert(notifications.label == "Notifications" and daylightToasts.label == "Show Progress Notifications")
@@ -411,15 +595,83 @@ assert(daylightPersonal.type == "toggle" and daylightPersonal.label == personal.
 assert(daylightPersonal.default() and daylightPersonal.get() and not daylightPersonal.disabled())
 daylightPersonal.set(false)
 assert(not page.items.tracker.items.personalProgress.get() and not f.checks.QuestieTogether_personalProgress.get())
-assert(not env.QuestieTogetherDB.personalProgress and f.calls.progress == 1)
+assert(not env.QuestieTogetherAccountDB.personalProgress and f.calls.progress == 1)
 daylightToasts.set(false)
 assert(daylightPersonal.disabled() and not daylightPersonal.get())
-local daylightAnnounce = notifications.items[6]
 assert(notifications.items[3].label == "Test notification" and notifications.items[5].label == "Reset notification position")
-assert(daylightAnnounce.type == "toggle" and daylightAnnounce.label == announce.title and daylightAnnounce.desc == announce.tooltip)
-assert(daylightAnnounce.default() == false and not daylightAnnounce.get() and not daylightAnnounce.disabled())
-daylightAnnounce.set(true)
-assert(page.items.tracker.items.announce.get() and f.checks.QuestieTogether_announce.get() and not daylightToasts.get())
+-- All three settings surfaces share the same independent chat options.
+-- Preview is local even while all three message types are disabled.
+do
+    local questie, daylight = page.items.chat, module.options.pages[1].groups[4]
+    assert(questie.title == "Party chat" and daylight.label == questie.title)
+    local resets, refreshes, previews = 0, 0, 0
+    ns.PartyCompletions = {
+        Reset = function() resets = resets + 1 end,
+        Status = function() return ns.settings.partycomplete and "Completions on" or "Completions off" end,
+    }
+    ns.Announcements = {
+        Refresh = function() refreshes = refreshes + 1 end,
+        Preview = function() previews = previews + 1 end,
+        Status = function() return "Personal status" end,
+    }
+    local sample = daylight.items[5]
+    assert(sample.type == "button" and sample.label == "Preview Chat Messages")
+    assert(sample.desc:find("Only you see them") and sample.desc == questie.items.chatpreview.tooltip)
+    sample.func()
+    questie.items.chatpreview.func()
+    f.buttons[sample.label].click()
+    config:Command(" CHATPREVIEW ")
+    assert(previews == 4 and resets == 0 and refreshes == 0)
+    for i, spec in ipairs({
+        {"personalannounce", "Announce Personal Objective Completions", false, "announce"},
+        {"partycomplete", "Announce Party Objective Completions", false},
+        {"partyready", "Announce Party Ready to Turn In", false},
+        {"partycounts", "Include Party Progress", true},
+    }) do
+        local key, title, default, cmd = unpack(spec)
+        local q, w, d = questie.items[key], f.checks["QuestieTogether_" .. key], daylight.items[i]
+        assert(q.type == "checkbox" and q.width == "full" and q.order == questie.items.personalannounce.order + i - 1)
+        assert(q.title == title and w.title == q.title and d.label == q.title)
+        assert(w.kind == "boolean" and d.type == "toggle" and w.default == default and d.default() == default)
+        assert(w.tooltip == q.tooltip and d.desc == q.tooltip)
+        if not default then assert(q.tooltip:find("regular party chat", 1, true)) end
+        local before = resets
+        local function check(on, allowed, total)
+            assert(q.get() == on and w.get() == on and d.get() == on and env.QuestieTogetherAccountDB[key] == on)
+            assert(q.enabled() == allowed and w.allowed() == allowed and d.disabled() == not allowed)
+            assert(resets == before + total and refreshes == resets and not daylightToasts.get())
+        end
+        check(default, true, 0)
+        d.set(not default)
+        check(not default, true, 1)
+        row.set(false)
+        check(not default, false, 2)
+        row.set(true)
+        w.set(default)
+        check(default, true, 4)
+        q.set({}, true)
+        local total = default and 4 or 5
+        check(true, true, total)
+        local function command(arg, on, changed)
+            local messages = #f.messages
+            config:Command(" " .. (cmd or key):upper() .. " " .. arg .. " ")
+            if changed then total = total + 1 end
+            check(on, true, total)
+            local status = key == "personalannounce" and ns.Announcements:Status()
+                or key == "partycounts" and ("Include Party Progress  ·  " .. (on and "On" or "Off"))
+                or ns.PartyCompletions:Status()
+            assert(#f.messages == messages + 1 and f.messages[messages + 1] == status)
+        end
+        command("status", true)
+        command("off", false, true)
+        command("", false)
+        command("on", true, true)
+        command("on", true)
+    end
+    assert(ns.settings.personalannounce and ns.settings.partycomplete and ns.settings.partyready and ns.settings.partycounts)
+    assert(not ns.settings.announce and previews == 4)
+    ns.PartyCompletions, ns.Announcements = nil, nil
+end
 f.checks.QuestieTogether_toasts.set(true)
 assert(not daylightPersonal.disabled() and not daylightPersonal.get())
 page.items.tracker.items.personalProgress.set({}, true)

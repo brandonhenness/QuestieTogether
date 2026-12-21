@@ -2,7 +2,7 @@
 
 ## Local evidence
 
-Run `python tools/test.py` from the project root. Each of the 29 suites uses a fresh Lua 5.1 runtime via Lupa 2.8. The checked-in fixtures simulate game APIs and host frames. No tests require reading a player's saved variables or writing to an installed addon.
+Run `python tools/test.py` from the project root. Each of the 34 suites uses a fresh Lua 5.1 runtime via Lupa 2.8. The checked-in fixtures simulate game APIs and host frames. No tests require reading a player's saved variables or writing to an installed addon.
 
 Run `python -m unittest discover -s tests -p "test_*.py" -v` to check the glow's transparent edges, texture packaging, release validation, channel selection, ZIP verification and upload recovery offline. These tests use simulated GitHub and CurseForge responses.
 
@@ -10,9 +10,11 @@ Run `python -m unittest discover -s tests -p "test_*.py" -v` to check the glow's
 | --- | --- |
 | `tests/adapter.lua` | Questie readiness, safe cache reads, missing capability handling, sparse objectives, locale-independent identity, required and optional prerequisites, surnames and restricted values |
 | `tests/announcements.lua` | Fresh party counters, missing credit, changed roster, channel restrictions, message length and disabling the integration |
+| `tests/chatlogo.lua` | Compass display, native and Questie links, localized prefixes, recipient muting, restricted text and filter registration |
+| `tests/partycompletions.lua` | Captured party chat, native counts for Questie-only peers, simultaneous senders, delayed credit, interrupted sync, opt-out, chat restrictions and duplicate suppression |
 | `tests/blizzardpins.lua` | WoW Quest Objectives, independent switches, personal markers, multiple sites, hand-in, estimated areas, map zoom, focus, OpenMap projection and cleanup |
 | `tests/compatibility.lua` | Four-part hotfixes, unfamiliar or missing version metadata, late Questie availability, stale callbacks, single registration and optional DaylightUI media |
-| `tests/config.lua` | Questie Party tab and Blizzard category, migration, cross-menu updates, optional DaylightUI loading, previews, disabled controls and actions |
+| `tests/config.lua` | Account migration, conflicting character settings, explicit import, Questie Party tab and Blizzard category, cross-menu updates, optional DaylightUI loading, previews, disabled controls and actions |
 | `tests/daylight.lua` | DaylightUI layout, objective progress, menus, independent party, zone and ready folds, tracker filters, status messages and preview cleanup |
 | `tests/eligibility.lua` | Character level, log capacity, prior completion, active quest checks, Questie eligibility and restricted or missing data |
 | `tests/exchange.lua` | Independent 2–5 player clients, real sync packets, group changes, simultaneous offers, late eligibility, consent withdrawal, old or silent clients, mixed groups, busy dialogs and pacing |
@@ -26,6 +28,9 @@ Run `python -m unittest discover -s tests -p "test_*.py" -v` to check the glow's
 | `tests/native_map_tooltip.lua` | Parts and Pieces, Blizzard and OpenMap pin ownership, late reports, opt-out, stale reports and tooltip reuse |
 | `tests/mobobjectives.lua` | QuestieDB kill, multi-mob and loot sources, exclusions, completed holders, uncertain reports and late tooltip validation |
 | `tests/nameplates.lua` | Five glow colors, class colors and fallback, five-member spacing, roster changes, mixed objectives, optional DaylightUI, host switches, recycled or restricted units, zoning and cleanup |
+| `tests/objectmarkers.lua` | Animated preview, solo and party markers, target and plate reuse, public identities, fishing and cleanup |
+| `tests/objectobjectives.lua` | GameObject sources, direct interactions, Ready quests with missing counters and Questie-only party reports |
+| `tests/objecttargeting.lua` | Temporary Interact settings, dormant and active NPC nameplate preferences, ownership, combat deferral, partial rollback, fishing and logout |
 | `tests/partyfocus.lua` | Nearest zone, highlights, native hover ownership, accepting a quest, missing icons, combat and preview isolation |
 | `tests/partypins.lua` | Private marker ownership, theme and texture changes, independent map switches, disabled and missing settings, untracked quests, focus, phase and exploration filters, failed and late native draws, dungeon entrances, icon limits and cancellation |
 | `tests/partychains.lua` | Two live simulated clients, delayed completion flags, hand-in gaps, advancing to the final step, abandonment, pins, withdrawn reports and roster cleanup |
@@ -48,18 +53,34 @@ Run `python tools/test.py --daylight "path/to/DaylightUI"` with a trusted Daylig
 
 In the reproduction, one shared quest was tracked under a folded zone, another was untracked, two were personal and one belonged only to a teammate. Alpha 28 hid the tracker group and appended just the teammate's quest below both zones. Alpha 29 showed one tracked party quest and all three at the top of the journal, while the personal log count remained 4/25.
 
-`python tools/package.py` validates both manifests and reads every entry back. Running it twice against unchanged files should give the same SHA-256 hash. The ZIP contains 33 files under `QuestieTogether/` and three under `QuestieTogether_DaylightUI/`. Do not bundle Questie, QuestieDB, DaylightUI, development files or saved variables.
+`python tools/package.py` validates both manifests and reads every entry back. Running it twice against unchanged files should give the same SHA-256 hash. The ZIP contains 40 files under `QuestieTogether/` and three under `QuestieTogether_DaylightUI/`. Do not bundle Questie, QuestieDB, DaylightUI, development files or saved variables.
 
 ## Live acceptance matrix
 
-For party chat, test with a willing teammate. Enable Questie's party objective announcements and `/qtg announce on`. Finish **Rotflesh Mushroom** at 8/8 with a friend at 4/8. Verify one message with **Party 12/16 via Questie Together** and an intact quest link. Repeat on a different objective after `/qtg announce off` to verify Questie's original text. With Questie's group announcements off, neither addon should post.
+### Nearby quest objects
+
+1. Outside an instance, record `/qtg objects status`. Run `/qtg objects preview` with markers off. Verify that the preview disappears after seven seconds and leaves targeting settings unchanged.
+2. With **It Takes Guts** (95261) active at 7/8 and a teammate using Questie alone at 5/8, run `/qtg objects on` and face a nearby Rotflesh Mushroom. Look for gold. Check `/qtg objects status` for object 630588.
+3. At 8/8, face another mushroom. Check for blue and repeat after hand-in. If WoW stops exposing the object or its plate, record the status and check `/qtg status 95261` for the teammate's report. No marker should stick to the last plate.
+4. Try icons and sparkles separately. Disable party-only markers and then restore them. Confirm the blue marker clears when the teammate reaches 8/8, even if Beast Entrails are incomplete.
+5. With another object objective active, cast using Better Fishing. Check its normal bobber behavior, then stop fishing. Disable the markers with `/qtg objects off` and compare targeting settings with step 1 outside combat.
+6. With friendly NPC plates disabled, face an untargeted vendor and a quest giver while a quest object is still needed. Compare `/qtg objects off` and `/qtg objects on`. Neither NPC should gain a plate, even briefly. Turn back to a needed object and confirm its marker returns. Repeat with only a teammate needing the object and after combat.
+
+### Party announcements and other checks
+
+1. Try `/qtg chatpreview` solo and with a willing teammate. Confirm only your client sees the examples. Toggle `/qtg partycounts off` and back on to check the extra total.
+2. Leave both group switches off. Disable Questie's party announcements and use `/qtg announce on`. Finish **Rotflesh Mushroom** at 8/8 with a friend at 4/8. Verify a single QT message with **Party 12/16** and a clickable quest link. Check for the compass with QT and the quest icon with Questie alone.
+3. Repeat with Questie's announcements on. Confirm one public line, plus a private echo only if configured. After `/qtg announce off`, Questie's original line should return. With all outgoing options off, neither addon should post.
+4. At 10/10 Galak Wrangler with a Questie-only player at 9/10, use `/qtg partycomplete on`. Check for silence until WoW confirms the last credit, followed by a single catch-up message. A disconnected player or missing report should prevent a group announcement.
+5. With multiple QT clients, enable all three message types. Finish together. Look for one shared objective line or one turn-in line if everyone is ready. Switch `/qtg partyready off` and check that the objective line still appears. Disable QT before the next final credit and confirm no QT posts.
 
 **All checks below are pending.** Use a test party with three consenting players. Record the game build, Questie and QuestieDB versions, optional UI versions, roster, UI scale and observed results. Capture Lua errors and a screenshot of any incorrect progress. Use fictional labels or redact character names before sharing reports.
 
 | Check | Procedure | Expected outcome |
 | --- | --- | --- |
 | Settings | Open Settings → AddOns → Questie Together, Questie → Party and DaylightUI → General → Plugins → Questie Together → Open. Change priority in each. Try the preview, notification and refresh buttons. Repeat without DaylightUI. | Each page appears once and reads the same preferences. Resetting a DaylightUI control changes the other menus. The WoW and Questie pages work with no DaylightUI dependency. |
-| DaylightUI notifications | With just DaylightUI's core alongside Questie and QT, use Unlock Frames to drag and resize the notification handle. Lock, reload and try `/qtg toast`. Change the accent, font and motion settings. Right-click the unlocked handle to reset. | The handle and toast match in size and position. The active profile retains changes. Reset uses the character's QT position. Disabling DaylightUI restores Questie's parchment and the original character position. |
+| Account preferences | Restart WoW and log in first on a character with existing settings. Toggle a marker, move the default notification and switch to a character with different old settings. Use `/qtg import` to review its previous options. Switch back after changing a setting and resetting placement. | Both characters use the same options and position. A preview leaves current choices alone. Reset positions and disabled options stay reset. Quest logs, pins and party data never transfer. |
+| DaylightUI notifications | With just DaylightUI's core alongside Questie and QT, use Unlock Frames to drag and resize the notification handle. Lock, reload and try `/qtg toast`. Change the accent, font and motion settings. Right-click the unlocked handle to reset. | The handle and toast match in size and position. The active profile retains changes. Reset uses the shared QT position. Disabling DaylightUI restores Questie's parchment and the shared QT position. |
 | HUD Edit Mode | Without DaylightUI, open Edit Mode while solo. Drag the sample twice. Join a group, close the editor, reload and try `/qtg toast`. Reopen, right-click to reset, then enter combat during a drag. | Each release saves immediately. A roster change leaves the sample open. Reset centers the toast 18% down. Combat or exiting mid-drag cancels that drag and removes the sample. |
 | Notification shortcuts | Without DaylightUI, run `/qtg move` and drag near the top right. Reload. Run `/qtg toast` followed by `/qtg toast kill`. Change UI scale and run `/qtg reset`. | The one-time preview closes on release. Live cards stay click-through and stack downward near the top. Right-click cancels a one-time move. |
 | Notifications | Try `/qtg toast`, `/qtg toast kill` and `/qtg toast ready` while grouped. Gain loot in combat and receive a quest request. Run `/qtg toasts off` and restore with `/qtg toasts on`. Repeat at a different UI scale. | Up to two click-through boxes above center. Loot shows 12/18. The kill preview shows **You** and **+1**, party 3/5 and personal 5/5. Turn-in shows 3/3 in green without names or a gain badge. Requests have no bar. Muting clears both immediately. Samples leave the group and tracker alone. |
@@ -128,5 +149,7 @@ The prefix is `QTogether1`. The roster and channel are checked before processing
 Pin updates use `1:7:<log revision>:<revision>,<questID>,<state>` with semicolon-separated entries. Each quest has its own revision and state (1 pinned, 0 unpinned). The author repeats changes at full sync within the normal send budget. A `1:6:<revision>:<questID>` message keeps single-pin clients compatible. Test an older client alongside two updated players to confirm that it continues receiving quest updates and its single selection cannot replace every updated pin.
 
 A full refresh is scheduled every 60 seconds. A silent synced peer becomes stale after 130 seconds and cached counts expire after 240 seconds. Limited Questie data lacks this freshness guarantee. The requested quest indicator expires after 60 seconds. None of these timers is evidence that another player accepted or declined a quest.
+
+Party completion candidates send `1:8:<questID>:<slot>` on the regular party addon channel. Zero groups the last objective and readiness into one claim. A prior claim suppresses a later sender. Simultaneous candidates wait one second and favor the lowest player GUID. A claim expires in seven seconds and cannot trigger a post. Older clients ignore the packet.
 
 Opted-in clients use independent `1!` coordination messages on the normal party channel. A message contains a revision, availability, proposed quest, selected quest, sender position in GUID order, eligibility response and last offered quest. Changes are limited to one per second within the regular send budget. Unchanged votes refresh every five seconds and expire after 12. An eligible sender waits for matching votes and two seconds of stability. A recipient rechecks the matching live game dialog. A closed or abandoned offer is suppressed on that recipient for ten minutes across roster changes.

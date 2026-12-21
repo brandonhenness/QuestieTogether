@@ -1304,6 +1304,12 @@ function Alerts:Move()
     if not present(showMover) then ns:Print("Unable to show the notification preview. Check /qtg status.") end
 end
 
+-- QT's position is shared. DaylightUI owns its separate profile placement.
+function Alerts:ApplyPosition(position)
+    ns.settings.toastPosition = position
+    if not placement.anchor then reposition() end
+end
+
 function Alerts:ResetPosition()
     if placement.anchor and InCombatLockdown() then return ns:Print("Reset notifications after combat.") end
     ns.settings.toastPosition = nil

@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ADDON = "QuestieTogether"
 COMPANION = ADDON + "_DaylightUI"
 TEXTURES = {
+    "ChatLogo.tga": ("chat compass", 64, 64),
+    "ObjectMarkers.tga": ("quest object markers", 128, 128),
     "Pin.tga": ("pushpin", 64, 32),
     "ToastGlow.tga": ("toast glow", 128, 128),
     "ToastRim.tga": ("toast rim", 128, 128),
@@ -82,8 +84,10 @@ def load_source(root: Path = ROOT) -> tuple[str, dict[str, bytes]]:
         raise ValueError(f"Invalid addon version: {version!r}")
     if metadata.get("Interface") != "16001" or not metadata.get("Title"):
         raise ValueError("Expected a titled WoW Forever 16001 manifest")
+    if metadata.get("SavedVariables") != "QuestieTogetherAccountDB":
+        raise ValueError("Expected account-wide QuestieTogetherAccountDB settings")
     if metadata.get("SavedVariablesPerCharacter") != "QuestieTogetherDB":
-        raise ValueError("Expected per-character QuestieTogetherDB settings")
+        raise ValueError("Expected legacy QuestieTogetherDB for character settings migration")
     required = _required(metadata)
     optional = {dep.strip() for dep in metadata.get("OptionalDeps", "").split(",")}
     if not {"Questie", "QuestieDB"} <= required | optional:
