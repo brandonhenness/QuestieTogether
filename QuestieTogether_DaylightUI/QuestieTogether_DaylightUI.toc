@@ -2,7 +2,7 @@
 ## Title: Questie Together (DaylightUI Plugin)
 ## Notes: Manage Questie Together's party settings from DaylightUI.
 ## Author: Brandon Henness and contributors
-## Version: 0.1.0-beta.25
+## Version: 0.1.0-beta.26
 ## Dependencies: QuestieTogether, DaylightUI
 ## LoadOnDemand: 1
 ## Category: DaylightUI Plugins

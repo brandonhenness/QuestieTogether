@@ -4,12 +4,12 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download Beta 25](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.25)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.25.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download Beta 26](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.26)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.26.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
 1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
-2. Extract `QuestieTogether-0.1.0-beta.25.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
+2. Extract `QuestieTogether-0.1.0-beta.26.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
@@ -110,6 +110,21 @@ An asterisk marks partial or cached information. Green means everyone included i
 
 Up to two notifications can appear at once. Use **Questie → Party → Tracker → Show Progress Notifications** or `/qtg toasts off` to dismiss and mute them.
 
+## Party chat announcements
+
+Starting in Beta 26, you can add the party's progress to Questie's existing objective completion message. This is off by default.
+
+1. In **Questie → General → Social Options**, set **Channels to announce in** to **Party** or **Both** and enable **Objective completed**. Leave **Questie ShutUp!** off.
+2. Type `/qtg announce on` or enable **Settings → AddOns → Questie Together → Notifications → Add Party Progress to Questie Announcements**.
+
+If you collect your eighth mushroom while your friend has four, the party sees one message.
+
+> Questie: Rotflesh Mushroom: 8/8 (Party 12/16 via Questie Together) for [It Takes Guts]!
+
+Items add up across the party. Kills show the lowest count, just like the tracker. Everyone in the party can see the message, even without QT. The extra text contains no player names.
+
+QT uses the counts WoW shows at that moment. If a party member is missing a count, the message is too long, or Questie is announcing in raid or instance chat, the original message stays unchanged. QT never sends a second line. Use `/qtg announce off` to remove the added count without changing Questie's settings.
+
 ## Nameplates and the target frame
 
 The glow behind the sword or bag shows **who still needs that kill or drop**. Read up to five marks from left to right in the order of Blizzard's compact party frames. With role sorting on, the tank comes first, then the healer, damage dealers and anyone without an assigned role. Your mark follows your own frame.
@@ -149,7 +164,7 @@ Enable the desired icons in **Questie → Nameplates**. **Questie → Party → 
 
 If Questie hides a completed objective, the remaining party progress appears under the quest title. When everyone has the same kill count, the tracker skips the repeated number. If several players still need kills after someone finishes, the tracker shows how many. Right-click and choose **Party progress** for each player's count.
 
-Use **`/qtg`** to browse **Shared quests**, **Different progress** or **All party quests**, including quests held only by other players. Pinning lasts for the current roster. Local notifications combine nearby contributions to the same objective. There are no public chat announcements.
+Use **`/qtg`** to browse **Shared quests**, **Different progress** or **All party quests**, including quests held only by other players. Pinning lasts for the current roster. Local notifications combine nearby contributions to the same objective. Party chat announcements have a separate setting.
 
 ## How Party quests are ordered
 
@@ -220,6 +235,7 @@ WoW sends offers to the whole group. QT waits for everyone to be online, fully s
 | `/qtg move` | Open DaylightUI's Unlock Frames or a one-time draggable sample |
 | `/qtg reset` | Restore the 18% default and reset the notification handle in the active DaylightUI profile if present |
 | `/qtg toasts off` or `/qtg toasts on` | Mute or restore party notifications |
+| `/qtg announce on` or `/qtg announce off` | Add or remove verified party counts in Questie's objective completion messages |
 | `/qtg options` | Open Questie's Party tab, with Blizzard's AddOns settings as a fallback |
 | `/qtg priority catchup` or `/qtg priority shared` | Change the next-step recommendation |
 | `/qtg nearby off` or `/qtg nearby on` | Switch between standard and nearby ordering. Both consider the minimum pickup level. |

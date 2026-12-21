@@ -2,13 +2,14 @@
 
 ## Local evidence
 
-Run `python tools/test.py` from the project root. Each of the 28 suites uses a fresh Lua 5.1 runtime via Lupa 2.8. The checked-in fixtures simulate game APIs and host frames. No tests require reading a player's saved variables or writing to an installed addon.
+Run `python tools/test.py` from the project root. Each of the 29 suites uses a fresh Lua 5.1 runtime via Lupa 2.8. The checked-in fixtures simulate game APIs and host frames. No tests require reading a player's saved variables or writing to an installed addon.
 
 Run `python -m unittest discover -s tests -p "test_*.py" -v` to check the glow's transparent edges, texture packaging, release validation, channel selection, ZIP verification and upload recovery offline. These tests use simulated GitHub and CurseForge responses.
 
 | Suite | Scope |
 | --- | --- |
 | `tests/adapter.lua` | Questie readiness, safe cache reads, missing capability handling, sparse objectives, locale-independent identity, required and optional prerequisites, surnames and restricted values |
+| `tests/announcements.lua` | Fresh party counters, missing credit, changed roster, channel restrictions, message length and disabling the integration |
 | `tests/blizzardpins.lua` | WoW Quest Objectives, independent switches, personal markers, multiple sites, hand-in, estimated areas, map zoom, focus, OpenMap projection and cleanup |
 | `tests/compatibility.lua` | Four-part hotfixes, unfamiliar or missing version metadata, late Questie availability, stale callbacks, single registration and optional DaylightUI media |
 | `tests/config.lua` | Questie Party tab and Blizzard category, migration, cross-menu updates, optional DaylightUI loading, previews, disabled controls and actions |
@@ -39,7 +40,7 @@ Run `python -m unittest discover -s tests -p "test_*.py" -v` to check the glow's
 
 Actual typography, input, combat restrictions and multiplayer timing still require a live client.
 
-Run `python tools/test.py --questie "path/to/Interface/AddOns/Questie"` to also load a trusted Questie installation's tracker, level formatter, buttons, tooltips, nameplates and party map modules. This mode passed with Questie 12.21.0. The map fixture runs its spawn builders, map, frame pool and party renderer with a mock database and simulated widgets. It covers creature and object drops, multi-target kills, late party reports and untracking.
+Run `python tools/test.py --questie "path/to/Interface/AddOns/Questie"` to also load a trusted Questie installation's tracker, level formatter, buttons, tooltips, nameplates, announcements and party map modules. This mode passed with Questie 12.21.0. The announcement fixture captures Questie's chat calls locally to check formatting, duplicate suppression and social settings. The map fixture runs its spawn builders, map, frame pool and party renderer with a mock database and simulated widgets. It covers creature and object drops, multi-target kills, late party reports and untracking.
 
 The Questie fixture also pauses a native quest unload after its first batch, switches off QT's extra markers, draws another quest and resumes the original unload. This reproduced the loss of unrelated icons on alpha 29. Alpha 30 preserved every new native frame and its data. The fixture checks both map switches, frame levels, minimap opacity and cleanup with mixed ownership.
 
@@ -47,9 +48,11 @@ Run `python tools/test.py --daylight "path/to/DaylightUI"` with a trusted Daylig
 
 In the reproduction, one shared quest was tracked under a folded zone, another was untracked, two were personal and one belonged only to a teammate. Alpha 28 hid the tracker group and appended just the teammate's quest below both zones. Alpha 29 showed one tracked party quest and all three at the top of the journal, while the personal log count remained 4/25.
 
-`python tools/package.py` validates both manifests and reads every entry back. Running it twice against unchanged files should give the same SHA-256 hash. The ZIP contains 32 files under `QuestieTogether/` and three under `QuestieTogether_DaylightUI/`. Do not bundle Questie, QuestieDB, DaylightUI, development files or saved variables.
+`python tools/package.py` validates both manifests and reads every entry back. Running it twice against unchanged files should give the same SHA-256 hash. The ZIP contains 33 files under `QuestieTogether/` and three under `QuestieTogether_DaylightUI/`. Do not bundle Questie, QuestieDB, DaylightUI, development files or saved variables.
 
 ## Live acceptance matrix
+
+For party chat, test with a willing teammate. Enable Questie's party objective announcements and `/qtg announce on`. Finish **Rotflesh Mushroom** at 8/8 with a friend at 4/8. Verify one message with **Party 12/16 via Questie Together** and an intact quest link. Repeat on a different objective after `/qtg announce off` to verify Questie's original text. With Questie's group announcements off, neither addon should post.
 
 **All checks below are pending.** Use a test party with three consenting players. Record the game build, Questie and QuestieDB versions, optional UI versions, roster, UI scale and observed results. Capture Lua errors and a screenshot of any incorrect progress. Use fictional labels or redact character names before sharing reports.
 

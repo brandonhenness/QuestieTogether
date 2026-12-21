@@ -393,7 +393,7 @@ function ns:Status(id)
     if self.active and (self.settings.autoShare or self.settings.autoAccept) and self.Exchange.status then
         self:Print("Automatic sharing  ·  " .. self.Exchange.status)
     end
-    for _, name in ipairs({"PartyFocus", "PartyLocation", "Priority", "PartyPins", "BlizzardPins", "MapProgress", "NativeMapTooltip", "DaylightJournal", "MapLog", "Nameplates", "Tracker", "QuestieRows", "Alerts", "Config"}) do
+    for _, name in ipairs({"PartyFocus", "PartyLocation", "Priority", "PartyPins", "BlizzardPins", "MapProgress", "NativeMapTooltip", "DaylightJournal", "MapLog", "Nameplates", "Tracker", "QuestieRows", "Alerts", "Announcements", "Config"}) do
         local component = self[name]
         if component and component.lastError then self:Print(name .. "  ·  " .. component.lastError) end
     end
@@ -409,6 +409,7 @@ end
 
 local function questieReady()
     ns.ready = true
+    if ns.Announcements then ns.Announcements:Refresh() end
     ns:UpdateRoster()
 end
 

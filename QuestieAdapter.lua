@@ -311,6 +311,18 @@ local function partyProgress(id, expected)
     return byGUID
 end
 
+-- Questie's announcement can precede our next log scan. Match the current
+-- objective sequence to a single fresh party tooltip, including our own row.
+function Adapter:CurrentPartyObjectives(id, index, required)
+    local raw = read(C_QuestLog and C_QuestLog.GetQuestObjectives, id)
+    if not readable(raw) then return end
+    local expected = objectives(raw)
+    local obj = expected[index]
+    if not obj or obj.need ~= required or obj.have ~= required
+        or (obj.kind ~= "item" and obj.kind ~= "monster") then return end
+    return partyProgress(id, expected)
+end
+
 local function report(raw, localQuest)
     local list, counted = objectives(raw, true), false
     local expected = localQuest and localQuest.objectives

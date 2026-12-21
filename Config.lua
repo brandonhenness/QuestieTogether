@@ -3,7 +3,7 @@ local Config = {}
 ns.Config = Config
 local defaults = {
     enabled = true, partySection = true, keepFinishedChains = true, localPartyQuests = true, nearby = true, inline = true, focus = true,
-    toasts = true, personalProgress = true, nameplates = true, classMarks = true, completionChecks = true, partyPins = true,
+    toasts = true, personalProgress = true, announce = false, nameplates = true, classMarks = true, completionChecks = true, partyPins = true,
     priority = "catchup", syncPin = true, shareTurnIns = true, autoShare = false, autoAccept = false,
 }
 local legend, hints = {}, {}
@@ -45,6 +45,9 @@ local options = {
     {"toasts", "Show Progress Notifications", "Show contributions, completed quests and share requests. Move the sample in HUD Edit Mode or DaylightUI's Unlock Frames. Right-click it to reset."},
     {"personalProgress", "Show Personal Progress",
         "Show your own bar and count below Party. A green check appears beside each completed count. Turning this off keeps the party bar, its check and contributor highlights."},
+    {"announce", "Add Party Progress to Questie Announcements",
+        "Questie's party objective announcements must be on. In a regular party, add verified progress to the same message, " ..
+        "such as \"Party 12/16 via Questie Together\". No extra messages are sent."},
     {"priority", "Quest Priority", "Choose which party goals come first at similar distances and difficulty. Quests a teammate is too low to accept move down until they reach the minimum level. Pin a quest to do it now.",
         {{"catchup", "Catch up on earlier steps"}, {"shared", "Shared by everyone first"}}},
     {"nameplates", "Color Nameplate and Target Icons", nameplateHint},
@@ -138,7 +141,7 @@ local actions = {
 local sections = {
     {label = "Party quests", keys = {"enabled"}},
     {label = "Tracker and map", keys = {"partySection", "keepFinishedChains", "localPartyQuests", "nearby", "inline", "focus", "syncPin", "priority", "nameplates", "classMarks", "completionChecks", "partyPins"}},
-    {label = "Notifications", keys = {"toasts", "personalProgress", "test", "move", "reset"}},
+    {label = "Notifications", keys = {"toasts", "personalProgress", "test", "move", "reset", "announce"}},
     {label = "Quest sharing", keys = {"shareTurnIns", "autoShare", "autoAccept", "stop"}},
     {label = "Party tools", keys = {"quests", "preview", "refresh", "status"}},
 }
@@ -188,7 +191,8 @@ local function partyPage()
         else
             control.enabled = optionPredicate(key)
             if key == "partySection" or key == "keepFinishedChains" or key == "localPartyQuests" or key == "nearby"
-                or key == "classMarks" or key == "completionChecks" or key == "partyPins" or key == "shareTurnIns" or key == "syncPin" then
+                or key == "classMarks" or key == "completionChecks" or key == "partyPins" or key == "shareTurnIns"
+                or key == "syncPin" or key == "announce" then
                 control.width = "full"
             elseif key == "nameplates" then
                 control.width = "full"
@@ -247,6 +251,10 @@ function Config:Set(key, value, source)
     elseif key == "toasts" and not value then ns.Alerts:Reset()
     elseif key == "personalProgress" then ns.Alerts:RefreshProgress() end
     if key == "enabled" or key == "toasts" then ns.Alerts:RefreshPlacement() end
+    if (key == "enabled" or key == "announce") and ns.Announcements then
+        local hint = ns.Announcements:Refresh()
+        if key == "announce" and value and hint then ns:Print(hint) end
+    end
     if key == "autoAccept" and value and ns.Sharing:QuestieAccepts() then
         ns:Print("Questie's auto-accept is enabled. Questie will handle offers.")
     end
@@ -406,6 +414,6 @@ function Config:Command(message)
         ns:Print(cmd .. " " .. arg)
     else
         ns:Print("/qtg  ·  options  ·  preview  ·  toast [mine|kill|complete|finish|ready]  ·  move  ·  reset  ·  status [quest ID]  ·  resync  ·  priority catchup|shared  ·  nearby on|off")
-        ns:Print("share <quest ID>  ·  stop  ·  enabled|autoshare|autoaccept|toasts|section|inline|focus|nameplates on|off")
+        ns:Print("share <quest ID>  ·  stop  ·  enabled|autoshare|autoaccept|toasts|section|inline|focus|nameplates|announce on|off")
     end
 end

@@ -14,7 +14,7 @@ from lupa.lua51 import LuaRuntime
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--questie", type=Path, help="Also test tracker, map and nameplate integration with a trusted Questie addon directory")
+    parser.add_argument("--questie", type=Path, help="Also test tracker, map, nameplate and announcement integration with a trusted Questie addon directory")
     parser.add_argument("--daylight", type=Path, action="append", default=[],
                         help="Test with a trusted DaylightUI source checkout. Repeat to check multiple versions.")
     options = parser.parse_args()
@@ -61,7 +61,10 @@ def main() -> None:
         plates = LuaRuntime()
         plates.globals().QuestieNameplateSource = (host / "QuestieNameplate.lua").as_posix()
         plates.eval("dofile")("tools/nameplate_fixture.lua")
-        print("Passed local Questie tracker, tooltip, grouping, map and nameplate checks")
+        announce = LuaRuntime()
+        announce.globals().QuestieAnnounceSource = (host / "QuestieAnnounce.lua").as_posix()
+        announce.eval("dofile")("tools/announce_fixture.lua")
+        print("Passed local Questie tracker, tooltip, grouping, map, nameplate and announcement checks")
     for daylight in checkouts:
         print(f"Checking DaylightUI with simulated WoW frames in {daylight}", flush=True)
         tracker = LuaRuntime()

@@ -60,7 +60,7 @@ function Goals.CountComplete(have, need)
         and need > 0 and have >= need and have < math.huge
 end
 
-local function summarize(row, index)
+function Goals.Summarize(row, index)
     local result = {index = index, finished = 0, values = {}}
     local n, total, minimum, who, tied = row.holders - row.unreported, 0, math.huge, nil, false
     result.reporting = n
@@ -172,7 +172,7 @@ local function makeRow(id, members, adapter)
     row.all = row.holders == #members and not row.partial
     local main
     for i = 1, slots do
-        local o = summarize(row, i)
+        local o = Goals.Summarize(row, i)
         row.objectives[i] = o
         -- A missed kill stays visible even if an earlier item objective is unfinished.
         if not main or (main.complete and not o.complete) or (o.incomplete and o.laggard) or

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.26 · December 20, 2026
+
+- Added **Add Party Progress to Questie Announcements**, off by default. Use `/qtg announce on` to include a count like **Party 12/16 via Questie Together** in Questie's existing party message when you finish a shared objective.
+- Questie controls when to announce. QT leaves the message alone if WoW can't verify everyone's progress or the extra text won't fit.
+
 ## 0.1.0-beta.25 · December 20, 2026
 
 - Fixed missing sword and bag icons on nameplates and the target frame when only a teammate running Questie reports an unfinished objective. This also works if you turned in the quest before grouping. A gray glow and a question mark indicate unverified progress.
