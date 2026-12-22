@@ -91,6 +91,11 @@ function mods.QuestieTracker:Update()
     column = mods.QuestSection.HasVisibleQuestItems(ids, details)
     mods.QuestSection.Draw(ids, details)
 end
+-- Questie 12.22 queues zone button redraws. As with the combat queue
+-- above, run the update immediately so the checks see the redrawn rows.
+function mods.QuestieTracker.QueueUpdate()
+    mods.QuestieTracker:Update()
+end
 local function check(expected)
     assert(not ns.QuestieRows.lastError, ns.QuestieRows.lastError)
     local visible = {}

@@ -95,15 +95,14 @@ local function partyCount(o)
     return color(o.countComplete and GREEN or objectiveColor(o.have, o.need), o.count)
 end
 
-local function personalName(p, index, label)
-    label = label or p.name
+local function personalName(p, index)
     local member = ns.members[index]
     if member and not ns.preview and UnitClass and RAID_CLASS_COLORS then
         local ok, _, token = pcall(UnitClass, member.unit)
         local class = ok and not (issecretvalue and issecretvalue(token)) and token and RAID_CLASS_COLORS[token]
-        if class and class.colorStr then return color("|c" .. class.colorStr, label) end
+        if class and class.colorStr then return color("|c" .. class.colorStr, p.name) end
     end
-    return color(WHITE, label)
+    return color(WHITE, p.name)
 end
 
 local function suggested()
@@ -120,34 +119,34 @@ end
 
 -- Questie already shows personal credit. Give the next line one job, and
 -- leave the per-player fractions and completion ratio in the tooltip/menu.
-local function progress(row, o, hue, hidden)
+local function progress(row, o, hidden)
     if not o then
         if row.ready then return color(GREEN, "Party ready") end
-        if row.finished > 0 then return color(hue, row.finished .. " of " .. row.holders .. " ready") end
+        if row.finished > 0 then return color(SILVER, row.finished .. " of " .. row.holders .. " ready") end
         return
     end
     local reporting = o.reporting or row.holders
     if o.count and o.kind == "item" then
         local partial = reporting < row.holders or (row.partial and reporting < #row.players)
         local label = partial and (reporting .. " players  ") or "Party total "
-        return color(hue, label) .. partyCount(o)
+        return color(SILVER, label) .. partyCount(o)
     end
     if o.kind == "monster" and o.finished > 0 and reporting - o.finished > 1 then
-        return color(hue, (reporting - o.finished) .. " players still need kills")
+        return color(SILVER, (reporting - o.finished) .. " players still need kills")
     end
     if o.laggard and o.remaining and (o.kind == "monster" or o.incomplete) then
         local need = o.laggard == "You" and " need " or " needs "
         local unit = ""
         if hidden and o.kind == "monster" then unit = o.remaining == 1 and " kill" or " kills" end
-        return color(hue, o.laggard .. need .. o.remaining .. " more" .. unit)
+        return color(SILVER, o.laggard .. need .. o.remaining .. " more" .. unit)
     end
     if o.kind == "monster" then
         if o.complete and not row.partial then return color(GREEN, "All " .. row.holders .. " done") end
         -- Repeating 3/5 under a personal 3/5 adds no information.
         if o.inStep and not row.partial then return end
-        return color(hue, "Party progress ") .. partyCount(o)
+        return color(SILVER, "Party progress ") .. partyCount(o)
     end
-    if not o.incomplete then return color(o.countComplete and GREEN or hue, o.finished .. " of " .. reporting .. " done") end
+    if not o.incomplete then return color(o.countComplete and GREEN or SILVER, o.finished .. " of " .. reporting .. " done") end
 end
 
 local function sharedWith(row)
@@ -238,7 +237,7 @@ function ns:PartyText(row, index, suppressCatchup)
         elseif not row.mine and not row.shared then
             detail = peerStep(row, o, focus)
         else
-            detail = progress(row, o, focus and not note and YELLOW or SILVER, index == nil and not self.preview)
+            detail = progress(row, o, index == nil and not self.preview)
         end
     end
     if self.settings.inline and detail and (row.partial or (o and o.incomplete and o.laggard)) then
@@ -246,7 +245,7 @@ function ns:PartyText(row, index, suppressCatchup)
     end
     if note and detail then return note .. color(SILVER, "  ·  ") .. detail end
     if note or detail then return note or detail end
-    if focus then return color(YELLOW, "Next for party") end
+    if focus and not index then return color(YELLOW, "Next for party") end
 end
 
 function ns:SampleText(row)
@@ -334,11 +333,8 @@ local function addChain(tip, row)
     end
 end
 
--- Counters belong to the objective above the names. A single column of
--- fractions per player is hard to match back to the right objective.
-local function counterLine(tip, label, value, hue, each)
+local function counterLine(tip, label, value, hue)
     local count = color(hue, value)
-    if each then count = color(SILVER, each .. " each  ·  ") .. count end
     if #label > 36 or label:find("\n", 1, true) then
         -- Double lines cannot wrap. Keep a long label with its counter.
         tip:AddLine(count .. "   " .. label, .93, .93, .93, true)
@@ -349,90 +345,13 @@ local function counterLine(tip, label, value, hue, each)
     end
 end
 
--- Keep names intact everywhere outside crowded tooltip lists. Count UTF-8
--- characters before adding colors, so an ellipsis never splits a character.
-local function characters(text)
-    local _, n = text:gsub("[^\128-\191]", "")
-    return n
-end
-
-local function shortNames(row)
-    local names, used = {}, {}
-    for i, p in ipairs(row.players) do
-        local first = p.name:match("^%S+") or p.name
-        if #first > 10 and characters(first) > 10 then
-            local starts = first:gmatch("()[^\128-\191]")
-            for _ = 1, 9 do starts() end
-            first = first:sub(1, starts() - 1) .. "…"
-        end
-        names[i] = first
-        used[first] = (used[first] or 0) + 1
-    end
-    -- Include ready players in the collision check. A first name must
-    -- identify one person even as the list of unfinished players changes.
-    for i, name in ipairs(names) do
-        if used[name] > 1 then names[i] = row.players[i].name end
-    end
-    return names
-end
-
-local function unfinished(row, o)
-    local pending, each = {}, nil
-    if not row.shared or o.complete or o.inStep then return pending end
-    for i, p in ipairs(row.players) do
-        local v = o.values[p.key]
-        local obj = p.quest and p.quest.objectives[o.index]
-        if v and not p.quest.ready and not (obj and obj.done) and (not v.have or v.have < v.need) then
-            pending[#pending + 1] = {index = i, value = v}
-            if #pending == 1 then each = o.count and v.have and v.text
-            elseif each ~= v.text then each = nil end
-        end
-    end
-    if #pending > 1 and (o.kind == "item" or each == o.count) then pending.each = each end
-    return pending
-end
-
--- Only combine lists when every objective has the same unfinished players
--- and each of those players has the same count on that particular objective.
-local function commonList(row, lists)
-    if row.partial or #lists < 2 or not lists[1].each then return end
-    local first = lists[1]
-    for i = 2, #lists do
-        local other = lists[i]
-        if not other.each or #other ~= #first then return end
-        for j, entry in ipairs(other) do
-            if entry.index ~= first[j].index then return end
-        end
-    end
-    return first
-end
-
--- Break long lists between players so a count stays with its name.
-local function addNames(tip, row, pending, names)
-    local parts, width = {}, 0
-    local function flush()
-        tip:AddLine("   " .. table.concat(parts, ",  "), .75, .75, .75, true)
-        parts, width = {}, 0
-    end
-    for _, entry in ipairs(pending) do
-        local i = entry.index
-        local name = names[i]
-        local suffix = pending.each and "" or " " .. entry.value.text
-        local size = characters(name) + #suffix
-        if width > 0 and width + size > 36 then flush() end
-        parts[#parts + 1] = personalName(row.players[i], i, name) .. suffix
-        width = width + size + 3
-    end
-    flush()
-end
-
-local function addObjective(tip, row, o, pending, names, common)
+-- Keep the roster in the same order under every objective, including
+-- players with equal counts and players who already have credit.
+local function addObjective(tip, row, o, names)
     if o.count then
         local partial = o.reporting < row.holders
         local hue = (o.countComplete or o.complete) and GREEN or partial and SILVER or objectiveColor(o.have, o.need)
-        -- Kill progress already shows the shared minimum. Item progress
-        -- is a party sum, so retain the individual quota next to it.
-        counterLine(tip, o.label, o.count .. (partial and " *" or ""), hue, o.kind == "item" and pending.each)
+        counterLine(tip, o.label, o.count .. (partial and " *" or ""), hue)
     elseif not row.shared then
         -- A single player can have a usable counter for a quest event
         -- even when that event has no meaningful party total.
@@ -444,17 +363,19 @@ local function addObjective(tip, row, o, pending, names, common)
         counterLine(tip, o.label, o.finished .. "/" .. o.reporting .. " done",
             (o.countComplete or o.complete) and GREEN or WHITE)
     end
-    if common or #pending == 0 then return end
-    if #pending == 1 and pending[1].value.have then
-        local who, v = pending[1], pending[1].value
-        local name = personalName(row.players[who.index], who.index)
-        local detail = name .. (who.index == 1 and " need " or " needs ") .. (v.need - v.have)
-        if not o.count or (o.kind == "item" and v.need > 1) then
-            detail = detail .. "  (" .. v.text .. ")"
+    if not row.shared then return end
+    for i, p in ipairs(row.players) do
+        local v = o.values[p.key]
+        if v then
+            local name = names[i]
+            local count = color(v.done and GREEN or SILVER, v.text)
+            if tip.AddDoubleLine then
+                tip:AddDoubleLine("   " .. name, count, .75, .75, .75, 1, 1, 1)
+            else
+                -- Single-column hosts can still align counts at the left edge.
+                tip:AddLine("   " .. count .. "   " .. name, .75, .75, .75, false)
+            end
         end
-        tip:AddLine("   " .. detail, .75, .75, .75, true)
-    else
-        addNames(tip, row, pending, names)
     end
 end
 
@@ -468,18 +389,13 @@ local function addSummary(tip, row, mode)
         tip:AddLine("   " .. row.explanation, .93, .93, .93, true)
     end
     if not nativeProgress and showObjectives(row) then
-        local lists, names = {}
-        for i, o in ipairs(row.objectives) do
-            lists[i] = unfinished(row, o)
-            if #lists[i] > 0 and not names then names = shortNames(row) end
+        local names = {}
+        if row.shared then
+            for i, p in ipairs(row.players) do
+                if p.quest then names[i] = personalName(p, i) end
+            end
         end
-        local common = commonList(row, lists)
-        for i, o in ipairs(row.objectives) do addObjective(tip, row, o, lists[i], names, common) end
-        if common then
-            local label = #lists == 2 and "Still need both objectives" or "Still need all " .. #lists .. " objectives"
-            tip:AddLine(label, 1, .82, 0)
-            addNames(tip, row, common, names)
-        end
+        for _, o in ipairs(row.objectives) do addObjective(tip, row, o, names) end
     elseif singleReporter then
         -- Membership alone is not a party count. Label the local counters
         -- instead of leaving a row of fractions with no objective names.
@@ -530,14 +446,12 @@ local function partyBody(tip, row)
             tip:AddLine("   " .. playerLine(p, row), .93, .93, .93, true)
         end
     elseif not row.explanation and row.main and showObjectives(row) then
-        if row.mine and row.shared then
-            tip:AddLine(ns:IsPriority(row) and "Next for the party" or "Party progress", 1, .82, 0)
+        if row.shared then
+            tip:AddLine(row.mine and ns:IsPriority(row) and "Next for the party" or "Party progress", 1, .82, 0)
         elseif not row.mine then
-            local holders = {}
             for i, p in ipairs(row.players) do
-                if p.quest then holders[#holders + 1] = personalName(p, i) end
+                if p.quest then tip:AddLine(personalName(p, i), .93, .93, .93) end
             end
-            tip:AddLine(table.concat(holders, ", "), .93, .93, .93, true)
         end
     end
     addSummary(tip, row, "standalone")

@@ -178,43 +178,61 @@ end
 local function plainText(text)
     return text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", " "):match("^%s*(.-)%s*$")
 end
-local function checkShared(scoutDone)
+local function checkShared(totals, readyName)
     assert(tip:IsShown() and tip:GetOwner() == line and tip:GetLeftLine(1):GetText() == title)
-    assert(#tip.original == 8 and tip.original[8] == Questie:Colorize("(Shift + Left Click: Share Quest)"))
-    local rows = {}
+    local shortcut = tip.original[#tip.original]
+    assert(shortcut == Questie:Colorize("(Shift + Left Click: Share Quest)") and lineText(tip:NumLines()) == shortcut)
+    local rows, indices = {}, {}
     for i = 2, tip:NumLines() - 1 do
-        local text = lineText(i)
-        local plain = plainText(text)
-        if plain == "Mira Moss needs 1" then assert(text:find("|cFFFF7C0AMira Moss|r", 1, true)) end
-        if plain == "You need 1" then assert(text:find("|cFFAAD372You|r", 1, true)) end
+        local plain = plainText(lineText(i))
         if plain ~= "" and plain ~= "Next for the party" and plain ~= "Party progress" then
             rows[#rows + 1] = plain
+            indices[#rows] = i
         end
     end
-    local function checkRow(i, expected)
-        assert(rows[i] == expected, table.concat(rows, "\n"))
+    local dump = table.concat(rows, "\n")
+    local n = 1
+    for j, total in ipairs(totals) do
+        local label = ns.members[1].quests[quest.Id].objectives[j].label
+        assert(rows[n] == label .. " " .. total, dump)
+        n = n + 1
+        -- All holders keep a row under each objective, even at full credit.
+        for i, member in ipairs(ns.members) do
+            local name = i == 1 and "You" or member.name
+            local color = Questie:GetClassColor(i == 1 and "HUNTER" or "DRUID")
+            local obj = member.quests[quest.Id].objectives[j]
+            local count = obj.have .. "/" .. obj.need
+            local index = assert(indices[n], dump)
+            local left, right = tip:GetLeftLine(index):GetText(), tip:GetRightLine(index)
+            assert(left:find(color .. name .. "|r", 1, true), dump)
+            if tip.AddDoubleLine then
+                assert(plainText(left) == name and right and plainText(right:GetText()) == count, dump)
+            else
+                assert(not right and rows[n] == count .. " " .. name, dump)
+            end
+            n = n + 1
+        end
     end
-    checkRow(1, labels[1] .. (scoutDone and " 2/2" or " 1/2"))
-    if not scoutDone then checkRow(2, "Mira Moss needs 1") end
-    local runner = scoutDone and 2 or 3
-    checkRow(runner, labels[2] .. " 1/2")
-    checkRow(runner + 1, "You need 1")
-    checkRow(runner + 2, labels[3] .. " 0/2")
-    assert(#rows == runner + 2 and tip:GetLeftLine(tip:NumLines()):GetText() == tip.original[8])
+    if readyName then
+        assert(rows[n] and rows[n]:find(readyName, 1, true) and rows[n]:find("Ready to turn in", 1, true), dump)
+        n = n + 1
+    end
+    assert(#rows == n - 1, dump)
 end
 sharedRows()
 mods.TrackerQuestTooltip.Show(line)
-checkShared(false)
+assert(#tip.original == 8)
+checkShared({"1/2", "1/2", "0/2"})
 local scout = ns.members[2].quests[quest.Id].objectives[1]
 scout.have, scout.done = 1, true
 sharedRows()
 refresh()
 tip:Show()
-checkShared(true)
+checkShared({"2/2", "1/2", "0/2"})
 local doubleLine = tip.AddDoubleLine
 tip.AddDoubleLine = nil
 refresh()
-checkShared(true)
+checkShared({"2/2", "1/2", "0/2"})
 tip.AddDoubleLine = doubleLine
 ns.active = false
 refresh()
@@ -239,37 +257,16 @@ for i, name in ipairs({"Rowan Vale", "Xarathos Dreadmoor", "Lactose Boss", "Dora
             objective("item", "Dragonmaw Dispatch", 1),
         }}}}
 end
-local function checkMaw(progressed)
-    local rows = {}
-    for i = 1, tip:NumLines() do rows[i] = lineText(i) end
-    local text = table.concat(rows, "\n")
-    local plain = plainText(text)
-    assert(rows[1] == title and rows[#rows] == Questie:Colorize("(Shift + Left Click: Share Quest)"), text)
-    for _, expected in ipairs({"Dragonmaw Saboteur slain 0/2", "Dragonmaw Warder slain 0/4",
-            "Dragonmaw Dispatch", "0/1 each", "1/5", "Zsin Derella", "Ready to turn in"}) do
-        assert(plain:find(expected, 1, true), text)
-    end
-    for i, name in ipairs({"You", "Xarathos", "Lactose", "Dorandan", "Zsin Derella"}) do
-        local color = Questie:GetClassColor(i == 1 and "HUNTER" or "DRUID")
-        assert(text:find(color .. name .. "|r", 1, true), text)
-        local _, count = plain:gsub(name, "")
-        if not progressed or i == 5 then assert(count == 1, text) end
-    end
-    if progressed then
-        assert(plain:find("Xarathos 1/2", 1, true), text)
-    else
-        assert(not plain:find("1/2", 1, true), text)
-    end
-end
 sharedRows()
 mods.TrackerQuestTooltip.Show(line)
 assert(table.concat(tip.original, "\n"):find("Xarathos Dreadmoor", 1, true))
-checkMaw(false)
+checkShared({"0/2", "0/4", "1/5"}, "Zsin Derella")
 ns.members[2].quests[quest.Id].objectives[1].have = 1
 sharedRows()
 refresh()
 tip:Show()
-checkMaw(true)
+assert(table.concat(tip.original, "\n"):find("1/2 Dragonmaw Saboteur slain", 1, true))
+checkShared({"0/2", "0/4", "1/5"}, "Zsin Derella")
 mods.TrackerQuestTooltip.Hide(line)
 
 -- Compare Questie's five actual rendered lines to QT's inline count using
@@ -304,6 +301,6 @@ mods.TrackerQuestTooltip.Show(line)
 assert(#tip.original == 7)
 for i = 2, 6 do assert(tip.original[i]:find(i == 6 and "2/10 Serpentbloom" or "0/10 Serpentbloom", 1, true)) end
 assert(ns:PartyText(ns.byID[962], 1):find("2/50", 1, true))
-assert(lineText(3):find("2/50", 1, true))
+checkShared({"2/50"})
 mods.TrackerQuestTooltip.Hide(line)
 print("Questie tracker party tooltip order and refresh passed")

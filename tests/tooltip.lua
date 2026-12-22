@@ -64,15 +64,27 @@ local function tooltip()
     return tip
 end
 
--- The party map pin. No raw player count vectors or duplicate done ratios.
+-- Check the two columns separately. Each player's number belongs on the
+-- same line, with no word wrapping or other names in the left column.
+local function playerRow(tip, index, name, count)
+    assert(plain(tip.lines[index]) == "   " .. name, tip.lines[index])
+    assert(not tip.wrap[index] and plain(tip.counts[index]) == count, tip.counts[index])
+end
+
+-- The party map pin shows individual credit even for tied and finished goals.
 GameTooltip = tooltip()
 local map = GameTooltip
 ns:ShowTooltip({}, refresh())
-assert(#map.lines == 6 and plain(map.lines[1]) == title and map.lines[2] == "Next for the party")
+assert(#map.lines == 11 and plain(map.lines[1]) == title and map.lines[2] == "Next for the party")
 assert(map.lines[3] == "Warsong Scout Update" and map.counts[3] == "|cFF28FF282/2|r")
-assert(map.lines[4] == "Warsong Runner Update" and plain(map.counts[4]) == "1/2")
-assert(plain(map.lines[5]) == "   You need 1")
-assert(map.lines[6] == "Warsong Outrider Update" and plain(map.counts[6]) == "0/2")
+playerRow(map, 4, "You", "1/1")
+playerRow(map, 5, "Mira Moss", "1/1")
+assert(map.lines[6] == "Warsong Runner Update" and plain(map.counts[6]) == "1/2")
+playerRow(map, 7, "You", "0/1")
+playerRow(map, 8, "Mira Moss", "1/1")
+assert(map.lines[9] == "Warsong Outrider Update" and plain(map.counts[9]) == "0/2")
+playerRow(map, 10, "You", "0/1")
+playerRow(map, 11, "Mira Moss", "0/1")
 
 -- Questie tracker prior to the other player's first pickup.
 local tip = tooltip()
@@ -98,9 +110,10 @@ local function paint(change)
     if change then assert(table.concat(tip.lines, "\n") == before, "unexpected rewrite or duplicate summary") end
 end
 paint()
-assert(#tip.lines == 8 and tip.lines[8] == shortcut)
-assert(plain(tip.lines[4]) == "   Mira Moss needs 1" and plain(tip.lines[6]) == "   You need 1")
-assert(plain(tip.counts[3]) == "1/2" and plain(tip.counts[5]) == "1/2" and plain(tip.counts[7]) == "0/2")
+assert(#tip.lines == 12 and tip.lines[12] == shortcut)
+playerRow(tip, 5, "Mira Moss", "0/1")
+playerRow(tip, 7, "You", "0/1")
+assert(plain(tip.counts[3]) == "1/2" and plain(tip.counts[6]) == "1/2" and plain(tip.counts[9]) == "0/2")
 paint(function() tip.lines[3] = tip.lines[3]:gsub("0/1", "1/1") end)
 paint(function() tip.lines[3] = tip.lines[3]:gsub("Mira Moss", "Somebody Else") end)
 paint(function() tip:AddLine("Additional addon text") end)
@@ -135,13 +148,16 @@ local function event(done) return {{kind = "other", label = "Take Silverwing Out
 member(1, "Me", event(true))
 member(2, "Mira", event(false))
 ns:ShowTooltip({}, refresh())
-assert(plain(map.counts[3]) == "1/2 done" and plain(map.lines[4]):find("Mira ?", 1, true))
+assert(plain(map.counts[3]) == "1/2 done")
+playerRow(map, 4, "You", "Done")
+playerRow(map, 5, "Mira", "?")
 member(2, "Mira", event(true))
 ns:ShowTooltip({}, refresh())
-assert(map.counts[3] == "|cFF28FF282/2 done|r" and #map.lines == 3)
+assert(map.counts[3] == "|cFF28FF282/2 done|r" and #map.lines == 5)
+playerRow(map, 5, "Mira", "Done")
 for _, m in ipairs(ns.members) do m.quests[id].ready = true end
 ns:ShowTooltip({}, refresh())
-assert(map.lines[2] == "Party ready to turn in" and #map.lines == 3)
+assert(map.lines[2] == "Party ready to turn in" and #map.lines == 5)
 ns.members[1].quests = {}
 member(2, "Mira", {{kind = "other", label = "Explored", have = 3, need = 6}})
 ns:ShowTooltip({}, refresh())
@@ -155,10 +171,11 @@ for i, name in ipairs({"Me", "Mira", "Kai", "Rowan", "Ellen"}) do
 end
 ns:ShowTooltip({}, refresh())
 assert(map.lines[3] == "Chickens slain" and plain(map.counts[3]) == "3/5")
-local behind = plain(map.lines[4])
-assert(behind:find("Mira 3/5") and behind:find("Kai 3/5") and behind:find("Ellen 4/5"))
-assert(not behind:find("You") and not behind:find("Rowan") and map.wrap[4])
-assert(map.wrap[5] and plain(map.lines[5]) == "5/15   " .. long and #map.lines == 5)
+for i, name in ipairs({"You", "Mira", "Kai", "Rowan", "Ellen"}) do
+    playerRow(map, 3 + i, name, ({"5/5", "3/5", "3/5", "5/5", "4/5"})[i])
+    playerRow(map, 9 + i, name, "1/3")
+end
+assert(map.wrap[9] and plain(map.lines[9]) == "5/15   " .. long and #map.lines == 14)
 ns.members[5].quests[id] = {source = "membership", objectives = {}}
 ns:ShowTooltip({}, refresh())
 assert(plain(map.counts[3]) == "3/5 *")
@@ -185,47 +202,53 @@ local function render()
     ns:ShowTooltip({}, row)
     return plain(table.concat(map.lines, "\n")), row
 end
-local compact, row = render()
-assert(#map.lines == 8 and map.lines[6] == "Still need all 3 objectives")
-assert(plain(map.counts[3]) == "0/2" and plain(map.counts[4]) == "0/4")
-assert(plain(map.counts[5]) == "0/1 each  ·  1/5")
-assert(plain(map.lines[7]) == "   You,  Xarathos,  Lactose,  Dorandan")
-assert(plain(map.lines[8]) == "   Zsin Derella  ·  Ready to turn in")
-assert(row.players[2].name == "Xarathos Dreadmoor" and not compact:find("Dreadmoor"))
-assert(row.main == row.objectives[2] and ns:PartyText(row, 1) == "|cFFC0C0C04 players still need kills|r")
-assert(ns:PartyText(row, 2) == "|cFFFFFF004 players still need kills|r")
+local _, row = render()
+assert(#map.lines == 21 and map.lines[2] == "Next for the party")
+local function checkMaw()
+    for j, total in ipairs({"0/2", "0/4", "1/5"}) do
+        local header = 3 + (j - 1) * 6
+        assert(plain(map.counts[header]) == total)
+        for i, m in ipairs(ns.members) do
+            local o = m.quests[id].objectives[j]
+            playerRow(map, header + i, i == 1 and "You" or m.name, o.have .. "/" .. o.need)
+            local hue = o.have == o.need and "|cFF28FF28" or "|cFFC0C0C0"
+            assert(map.counts[header + i]:sub(1, 10) == hue)
+        end
+    end
+    assert(plain(map.lines[21]) == "   Zsin Derella  ·  Ready to turn in")
+end
+checkMaw()
+
+-- The suggestion applies to the quest. Both progress lines stay neutral,
+-- even when the tracker hides the primary objective below a folded title.
+local silver = "|cFFC0C0C04 players still need kills|r"
+assert(row.main == row.objectives[2] and ns:PartyText(row, 1) == silver)
+assert(ns:PartyText(row, 2) == silver and ns:PartyText(row) == silver)
+assert(ns:PartyText(row, 3):find("|cFFC0C0C0Party total ", 1, true))
+row.requested = "Mira"
+assert(ns:PartyText(row, 2) == "|cFFFFFF00Mira asked to share|r|cFFC0C0C0  ·  |r" .. silver)
+row.requested = nil
 ns.settings.focus = false
-assert(ns:PartyText(row, 1) == ns:PartyText(row, 2))
+assert(ns:PartyText(row, 1) == silver and ns:PartyText(row, 2) == silver)
 ns.settings.focus = true
 
--- A different counter or a different roster breaks the shared list.
+-- A player catching up, tied names and non-ASCII names keep their own cells.
 member(2, "Xarathos Dreadmoor", maw(1, 0, 0))
-local mixed = render()
-assert(not mixed:find("Still need all", 1, true))
-assert(mixed:find("You 0/2") and mixed:find("Xarathos 1/2") and mixed:find("Dorandan 0/2"))
-member(2, "Xarathos Dreadmoor", maw(2, 0, 0))
-member(3, "Lactose Boss", maw(0, 4, 1))
-assert(not render():find("Still need all", 1, true))
-assert(not plain(map.lines[4]):find("Xarathos") and plain(map.lines[6]):find("Xarathos"))
+render()
+checkMaw()
+member(2, "Zsin Frost", maw(2, 0, 0))
+member(3, "Éléonôréäzz Dreadmoor", maw(0, 4, 0))
+render()
+checkMaw()
 
--- A shared first name (even with the ready player) and two names that
--- shorten to the same prefix must remain distinguishable.
-member(2, "Zsin Frost", maw(0, 0, 0))
-member(3, "ABCDEFGHIJX Ash", maw(0, 0, 0))
-member(4, "ABCDEFGHIJY Oak", maw(0, 0, 0))
-local same = render()
-assert(same:find("Zsin Frost") and same:find("Zsin Derella") and same:find("ABCDEFGHIJX") and same:find("ABCDEFGHIJY"))
-member(2, "Éléonôréäzz Dreadmoor", maw(1, 0, 0))
-local unicode = render()
-assert(unicode:find("Éléonôréä… 1/2", 1, true), unicode)
-assert(not unicode:find("\n%s*%d+/"), "orphaned count")
-
--- Unknown or cached reports cannot establish a common party list.
 member(2, "Mira Frost", maw(0, 0, 0))
 ns.members[2].quests[id].source = "questie"
-local partial = render()
-assert(not partial:find("Still need all") and partial:find("Counts reported by Questie"))
+assert(render():find("Counts reported by Questie"))
+playerRow(map, 5, "Mira Frost", "0/2")
 ns.members[2].quests[id].source = nil
 map.AddDoubleLine = nil
-assert(render():find("Dragonmaw Dispatch   0/1 each  ·  1/5", 1, true))
-print("Compact tracker and map tooltips passed")
+render()
+assert(plain(map.lines[15]) == "Dragonmaw Dispatch   1/5")
+assert(plain(map.lines[16]) == "   0/1   You" and plain(map.lines[17]) == "   0/1   Mira Frost")
+assert(plain(map.lines[20]) == "   1/1   Zsin Derella" and not map.wrap[20])
+print("Aligned tracker and map tooltip player rows passed")

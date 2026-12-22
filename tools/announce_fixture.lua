@@ -66,7 +66,13 @@ local function complete(qt, settings, simulation)
     Questie = {IsForever = true, Debug = noop, db = {profile = readOnly}}
     function Questie:Print(text) printed[#printed + 1] = text end
     local modules = {
-        QuestieCompat = {IsQuestSequenced = no, AddMessageEventFilter = noop},
+        QuestieCompat = {IsQuestSequenced = no, AddMessageEventFilter = noop,
+            -- Questie 12.22 routes announcements through this helper.
+            SendPlayerChat = function(text, channel)
+                if C_ChatInfo.InChatMessagingLockdown() then return false end
+                capture(text, channel)
+                return true
+            end},
         TaintWatch = {Note = noop}, QuestieDB = {}, Sounds = {},
         QuestieLink = {GetNativeQuestLinkStringById = function(q) assert(q == id) return link end,
             GetQuestHyperLink = function(_, q) assert(q == id) return localLink end},

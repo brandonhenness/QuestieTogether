@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.34 · December 22, 2026
+
+- Party tooltips now show one row per player under each shared objective. Full names appear on the left and individual counts line up on the right. Players stay in the same order, even when their counts match or they finish.
+- Removed the yellow highlight from individual objective progress lines. The tooltip still identifies the suggested quest, and completed counts stay green.
+
 ## 0.1.0-beta.33 · December 22, 2026
 
 This release includes the compact party tooltips from local build 32. See [what changed since Beta 31](docs/beta.33.md).

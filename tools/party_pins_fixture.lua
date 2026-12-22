@@ -132,7 +132,7 @@ local mods = {
         GetSpawnDistance = function(a, b) return math.abs(a[1] - b[1]) end,
     },
     HBD = {GetWorldCoordinatesFromZone = function(_, x, y) return x, y, 0 end},
-    QuestieDBMIntegration = {RegisterHudQuestIcon = noop, UnregisterHudQuestIcon = noop},
+    QuestieDBMIntegration = {private = {hudEnabled = false}, RegisterHudQuestIcon = noop, UnregisterHudQuestIcon = noop},
     QuestieWaypoints = {RemoveOwner = noop, OwnerChanged = noop},
     HBDPins = hbd, MapIconTooltip = {Show = noop},
     MapDrawQueue = {PushWorld = queue, PushMinimap = queue},
