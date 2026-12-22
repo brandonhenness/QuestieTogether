@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-beta.35 · December 22, 2026
+
+- Fixed repeated **Next for party** and progress lines when ForeverQuestTint marks a quest in Questie's tracker. The infinity marker stays beside the quest title.
+
 ## 0.1.0-beta.34 · December 22, 2026
 
 - Party tooltips now show one row per player under each shared objective. Full names appear on the left and individual counts line up on the right. Players stay in the same order, even when their counts match or they finish.

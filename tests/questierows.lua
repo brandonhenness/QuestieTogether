@@ -21,7 +21,7 @@ local function makeLabel(text)
     function label:GetStringHeight()
         local lines = 0
         for part in self.text:gmatch("[^\n]+") do
-            part = part:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+            part = part:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "*")
             lines = lines + math.ceil(#part * 6 / self.width)
         end
         return 12 * lines
@@ -67,7 +67,7 @@ function ns:Module(name) return modules[name] end
 function ns:QueueLayout() queued = queued + 1 end
 function ns:PartyText(row, index)
     if not self.settings.inline then
-        if self.settings.focus and not index then return "Next" end
+        if self.settings.focus and not index then return "|cFFFFFF00Next for party|r" end
         return
     end
     local o = row.objectives[index] or row.main
@@ -167,6 +167,80 @@ assert(title.label.text:find("Next") and not title.label.text:find("Mira"))
 ns.settings.focus = false
 draw(0)
 assert(title.label.text == nativeTitle)
+
+-- ForeverQuestTint hooks SetText on Questie's own labels. It treats a
+-- change to its last marked text as a new title, even for multiline text.
+do
+    local name = "|cFF00FF00[31D] Changing Tastes|r"
+    local hint = "|r\n|cFFFFFF00Next for party|r"
+    local icon = "|TInterface\\AddOns\\ForeverQuestTint\\Media\\Infinity.tga:8:13|t"
+    local prefix, suffix = "", " " .. icon
+    local original = title.label
+    local label = makeLabel(name)
+    title.label = label
+    local setText = label.SetText
+    function label:SetFormattedText(fmt, ...) setText(self, fmt:format(...)) end
+    local function tint()
+        local text = label:GetText()
+        local base = text == label.fqtMarked and label.fqtBase or text
+        label.fqtBase, label.fqtMarked = base, prefix .. base .. suffix
+        if text ~= label.fqtMarked then setText(label, label.fqtMarked) end
+    end
+    local function setMarkedText(self, text)
+        setText(self, text)
+        tint()
+    end
+    ns.settings.focus = true
+    label.SetText = setMarkedText
+    label:SetText(name)
+    draw(1)
+    local writes, height = label.writes, title.height
+    for _ = 1, 50 do draw(1) end
+    assert(label.text == name .. suffix .. hint, "Keep one hint and the marker beside the title")
+    assert(label.writes == writes and title.height == height and label.height == 25)
+
+    -- Changing the marker rescans visible titles even without a Questie redraw.
+    prefix, suffix = "|cff99e6f2+|r ", ""
+    tint()
+    draw(1)
+    assert(label.text == prefix .. name .. hint)
+    ns.settings.inline = true
+    draw(1)
+    assert(label.text == prefix .. name .. "|r\n|cFFEEEEEEMira needs 1 more|r")
+    hooks.HideUnusedLines()
+    assert(label.text == prefix .. name and label.height == 12 and title.height == 16)
+    assert(label.fqtBase == name)
+
+    combat = true
+    draw(0)
+    assert(label.text == prefix .. name and label.fqtBase == name)
+    combat = false
+    label:SetText("New title 50%")
+    draw(1)
+    assert(label.text:find(prefix .. "New title 50%|r\n", 1, true) == 1)
+    label:SetText("Newer title")
+    rows:Hide()
+    assert(label.text == prefix .. "Newer title")
+
+    -- The marker can also arrive after the first hint, before a refresh or hide.
+    ns.settings.inline = false
+    for _, refresh in ipairs({true, false}) do
+        label.SetText, label.fqtBase, label.fqtMarked = setText, nil, nil
+        label:SetText(name)
+        draw(1)
+        label.SetText = setMarkedText
+        tint()
+        if refresh then
+            draw(1)
+            assert(label.text == prefix .. name .. hint)
+        end
+        rows:Hide()
+        assert(label.text == prefix .. name and label.fqtBase == name)
+    end
+    title.label = original
+    ns.settings.focus = false
+end
+
 -- A pin belongs to the grouped title, independent of inline notes,
 -- suggestions and the objective fold. The line pool can reuse it at once.
 local pins = {}

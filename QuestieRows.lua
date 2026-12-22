@@ -250,11 +250,29 @@ local function owns(line, record)
     return record and record.quest == line.Quest and record.mode == line.mode and record.label == line.label
 end
 
+-- ForeverQuestTint hooks SetText and remembers both the original and marked
+-- title. Only trust that pair while the label still shows its exact output.
+local function readLabel(line)
+    local label = line.label
+    local text = plain(label:GetText())
+    if line.mode == "quest" and text and text == plain(label.fqtMarked) then
+        local base = plain(label.fqtBase)
+        if type(base) == "string" then return text, base end
+    end
+    return text
+end
+
+local function restoreText(record)
+    -- Let the hook apply the current marker once to Questie's original title.
+    record.label:SetText(record.unmarked or record.native)
+end
+
 local function restore(line, record)
     applied[line] = nil
     if not owns(line, record) then return false end
     local label = record.label
-    if record.rendered and plain(label:GetText()) == record.rendered then label:SetText(record.native) end
+    local current, unmarked = readLabel(line)
+    if record.rendered and (current == record.rendered or unmarked == record.rendered) then restoreText(record) end
     if not record.expanded then return false end
     if locked() then
         -- A second Hide or Refresh after PLAYER_REGEN_ENABLED releases space.
@@ -293,17 +311,22 @@ end
 local function decorate(line, suffix, used)
     if not suffix or suffix == "" then return false end
     local label = line.label
-    local current = plain(label:GetText())
+    local current, unmarked = readLabel(line)
     local width = plain(label:GetWidth())
     if not current or current == "" or not width or width < 1 then return false end
     local record = applied[line]
     if not owns(line, record) then
         record = {quest = line.Quest, mode = line.mode, label = label,
             baseLabel = label:GetHeight(), baseLine = line:GetHeight()}
+    elseif unmarked and unmarked == record.rendered then
+        -- A late hook or settings rescan marked the entire label, party
+        -- note included. Rebuild the title before adding the current note.
+        restoreText(record)
+        current, unmarked = readLabel(line)
+        if not current or current == "" then return false end
     end
     -- UpdateQuestLines can write fresh personal counters without a full draw.
-    if current ~= record.rendered then record.native = current end
-    local base = record.native .. "|r"
+    if current ~= record.rendered then record.native, record.unmarked = current, unmarked end
     local inCombat = locked()
     used[line], applied[line] = true, record
     if record.rendered == current and record.suffix == suffix and record.width == width
@@ -312,10 +335,16 @@ local function decorate(line, suffix, used)
 
     -- Keep personal credit on the native line at every tracker width. A
     -- deliberate break needs measuring even when both lines fit horizontally.
-    record.rendered = base .. "\n" .. suffix
-    label:SetText(record.rendered)
+    record.rendered = record.native .. "|r\n" .. suffix
+    if record.unmarked and label.SetFormattedText then
+        -- The title already has its marker. Keep the combined text out of
+        -- ForeverQuestTint's SetText hook so it won't mark the party note.
+        label:SetFormattedText("%s", record.rendered)
+    else
+        label:SetText(record.rendered)
+    end
     if inCombat and (not record.expanded or not label.IsTruncated or label:IsTruncated()) then
-        label:SetText(record.native)
+        restoreText(record)
         return false
     end
     record.suffix, record.width, record.inCombat = suffix, width, inCombat
