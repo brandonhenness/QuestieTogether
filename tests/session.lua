@@ -816,6 +816,65 @@ do
     assert(not ns.active and not next(ns.byID) and #queue == 0)
 end
 
+-- Changing Tastes. The healer has no QT. Inside a dungeon their last
+-- numeric report can be replaced by a single status line from WoW.
+do
+    local id, title, item = 95697, "Changing Tastes", "Thicket Raptor Meat"
+    local healer
+    function IsInInstance() return true, "party" end
+    function C_QuestLog.GetInfo(i) if i == 1 then return {questID=id, title=title} end end
+    function C_QuestLog.GetQuestObjectives()
+        return {{type="item", numFulfilled=4, numRequired=4, finished=true, text=item}}
+    end
+    function C_QuestLog.IsComplete(qid) return qid == id end
+    function C_QuestLog.IsOnQuest(qid) return qid == id end
+    comms.remoteQuestLogs = {}
+    C_TooltipInfo = {GetQuestPartyProgress = function(qid)
+        assert(qid == id)
+        return {lines={{type=1, guid=UnitGUID("party4")}, healer}}
+    end}
+    QUEST_PROGRESS_TOOLTIP_QUEST_ON_QUEST = "Quête en cours"
+    for _, finish in ipairs({
+        {type=2, completed=true, leftText="Ready to turn in"},
+        {type=2, leftText=QUEST_PROGRESS_TOOLTIP_QUEST_ON_QUEST},
+        {type=2}, -- A missing counter alone cannot establish the last pickup.
+    }) do
+        local before = count
+        healer = {type=2, numFulfilled=2, numRequired=4}
+        grouped = true
+        fire("GROUP_ROSTER_UPDATE")
+        for i = 1, 3 do packet(GetUnitName("party" .. i), "1:950:1:1:1:95697,1,4.4.4") end
+        advance(.5)
+        assert(ns.byID[id].main.count == "18/20" and ns.byID[id].players[5].source == "native")
+        healer.numFulfilled = 3
+        fire("UNIT_QUEST_LOG_CHANGED", "party4")
+        advance(3)
+        local f = assert(visibleToast(title, "19/20"))
+        assert(f.personalLabel.text == "4/4" and count == before + 1)
+        -- The localized status arrives just after an empty read. There is
+        -- no further quest event, so the one follow-up read must find it.
+        local delayed = finish.leftText == QUEST_PROGRESS_TOOLTIP_QUEST_ON_QUEST
+        healer = delayed and {type=2} or finish
+        fire("UNIT_QUEST_LOG_CHANGED", "party4")
+        if delayed then advance(.4) healer = finish end
+        advance(3)
+        assert(not ns.byID[id].ready and ns.byID[id].holders == 4)
+        if finish.leftText then
+            assert(visibleToast(title, "20/20 *") == f)
+            assert(f.card.reportedComplete and f.card.previous == 19 and f.card.objective == item)
+            assert(f.badge.shown and f.badge.text == "+1" and f.personalLabel.text == "4/4")
+        end
+        fire("UNIT_QUEST_LOG_CHANGED", "party4")
+        advance(4)
+        assert(count == before + (finish.leftText and 2 or 1), "missing, duplicate or unconfirmed final pickup")
+        grouped = false
+        fire("GROUP_ROSTER_UPDATE")
+        advance(3)
+        assert(not visibleToast() and not ns.active and #queue == 0)
+    end
+    QUEST_PROGRESS_TOOLTIP_QUEST_ON_QUEST = nil
+end
+
 -- Vorsha in a five-player pickup group. Two QT reports, one Questie
 -- membership with a spurious 0/0 completion flag and two unreadable logs.
 -- Run real quest scans and protocol messages through to the displayed card.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.0-beta.33 · December 22, 2026
+
+This release includes the compact party tooltips from local build 32. See [what changed since Beta 31](docs/beta.33.md).
+
+- Fixed missing final pickup notifications on single-item quests such as **Changing Tastes** when a teammate without QT finishes. If WoW replaces the last counter with a completion line or Questie supplies the final count, the toast can now show `20/20 *` and **+1**. This does not send a chat message or mark the party ready.
+- If a pickup also makes everyone ready to turn in, the party bar finishes at the item total. A separate readiness notification still counts players.
+
+## 0.1.0-beta.32 · Local build
+
+- Tracker and party map tooltips list teammates once when the same players need every objective and their counts match. When progress differs, each objective shows who still needs it.
+- Lists use short names and an ellipsis for long first names. If two names would look alike, QT keeps both full names. Right-click the quest and open **Party progress** to see everyone's full name and counts.
+
 ## 0.1.0-beta.31 · December 21, 2026
 
 This release includes local builds 27 through 30. See [what changed since Beta 26](docs/beta.31.md).

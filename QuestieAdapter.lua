@@ -268,10 +268,21 @@ function Adapter:TurnInNPC(id)
     if type(name) == "string" and name ~= "" then return name end
 end
 
+-- Forever sometimes replaces the last counter with the single row Questie
+-- renders as "Quest Complete!". Only pass this signal to local notifications.
+local function finishLine(line)
+    if issecretvalue and (issecretvalue(line.numFulfilled) or issecretvalue(line.numRequired)
+        or issecretvalue(line.completed) or issecretvalue(line.leftText)) then return false end
+    if type(line.leftText) ~= "string" or line.leftText == QUEST_PROGRESS_TOOLTIP_QUEST_NOT_ON_QUEST then return false end
+    if (line.numFulfilled ~= nil or line.numRequired ~= nil)
+        and not (line.numFulfilled == 0 and line.numRequired == 0) then return false end
+    return line.completed == true or (line.completed == nil and line.leftText == QUEST_PROGRESS_TOOLTIP_QUEST_ON_QUEST)
+end
+
 -- Use the same Blizzard party progress as Questie's Forever tracker hover.
 -- Only the roster GUID identifies a player. The localized name, objective
 -- text and "On quest" row cannot establish counts or turn-in readiness.
-local function partyProgress(id, expected)
+local function partyProgress(id, expected, cache)
     local types = Enum and Enum.TooltipDataLineType
     if not types or not types.QuestPlayer or not types.QuestObjective or not expected[1] then return end
     -- A missing quota cannot pass the full-sequence check below.
@@ -302,7 +313,9 @@ local function partyProgress(id, expected)
         elseif kind == types.QuestObjective and list then
             local obj = expected[#list + 1]
             local have, need = count(line.numFulfilled), count(line.numRequired)
-            if not obj or not have or not need or need == 0 or need ~= obj.need then
+            if cache and #expected == 1 and #list == 0 and not list.finish and obj.kind == "item" and finishLine(line) then
+                list.finish = true
+            elseif list.finish or not obj or not have or not need or need == 0 or need ~= obj.need then
                 list.invalid = true
                 list = nil
             else
@@ -313,6 +326,11 @@ local function partyProgress(id, expected)
     -- A compacted list can shift objective 2 into slot 1 even if the quotas
     -- are the same. Require the entire sequence to line up with the local log.
     for guid, rows in pairs(byGUID) do
+        if rows.finish and not rows.invalid then
+            cache.itemFinishes = cache.itemFinishes or {}
+            cache.itemFinishes[id] = cache.itemFinishes[id] or {}
+            cache.itemFinishes[id][guid] = true
+        end
         if rows.invalid or #rows ~= #expected then byGUID[guid] = nil end
     end
     return byGUID
@@ -360,7 +378,7 @@ function Adapter:NativeQuests(member, mine, cache, snapshot, turnedIn)
     for id, quest in pairs(mine) do
         if not (snapshot and snapshot[id] or turnedIn and turnedIn[id]) then
             if cache[id] == nil then
-                cache[id] = read(partyProgress, id, quest.objectives) or false
+                cache[id] = read(partyProgress, id, quest.objectives, cache) or false
             end
             local list = cache[id] and cache[id][guid]
             if list then

@@ -428,6 +428,53 @@ for _, source in ipairs({"live", "native"}) do
     end
 end
 
+-- The last player without QT may lose their WoW counter briefly before
+-- Questie supplies the final item. Match only one missing pickup.
+do
+    local function last(n, source)
+        local group = progress(meat, 6, n)
+        local player = group[2]
+        player.status, player.complete = "questie", false
+        if source == "membership" then
+            player.quests[10] = {source = source, objectives = {}}
+        else
+            player.quests[10].source, player.quests[10].ready = source, false
+        end
+        return group
+    end
+    for _, source in ipairs({"membership", "questie", "native"}) do
+        reset(last(5, "native"))
+        update(last(source == "native" and 6 or 5, source))
+        tick(.3)
+        update(last(6, "questie"))
+        tick(1)
+        tick(3)
+        assert(#toasts == 1 and toasts[1].count == "12/12 *" and toasts[1].gain == 1)
+        assert(toasts[1].previous == 11 and not toasts[1].localCredit)
+    end
+    reset(last(5, "native"))
+    update(last(5, "membership"))
+    tick(4)
+    update(last(6, "questie"))
+    tick(2)
+    assert(#toasts == 0, "resuming a lost report cannot award old loot")
+    reset(last(5, "native"))
+    update(last(6, "questie"))
+    update(last(5, "native"))
+    tick(2)
+    assert(#toasts == 0, "a corrected report must cancel the completion")
+    reset(last(4, "native"))
+    update(last(6, "questie"))
+    tick(2)
+    assert(#toasts == 0, "a source change with two missing pickups is ambiguous")
+    reset(last(5, "native"))
+    local other = last(6, "questie")
+    other[2].key = "New-Realm"
+    update(other)
+    tick(2)
+    assert(#toasts == 0, "a replacement player cannot complete the prior player's objective")
+end
+
 -- The two numeric counters can also arrive before either objective flag.
 -- A distinct readiness update after the card expires should still appear.
 reset(hearts(0, 0))

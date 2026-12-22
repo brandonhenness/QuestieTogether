@@ -4,7 +4,7 @@ local combat = true
 local itemID, lookups, sequenced, restricted = 47, 0, false, {}
 local modules = {
     QuestieDB = {GetQuest = function(id)
-        assert(id == 50 or id == 94968 or id == 962)
+        assert(id == 50 or id == 94968 or id == 95697 or id == 962)
         lookups = lookups + 1
         return {Id = id, ObjectiveData = {{Type = "item", Id = itemID}}}
     end},
@@ -701,6 +701,56 @@ local function dualProgress(themed)
     completion(f, 7, true)
     assert(f.check.shown and value(f) == 1 and f.count.color[2] > f.count.color[1])
     layout(f, "dual")
+
+    -- Changing Tastes. Four players have finished. The healer's last meat
+    -- either arrives with readiness or via Questie after WoW drops the count.
+    local function tastes(healer, cached)
+        local members = {}
+        for i = 1, 5 do
+            local n = i == 5 and healer or 4
+            local source = i == 5 and cached and (n == 4 and "questie" or "native") or nil
+            local q = {title = "Changing Tastes", source = source, ready = not source and n == 4,
+                objectives = {{kind = "item", label = "Thicket Raptor Meat", need = 4, have = n, done = n == 4}}}
+            members[i] = {key = "key" .. i, name = i == 5 and "Healer" or "Player " .. i,
+                unit = i == 1 and "player" or "party" .. (i - 1), status = source and "questie" or "live",
+                complete = not source, quests = {[95697] = q}}
+        end
+        ns.members = members
+        local _, rows = ns.Goals.Build(members, {Parents = function() return {} end}, "shared")
+        alerts:Compare(ns.byID, rows)
+        ns.byID = rows
+    end
+    for _, cached in ipairs({false, true}) do
+        reset()
+        tastes(2, cached)
+        tastes(3, cached)
+        f = nextCard()
+        assert(f.count.text == "19/20" and f.card.note == "Healer +1" and f.personalLabel.text == "4/4")
+        assert(f.objective.text == "Thicket Raptor Meat" and f.check.shown and not f.partyCheck.shown)
+        tastes(4, cached)
+        f = nextCard()
+        local card = f.card
+        assert(f.count.text == (cached and "20/20 *" or "20/20"), "Changing Tastes stopped at " .. f.count.text)
+        assert(card.previous == 19 and card.have == 20 and card.need == 20)
+        assert(f.personalLabel.text == "4/4" and card.personal.previous == 4 and not card.localCredit)
+        assert(not f.justDone and not f.pulse.shown and f.duration == 5)
+        if cached then
+            assert(card.kind == "item" and card.reportedComplete and not card.complete and not ns.byID[95697].ready)
+        else
+            assert(card.kind == "ready" and ns.byID[95697].ready)
+        end
+        advance(.23)
+        if themed then assert(f.still and f.bar.value == 1) else advancing(f, false, 19/20, 1) end
+        effectsOff(f.personalFX)
+        checkmark(f, true, 16, false)
+        advance(.8)
+        completion(f, 1, true)
+        assert((themed and f.bar.value or fraction(f)) == 1 and value(f) == 1)
+        checkmark(f, false, 16, false)
+        layout(f, "dual")
+        tastes(4, cached)
+        assert(nextCard().card == card, "Repeated final meat pickup notification")
+    end
     reset()
     report("item", 16, 15)
     report("item", 16, 16)

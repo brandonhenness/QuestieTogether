@@ -165,4 +165,67 @@ assert(plain(map.counts[3]) == "3/5 *")
 local text = plain(table.concat(map.lines, "\n"))
 assert(text:find("4/12 %*") and text:find("Ellen  ·  On quest  ·  No counts", 1, true))
 assert(not text:find("Ellen 0/") and text:find("only players with counts"))
+
+-- Open the Maw. One person has finished, and the other four have the
+-- same credit on all three objectives. Only the item adds up across them.
+title = "Open the Maw"
+local function maw(a, b, c)
+    return {
+        {kind = "monster", label = "Dragonmaw Saboteur slain", have = a, need = 2},
+        {kind = "monster", label = "Dragonmaw Warder slain", have = b, need = 4},
+        {kind = "item", label = "Dragonmaw Dispatch", have = c, need = 1},
+    }
+end
+for i, name in ipairs({"Me", "Xarathos Dreadmoor", "Lactose Boss", "Dorandan Darkrage", "Zsin Derella"}) do
+    member(i, name, i == 5 and maw(2, 4, 1) or maw(0, 0, 0))
+end
+ns.members[5].quests[id].ready = true
+local function render()
+    local row = refresh()
+    ns:ShowTooltip({}, row)
+    return plain(table.concat(map.lines, "\n")), row
+end
+local compact, row = render()
+assert(#map.lines == 8 and map.lines[6] == "Still need all 3 objectives")
+assert(plain(map.counts[3]) == "0/2" and plain(map.counts[4]) == "0/4")
+assert(plain(map.counts[5]) == "0/1 each  ·  1/5")
+assert(plain(map.lines[7]) == "   You,  Xarathos,  Lactose,  Dorandan")
+assert(plain(map.lines[8]) == "   Zsin Derella  ·  Ready to turn in")
+assert(row.players[2].name == "Xarathos Dreadmoor" and not compact:find("Dreadmoor"))
+assert(row.main == row.objectives[2] and ns:PartyText(row, 1) == "|cFFC0C0C04 players still need kills|r")
+assert(ns:PartyText(row, 2) == "|cFFFFFF004 players still need kills|r")
+ns.settings.focus = false
+assert(ns:PartyText(row, 1) == ns:PartyText(row, 2))
+ns.settings.focus = true
+
+-- A different counter or a different roster breaks the shared list.
+member(2, "Xarathos Dreadmoor", maw(1, 0, 0))
+local mixed = render()
+assert(not mixed:find("Still need all", 1, true))
+assert(mixed:find("You 0/2") and mixed:find("Xarathos 1/2") and mixed:find("Dorandan 0/2"))
+member(2, "Xarathos Dreadmoor", maw(2, 0, 0))
+member(3, "Lactose Boss", maw(0, 4, 1))
+assert(not render():find("Still need all", 1, true))
+assert(not plain(map.lines[4]):find("Xarathos") and plain(map.lines[6]):find("Xarathos"))
+
+-- A shared first name (even with the ready player) and two names that
+-- shorten to the same prefix must remain distinguishable.
+member(2, "Zsin Frost", maw(0, 0, 0))
+member(3, "ABCDEFGHIJX Ash", maw(0, 0, 0))
+member(4, "ABCDEFGHIJY Oak", maw(0, 0, 0))
+local same = render()
+assert(same:find("Zsin Frost") and same:find("Zsin Derella") and same:find("ABCDEFGHIJX") and same:find("ABCDEFGHIJY"))
+member(2, "Éléonôréäzz Dreadmoor", maw(1, 0, 0))
+local unicode = render()
+assert(unicode:find("Éléonôréä… 1/2", 1, true), unicode)
+assert(not unicode:find("\n%s*%d+/"), "orphaned count")
+
+-- Unknown or cached reports cannot establish a common party list.
+member(2, "Mira Frost", maw(0, 0, 0))
+ns.members[2].quests[id].source = "questie"
+local partial = render()
+assert(not partial:find("Still need all") and partial:find("Counts reported by Questie"))
+ns.members[2].quests[id].source = nil
+map.AddDoubleLine = nil
+assert(render():find("Dragonmaw Dispatch   0/1 each  ·  1/5", 1, true))
 print("Compact tracker and map tooltips passed")

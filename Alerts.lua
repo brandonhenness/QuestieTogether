@@ -2,17 +2,17 @@ local addon, ns = ...
 local Alerts = {}
 ns.Alerts = Alerts
 local queue, pending, nextToast = {}, {}, 0
-local recentFinal = {}
-local SUCCESS_DURATION = 5
+local recentFinal, awaitingItem = {}, {}
+local SUCCESS_DURATION, ITEM_WAIT = 5, 3
 
 function Alerts:Reset()
     queue, pending, nextToast = {}, {}, 0
-    recentFinal = {}
+    recentFinal, awaitingItem = {}, {}
     if ns.HideToast then ns:HideToast(true) end
 end
 
--- An increase must belong to the same people on the same objective. Switching
--- sources, rejoining, and losing a participant are silent baseline changes.
+-- An increase must belong to the same people on the same objective. Only
+-- lastPickup below can follow an item across two different report sources.
 local function comparable(a, b)
     if not a or a.holders ~= b.holders or #a.players ~= #b.players then return false end
     if not b.shared and (b.mine or b.outOfArea or a.outOfArea) then return false end
@@ -37,10 +37,60 @@ local function gain(a, b)
     if before and after and need == target and a.kind == b.kind then return after - before end
 end
 
+-- A player without QT can go from a native 3/4 to Questie's 4/4, or
+-- to a single completion row without numbers. Follow only the last
+-- missing pickup on a single item quest. Everyone else must be unchanged.
+local function lastPickup(prior, row, finishes)
+    if not prior or not prior.mine or not prior.shared or prior.unreported > 0 or #prior.objectives ~= 1
+        or not row or #row.objectives ~= 1 or #prior.players ~= #row.players then return end
+    local old, new = prior.objectives[1], row.objectives[1]
+    if old.kind ~= "item" or old.have + 1 ~= old.need then return end
+    local index
+    for i, p in ipairs(prior.players) do
+        local q = row.players[i]
+        if p.key ~= q.key or p.turnedIn ~= q.turnedIn then return end
+        local v = old.values[p.key]
+        if v and v.have < v.need then
+            if i == 1 or p.source ~= "native" or p.status ~= "questie" then return end
+            index = i
+        elseif p.source ~= q.source or p.status ~= q.status or (not p.quest) ~= (not q.quest)
+            or (v and gain(v, new.values[p.key]) ~= 0) then return end
+    end
+    if not index then return end
+    local p = row.players[index]
+    local before, after = old.values[p.key], new.values[p.key]
+    if after then
+        local delta = gain(before, after)
+        if delta == 1 and new.complete and new.need == old.need then return row end
+        if delta ~= 0 or p.source ~= "questie" then return end
+    elseif p.quest and p.source ~= "membership" then return end
+    if p.status ~= "questie" and p.status ~= "waiting" then return end
+
+    local member = ns.members and ns.members[index]
+    local marked = finishes and finishes[row.id]
+    if not (marked and member and member.key == p.key and marked[member.guid]) then
+        return false -- Wait briefly for the matching numeric report.
+    end
+
+    -- Keep the inferred total local to this notification. The tracker,
+    -- party chat and turn-in rules still see the original quest reports.
+    local report = {id = row.id, title = row.title, mine = true, partial = true,
+        holders = prior.holders, unreported = 0, players = {}}
+    for i, player in ipairs(prior.players) do report.players[i] = player end
+    local item = {kind = "item", have = before.need, need = before.need, done = true}
+    report.players[index] = {key = p.key, name = p.name, quest = {objectives = {item}}}
+    report.objectives = {ns.Goals.Summarize(report, 1)}
+    return report
+end
+
 local function collect(row, o, prior)
     local old = prior.objectives[o.index]
     if not old or old.kind ~= o.kind or old.need ~= o.need or old.incomplete or o.incomplete then return end
     local key = row.id .. "." .. o.index
+    -- A delayed Questie packet can confirm a pickup already reported by
+    -- the condensed WoW row. It is still only one item.
+    if pending[key] and pending[key].baseline then return end
+    if recentFinal[row.id] and o.kind == "item" and o.complete and #row.objectives == 1 then return end
     for _, p in ipairs(row.players) do
         local delta = gain(old.values[p.key], o.values[p.key])
         if delta and delta > 0 then
@@ -57,10 +107,15 @@ local function collect(row, o, prior)
             end
         end
     end
+    return pending[key]
 end
 
-local function stillValid(event, previous, current)
+local function stillValid(event, previous, current, finishes)
     local a, b = previous[event.id], current[event.id]
+    if event.baseline then
+        event.report = lastPickup(event.baseline, b, finishes)
+        return event.report
+    end
     if not b or not comparable(a, b) then return false end
     if not event.index then return b.ready end
     local old, new = a.objectives[event.index], b.objectives[event.index]
@@ -82,7 +137,7 @@ local function allObjectivesComplete(row)
     return true
 end
 
-function Alerts:Compare(previous, current)
+function Alerts:Compare(previous, current, finishes)
     if not ns.settings.toasts then return end
     for id, expires in pairs(recentFinal) do
         local row = current[id]
@@ -91,14 +146,40 @@ function Alerts:Compare(previous, current)
     end
     for i = #queue, 1, -1 do
         local e = queue[i]
-        if not stillValid(e, previous, current) then
+        if not stillValid(e, previous, current, finishes) then
             if e.key then pending[e.key] = nil end
             table.remove(queue, i)
         end
     end
+    local waiting = {}
     for id, row in pairs(current) do
         local prior = previous[id]
-        if comparable(prior, row) then
+        local same = comparable(prior, row)
+        local gap = awaitingItem[id]
+        if gap and GetTime() >= gap.expires then gap = nil end
+        -- Follow the last native pickup through the batching window even
+        -- when WoW supplies the full counter first and removes it a tick later.
+        local item = row.objectives[1]
+        local report, baseline
+        if gap or not same or (item and item.kind == "item" and item.complete) then
+            baseline = gap and gap.row or prior
+            report = lastPickup(baseline, row, finishes)
+            if report == false then
+                waiting[id] = gap or {row = baseline, expires = GetTime() + ITEM_WAIT}
+                -- WoW can drop the numeric row a frame before supplying
+                -- its replacement. One fresh read covers a missed event.
+                if not gap and C_Timer and C_Timer.After then
+                    local check = waiting[id]
+                    C_Timer.After(.65, function()
+                        if awaitingItem[id] == check then ns:RequestRefresh() end
+                    end)
+                end
+            end
+        end
+        if report then
+            local event = collect(report, report.objectives[1], baseline)
+            if event then event.baseline, event.report = baseline, report end
+        elseif same then
             for _, o in ipairs(row.objectives) do collect(row, o, prior) end
             if row.ready and not prior.ready and not row.partial then
                 -- Promote the last credit instead of showing two completion toasts.
@@ -114,6 +195,7 @@ function Alerts:Compare(previous, current)
             end
         end
     end
+    awaitingItem = waiting
 end
 
 local function successCard(card)
@@ -169,6 +251,11 @@ local function notification(row, event)
             note = "", previous = event.previousReady, have = row.holders, need = row.holders,
             count = row.holders .. "/" .. row.holders}
         if o then
+            -- A pickup can also make the party ready. Finish the same
+            -- item bar (19/20 -> 20/20) instead of switching units to players.
+            if o.kind == "item" and o.complete then
+                card.previous, card.have, card.need, card.count = event.previous, o.have, o.need, o.count
+            end
             describeGain(card, row, event, o)
         elseif row.mine and row.main then
             -- Readiness can arrive without a new credit. Keep a confirmed
@@ -207,7 +294,7 @@ function Alerts:Tick()
     if not event or now < event.at or now < nextToast then return end
     table.remove(queue, 1)
     if event.key then pending[event.key] = nil end
-    local row = ns.byID[event.id]
+    local row = event.report or ns.byID[event.id]
     if not ns.settings.toasts or not row then return end
     local card = notification(row, event)
     if card then

@@ -76,6 +76,7 @@ local function readPeers(mine)
         m.quests, m.status, m.complete = quests, status, complete
         m.turnedIn = status == "live" and turnedIn or nil
     end
+    return cache.itemFinishes
 end
 
 -- The client may finish rebuilding its log without another quest event.
@@ -115,14 +116,14 @@ end
 
 local function refresh()
     pending = false
-    local pins = ns.pins
+    local pins, itemFinishes = ns.pins
     if ns.active then
         local me = ns.members[1]
         if scan or not me.quests then
             scan = false
             scanLog(me)
         end
-        readPeers(me.quests)
+        itemFinishes = readPeers(me.quests)
         if ns.settings.syncPin then pins = ns.Sync:ResolvePins() end
     elseif not ns.preview then return end
 
@@ -146,7 +147,7 @@ local function refresh()
         end
     end
     if ns.active then
-        ns.Alerts:Compare(old, ns.byID)
+        ns.Alerts:Compare(old, ns.byID, itemFinishes)
         if ns.PartyCompletions then ns.PartyCompletions:Compare(ns.byID) end
     end
     updateDisplays()

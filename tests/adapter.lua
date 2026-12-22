@@ -339,6 +339,35 @@ assert(adapter:Fallback(second, localLog, {}, direct) == direct and direct[30].r
 assert(calls == before, "never read over a direct report or confirmed turn-in")
 inside = false
 
+-- Forever's compact completion row is a notification hint only. It never
+-- creates an objective, grants readiness or bypasses protected fields.
+do
+    local expected = {[30] = {objectives = {{kind = "item", need = 4}}}}
+    local finish = {type = 8, leftText = "Ready to turn in", completed = true}
+    QUEST_PROGRESS_TOOLTIP_QUEST_ON_QUEST = "On quest"
+    QUEST_PROGRESS_TOOLTIP_QUEST_NOT_ON_QUEST = "Not on quest"
+    local function signal(...)
+        data = {lines = {player("P2"), ...}}
+        local cache = {}
+        local q = adapter:Fallback(second, expected, cache)[30]
+        assert(q.source == "membership" and not q.ready and not q.objectives[1])
+        return cache.itemFinishes and cache.itemFinishes[30]["P2"]
+    end
+    assert(signal(finish))
+    assert(signal({type = 8, leftText = "On quest"}))
+    assert(not signal({type = 8, leftText = "On quest", completed = false}))
+    assert(not signal({type = 8, leftText = "Not on quest", completed = true}))
+    assert(not signal({type = 8, leftText = secret, completed = true}))
+    assert(not signal({type = 8, leftText = "On quest", completed = secret}))
+    assert(not signal({type = 8, leftText = "On quest", numFulfilled = secret, completed = true}))
+    assert(not signal({type = 8, leftText = "On quest", numRequired = 4, completed = true}))
+    assert(not signal(finish, finish) and not signal(finish, objective(4, 4)))
+    assert(not signal(finish, player("P2"), finish))
+    expected[30].objectives[2] = {kind = "item", need = 4}
+    assert(not signal(finish))
+    QUEST_PROGRESS_TOOLTIP_QUEST_ON_QUEST, QUEST_PROGRESS_TOOLTIP_QUEST_NOT_ON_QUEST = nil, nil
+end
+
 -- Forever's tuple APIs yield first name and surname. Using the second return
 -- as a realm prevents the transport from recognizing bare "First Last" senders.
 local identities = {player = {"Ari", "Ash"}, party1 = {"Mira", "Vale"}, party2 = {"Mira", "Reed"}}
