@@ -25,6 +25,18 @@ function QuestieButtonsFixture(mods)
         "Tracker/LinePool/QuestFocusButton"}) do
         dofile(QuestieModules .. "/" .. path .. ".lua")
     end
+    -- Exercise the real text-only updates over the test's simulated buttons.
+    local pool = mods.TrackerLinePool
+    if pool and pool.UpdateQuestLines then
+        function tContains(list, value)
+            for _, item in ipairs(list) do if item == value then return true end end
+            return false
+        end
+        dofile(QuestieModules .. "/Tracker/LinePool/TrackerLinePool.lua")
+        pool.AddQuestLine = mods.TrackerLinePool.AddQuestLine
+        pool.UpdateQuestLines = mods.TrackerLinePool.UpdateQuestLines
+        mods.TrackerLinePool = pool
+    end
     -- Keep the test log and the tooltip fixture's own title, if supplied.
     tracker.GetColoredQuestName = tracker.GetColoredQuestName or mods.TrackerData.GetColoredQuestName
     mods.TrackerData = tracker

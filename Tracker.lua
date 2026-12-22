@@ -2,6 +2,7 @@ local addon, ns = ...
 local Tracker = {}
 ns.Tracker = Tracker
 local shown, status, queued, rendering = false, "Inactive", false, false
+local usingQuestie = false
 local watched = setmetatable({}, {__mode = "k"})
 
 -- Questie draws every local quest, including grouped party entries. Only
@@ -40,9 +41,18 @@ local function layoutChanged()
     if shown then ns:QueueLayout() end
 end
 
+-- Questie replaces objective text during progress updates and removes our
+-- notes to measure a full layout. Restore them before this frame is shown,
+-- even if a size change already queued a layout for the next frame.
+local function nativeRedraw()
+    if shown and usingQuestie and not rendering and ns.active then
+        Tracker:Refresh(ns.rows, true)
+    end
+end
+
 local function attachHooks(base, view)
     local tracker = ns:Module("QuestieTracker")
-    observe(tracker, "UpdateFormatting", false, layoutChanged)
+    observe(tracker, "UpdateFormatting", false, nativeRedraw)
     observe(tracker, "UpdateHeight", false, function()
         -- Questie just recalculated these from its own line pool. Do not
         -- subtract a previous reservation from freshly measured dimensions.
@@ -54,8 +64,13 @@ local function attachHooks(base, view)
         observe(f, "OnHide", true, layoutChanged)
         observe(f, "OnSizeChanged", true, layoutChanged)
     end
-    -- Mirror the host's fade timing without adding an animation ticker.
     local pool = ns:Module("TrackerLinePool")
+    observe(pool, "UpdateQuestLines", false, function(id)
+        if not shown or not ns.active or (issecretvalue and issecretvalue(id)) then return end
+        local row = ns.byID[id]
+        if row and row.mine and not row.outOfArea then nativeRedraw() end
+    end)
+    -- Mirror the host's fade timing without adding an animation ticker.
     local function syncAlpha(field, option)
         return function(value)
             buttonAlpha[field] = value
@@ -397,7 +412,7 @@ local function section(base, view, profile, rows, ids)
     return true
 end
 
-local function render(rows)
+local function selectTracker(rows)
     ns:ConnectMenus()
     -- A selected Daylight tracker may still be loading or missing a hook.
     -- Release Questie's own rows only once Daylight can take them over.
@@ -411,13 +426,26 @@ local function render(rows)
         release()
         ns.QuestieRows:Group(nil)
         status = daylight
-        return true
+        return false
+    end
+    return true, daylight
+end
+
+local function render(rows, repaint)
+    -- A host paint already has a current line pool. Selecting a tracker or
+    -- regrouping here can start another native draw inside the first one.
+    local daylight
+    if not repaint then
+        usingQuestie, daylight = selectTracker(rows)
+        if not usingQuestie then return true end
     end
     local baseModule, quest = ns:Module("TrackerBaseFrame"), ns:Module("TrackerQuestFrame")
     local base, view = baseModule and baseModule.baseFrame, quest and quest.questFrame
     local db = Questie and Questie.db
-    attachHooks(base, view)
-    ns.QuestieRows:Group(rows)
+    if not repaint then
+        attachHooks(base, view)
+        ns.QuestieRows:Group(rows)
+    end
     if not (base and view and db and db.char and db.profile and db.char.isTrackerExpanded
         and db.profile.trackerEnabled and base:IsVisible() and view:IsVisible()) then
         ns.QuestieRows:Hide()
@@ -436,7 +464,7 @@ local function render(rows)
 end
 
 function Tracker:Hide()
-    shown, rendering = false, true
+    shown, usingQuestie, rendering = false, false, true
     ns.QuestieRows:Hide()
     pcall(release)
     ns.QuestieRows:Group(nil)
@@ -444,10 +472,10 @@ function Tracker:Hide()
     status, rendering = "Inactive", false
 end
 
-function Tracker:Refresh(rows)
+function Tracker:Refresh(rows, repaint)
     if not (rows and rows[1] and (ns.active or ns.preview)) then self:Hide() return false end
     shown, rendering = true, true
-    local ok, visible = pcall(render, rows)
+    local ok, visible = pcall(render, rows, repaint)
     rendering = false
     if not ok then
         self:Hide()

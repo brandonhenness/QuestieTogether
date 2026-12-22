@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-beta.37 · December 22, 2026
+
+- Fixed a flash in Questie's tracker when entering a dungeon or updating an objective. Lines such as **Party total 0/2** now reappear in the same frame as the personal count.
+
 ## 0.1.0-beta.36 · December 22, 2026
 
 - **Next for party** and other notes under quest titles now use their own text on the same Questie button. ForeverQuestTint can update its marker without picking up the party note as part of the title.

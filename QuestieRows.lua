@@ -235,11 +235,6 @@ local function observe(pool)
             end
         end)
     end
-    if not seen.progress and type(pool.UpdateQuestLines) == "function" then
-        seen.progress = pcall(hooksecurefunc, pool, "UpdateQuestLines", function()
-            if ns.active then ns:QueueLayout() end
-        end)
-    end
     if not seen.measure and type(pool.HideUnusedLines) == "function" then
         seen.measure = pcall(hooksecurefunc, pool, "HideUnusedLines", function()
             -- The width slider can call UpdateFormatting without a fresh

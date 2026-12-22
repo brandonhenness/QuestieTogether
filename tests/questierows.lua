@@ -1,5 +1,5 @@
 -- Lua 5.1. Keep titles and their notes independent on the same button.
-local combat, queued, resized = false, 0, 0
+local combat, resized = false, 0
 function InCombatLockdown() return combat end
 function issecretvalue(v) return v == "secret" end
 function CreateFrame() error("A tracker suffix must not create a new frame") end
@@ -68,7 +68,7 @@ local pool = {
     GetHighestIndex = function() return #lines end,
     GetLine = function(i) return lines[i] end,
     GetCurrentLine = function() return lines[#lines] end,
-    ResetLinesForChange = noop, UpdateQuestLines = noop, HideUnusedLines = noop,
+    ResetLinesForChange = noop, HideUnusedLines = noop,
 }
 local function updateHeight()
     assert(not combat)
@@ -83,7 +83,6 @@ local modules = {
 }
 local ns = {active = true, settings = {inline = true, focus = true}}
 function ns:Module(name) return modules[name] end
-function ns:QueueLayout() queued = queued + 1 end
 function ns:PartyText(row, index)
     if not self.settings.inline then
         if self.settings.focus and not index then return "|cFFFFFF00Next for party|r" end
@@ -125,8 +124,6 @@ assert(item.label.writes == 1 and mob.label.writes == 1)
 combat = true
 nativeItem = "|cFFEEEEEEBear meat: 4/6"
 item.label:SetText(nativeItem)
-hooks.UpdateQuestLines(7, quest)
-assert(queued == 1)
 objectives[1].text = "Party total 13/18"
 draw(2)
 assert(item.label.text:find("4/6") and item.label.text:find("13/18"))

@@ -58,6 +58,7 @@ local function label(value)
         local _, breaks = self.text:gsub("\n", "")
         return 12 * (1 + breaks)
     end
+    function l:IsTruncated() return self:GetStringHeight() > self:GetHeight() end
     return l
 end
 local function createNote(self, name)
@@ -91,7 +92,14 @@ local lines = {first, title, objective}
 local pool = {
     GetFirstLine = function() return first end, GetCurrentLine = function() return lines[#lines] end,
     GetHighestIndex = function() return #lines end, GetLine = function(i) return lines[i] end,
-    HideUnusedLines = noop, UpdateQuestLines = noop, ResetLinesForChange = noop,
+    HideUnusedLines = noop, ResetLinesForChange = noop,
+    UpdateQuestLines = function(_, quest)
+        for _, line in ipairs(lines) do
+            if line.Quest == quest and line.Objective then
+                line.label:SetText(quest.Objectives[line.Objective.Index].Description)
+            end
+        end
+    end,
     SetAllExpandQuestAlpha = noop, SetAllQuestFocusAlpha = noop,
 }
 local mods = {
@@ -161,6 +169,78 @@ assert(not objective.label.text:find("3/5") and not objective.label.text:find("2
 assert(objective.height >= 24)
 assert(title.label.text == "The hunt" and first.point[5] == 0 and base.height == 120)
 local native = objective.label.text
+-- Maraudon, two players on Rot and Regret. Check what the player sees
+-- at the end of each native paint, before a zero-delay timer can run.
+do
+    local group, oldLines, getQuest = ns.members, lines, mods.TrackerData.GetQuest
+    local id, vial, woodwyrd = 93404, "0/1 Vial of Earth Song Water", "0/1 Woodwyrd extinguished"
+    local quest = {Id = id, Objectives = {
+        {Index = 1, NativeIndex = 1, Type = "item", Description = vial, Collected = 0, Needed = 1},
+        {Index = 2, NativeIndex = 2, Type = "monster", Description = woodwyrd, Collected = 0, Needed = 1},
+    }}
+    mods.TrackerData.GetQuest = function(key) if key == id then return quest end end
+    ns.members = {}
+    for i = 1, 2 do
+        ns.members[i] = {name = group[i].name, key = group[i].key, unit = group[i].unit,
+            status = "live", complete = true, quests = {[id] = {title = "Rot and Regret", objectives = {
+                {kind = "item", have = 0, need = 1}, {kind = "monster", have = 0, need = 1},
+            }}}}
+    end
+    lines = {first}
+    for i, obj in ipairs(quest.Objectives) do
+        local f = frame(12)
+        f.mode, f.Quest, f.Objective, f.label = "objective", quest, obj, label(obj.Description)
+        lines[i + 1] = f
+        if pool.AddQuestLine then pool.AddQuestLine(id, f) end
+    end
+    update()
+    local function check(personal, total)
+        local text = lines[2].label.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        local expected = (personal or vial) .. "\nParty total " .. (total or "0/2")
+        assert(text == expected, "Party total blinked during a native update: " .. text)
+        assert(lines[2].height == 25 and lines[3].height == 12)
+    end
+    check()
+    for i = 1, 40 do
+        combat = i % 2 == 0
+        pool.UpdateQuestLines(id, quest)
+        check()
+        combat = false
+        pool.HideUnusedLines()
+        assert(lines[2].height == 12, "Questie must measure its own text")
+        mods.QuestieTracker:UpdateHeight() -- a queued resize must not defer the paint
+        mods.QuestieTracker:UpdateFormatting()
+        check()
+        assert(#nextFrame == 1, "A native repaint queued redundant layouts")
+        drain()
+        check()
+    end
+    -- A new local count must survive our repaint, including in combat.
+    local collected = "1/1 Vial of Earth Song Water"
+    quest.Objectives[1].Description, quest.Objectives[1].Collected = collected, 1
+    combat = true
+    pool.UpdateQuestLines(id, quest)
+    check(collected)
+    ns.members[1].quests[id].objectives[1].have = 1
+    update()
+    check(collected, "1/2")
+    combat = false
+    -- A full rebuild clears every row before Questie draws the quest again.
+    local previous = lines
+    lines = {}
+    pool.ResetLinesForChange()
+    lines = previous
+    for i, obj in ipairs(quest.Objectives) do
+        local line = lines[i + 1]
+        line.label:SetText(obj.Description)
+        line.label:SetHeight(12)
+        line:SetHeight(12)
+    end
+    mods.QuestieTracker:UpdateFormatting()
+    check(collected, "1/2")
+    ns.members, lines, mods.TrackerData.GetQuest = group, oldLines, getQuest
+    update()
+end
 -- The suggested quest has no inline progress line with party counts off.
 -- Its title and the marker must survive repeated updates and a fold.
 do
@@ -251,6 +331,8 @@ do
     update()
     assert(probes == 2 and wraps == 1 and queued == 2 and not ns.Daylight.lastError)
     assert(ns.Tracker:Status() == "DaylightUI tracker" and objective.label.text == "Chickens 5/5")
+    mods.QuestieTracker:UpdateFormatting()
+    assert(probes == 2 and queued == 2 and objective.label.text == "Chickens 5/5")
     tracker.Queue = function() queued = queued + 1; error("Daylight layout unavailable") end
     update()
     assert(queued == 3, "Do not call a failed queue again during cleanup")
@@ -261,6 +343,7 @@ for i = 1, 40 do
     pool.HideUnusedLines()
     assert(objective.label.text == "Chickens 5/5")
     mods.QuestieTracker:UpdateFormatting()
+    assert(native == objective.label.text, "Waited a frame to restore the party note")
     drain()
     assert(native == objective.label.text and #frames == 0 and base.height == 120)
 end
