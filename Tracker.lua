@@ -103,13 +103,26 @@ local function release()
     end
 end
 
-local function addHeight(frame, extra)
-    local prior = reservation.sizes[frame]
+local function addHeight(frame, extra, sizes)
+    local prior = sizes and sizes[frame]
     local now = frame:GetHeight()
     local native = prior and equal(now, prior.after) and prior.before or now
     local target = native + extra
     if not equal(now, target) then frame:SetHeight(target) end
-    reservation.sizes[frame] = {before = native, after = frame:GetHeight()}
+    if sizes then sizes[frame] = {before = native, after = frame:GetHeight()} end
+end
+
+-- A note below the last native title is part of the newly measured tracker.
+-- Only peer rows need a reversible reservation above that baseline.
+local function grow(base, view, profile, height, sizes)
+    local cap = profile.TrackerHeight
+    if not cap or cap <= 0 then cap = GetScreenHeight() * profile.trackerHeightRatio end
+    local size = sizes and sizes[base]
+    local original = size and equal(base:GetHeight(), size.after) and size.before or base:GetHeight()
+    local growth = math.min(height, math.max(0, cap - original))
+    addHeight(view.ScrollChildFrame, height, sizes)
+    addHeight(base, growth, sizes)
+    addHeight(view, growth, sizes)
 end
 
 local function fade(fn)
@@ -380,14 +393,7 @@ local function section(base, view, profile, rows, ids)
             slot.applied = slot.target
         end
     end
-    local cap = profile.TrackerHeight
-    if not cap or cap <= 0 then cap = GetScreenHeight() * profile.trackerHeightRatio end
-    local size = r.sizes[base]
-    local original = size and equal(base:GetHeight(), size.after) and size.before or base:GetHeight()
-    local growth = math.min(height, math.max(0, cap - original))
-    addHeight(child, height)
-    addHeight(base, growth)
-    addHeight(view, growth)
+    grow(base, view, profile, height, r.sizes)
     return true
 end
 
@@ -420,9 +426,10 @@ local function render(rows)
         return false
     end
     if baseModule.isSizing or baseModule.isMoving then return false end
-    local count, ids = 0, {}
+    local count, ids, tail = 0, {}
     if ns.preview then ns.QuestieRows:Hide()
-    else count, ids = ns.QuestieRows:Refresh(ns.byID) end
+    else count, ids, tail = ns.QuestieRows:Refresh(ns.byID) end
+    if tail and tail > 0 and view.ScrollChildFrame then grow(base, view, db.profile, tail) end
     local extra = section(base, view, db.profile, rows, ids)
     status = "Questie tracker (" .. count .. " inline" .. (extra and ", party section" or "") .. ")"
     return extra or count > 0

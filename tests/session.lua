@@ -520,7 +520,13 @@ assert(ns.PartyFocus:ShouldGroup(ns.byID[1]), "WoW party membership alone should
 assert(not ns:PartyText(ns.byID[1], 2) and not ns.byID[1].main.count)
 ns:Open(1)
 assert(entry(menu, "On quest") and entry(menu, "Teammate counts unavailable"))
+local versions = {QuestieTogether = "0.1.0-beta.36", Questie = "12.22.0", ForeverQuestTint = "0.7.6"}
+C_AddOns = {GetAddOnMetadata = function(name, key)
+    if key == "Version" then return versions[name] end
+end}
 command("status")
+assert(table.concat(chat, " "):find("QuestieTogether 0.1.0-beta.36  ·  Questie 12.22.0  ·  ForeverQuestTint 0.7.6", 1, true))
+C_AddOns = nil
 assert(table.concat(chat, " "):find("No QT sync  ·  2 without counts", 1, true))
 command("resync")
 command("resync")

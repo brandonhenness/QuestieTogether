@@ -60,6 +60,11 @@ local function label(value)
     end
     return l
 end
+local function createNote(self, name)
+    assert(not combat and not name and not self.note)
+    self.note = label("")
+    return self.note
+end
 function CreateFrame(kind, name, parent)
     if kind == "Frame" then return frame(0) end
     if name then
@@ -79,6 +84,7 @@ view.ScrollChildFrame = child
 first:SetPoint("TOPLEFT", child, "TOPLEFT", 10, 0)
 first.mode, first.label = "zone", label("Darkshore")
 title.mode, title.Quest, title.label = "quest", q, label("The hunt")
+title.CreateFontString = createNote
 objective.mode, objective.Quest = "objective", q
 objective.Objective, objective.label = {NativeIndex = 1}, label("Chickens 5/5")
 local lines = {first, title, objective}
@@ -94,6 +100,9 @@ local mods = {
         buttonSize = 15, expandQuestRight = 32, focusButtonRight = 15} end},
     TrackerBaseFrame = {baseFrame = base}, TrackerQuestFrame = {questFrame = view},
     QuestieTracker = {UpdateFormatting = noop, UpdateHeight = function()
+        -- Questie discards the last title button's padding and measures
+        -- only the title itself in its scroll height.
+        if pool.GetCurrentLine() == title then title:SetHeight(title.label:GetStringHeight()) end
         base.height, view.height, child.height = 120, 90, 90
     end},
     TrackerMenu = {addLinkToChatOption = function(menu) menu[#menu + 1] = {text = "Link to chat"} end},
@@ -152,6 +161,30 @@ assert(not objective.label.text:find("3/5") and not objective.label.text:find("2
 assert(objective.height >= 24)
 assert(title.label.text == "The hunt" and first.point[5] == 0 and base.height == 120)
 local native = objective.label.text
+-- The suggested quest has no inline progress line with party counts off.
+-- Its title and the marker must survive repeated updates and a fold.
+do
+    local marked = "|cFF00FF00[31D] Changing Tastes|r |TInterface\\AddOns\\ForeverQuestTint\\Media\\Infinity.tga:8:13|t"
+    title.label:SetText(marked)
+    ns.settings.inline = false
+    ns.byID[11].ready = false
+    for _ = 1, 50 do
+        ns.Tracker:Refresh(ns.rows)
+        drain()
+        assert(title.label.text == marked and title.note:IsShown())
+        assert(title.note.text == "|cFFFFFF00Next for party|r" and title.height == 29)
+        assert(objective.label.text == "Chickens 5/5")
+    end
+    Questie.db.char.collapsedQuests[11] = true
+    ns.Tracker:Refresh(ns.rows)
+    assert(title.label.text == marked and not title.note:IsShown() and title.height == 16)
+    Questie.db.char.collapsedQuests[11] = nil
+    title.label:SetText("The hunt")
+    ns.settings.inline = true
+    update()
+    assert(objective.label.text == native and not title.note:IsShown())
+end
+
 -- Questie's default minimal mode returns white even for full counters.
 -- The addon highlights the reported total without touching personal text.
 do
@@ -486,6 +519,35 @@ assert(first.label.text:find("Party quests") and ns.Tracker:Status():find("party
 assert(pins[title] == ns.byID[11] and pins[frames[1]] == ns.byID[17] and not pins[objective])
 assert(frames[1].shown and frames[1].row.id == 17 and frames[1].point[2] == objective)
 assert(frames[2].label.text:find("Mira") and title.point[5] == 0 and #lines == 3)
+-- A note below the last title needs space even if Questie has no more
+-- lines. A peer entry may follow it and the tracker may reach its cap.
+do
+    local peerHeight = child.height - 90
+    local function refresh()
+        ns.Tracker:Refresh(ns.rows)
+        drain()
+        assert(not ns.Tracker.lastError, ns.Tracker.lastError)
+        assert(not ns.QuestieRows.lastError, ns.QuestieRows.lastError)
+    end
+    lines[3], ns.byID[11].requested = nil, "Mira"
+    for _ = 1, 5 do
+        refresh()
+        assert(title.label.text == "The hunt" and title.note:IsShown() and title.note.text:find("Mira"))
+        assert(title.height == 25 and frames[1].point[2] == title)
+        assert(child.height == 103 + peerHeight and base.height == 160 and view.height == 130)
+    end
+    ns.byID[17].outOfArea = true
+    refresh()
+    assert(not frames[1].shown and child.height == 103 and base.height == 133 and view.height == 103)
+    mods.QuestieTracker:UpdateHeight()
+    drain()
+    assert(title.height == 25 and child.height == 103 and base.height == 133)
+    ns.byID[11].requested = nil
+    refresh()
+    assert(not title.note:IsShown() and title.height == 12 and child.height == 90 and base.height == 120)
+    lines[3], ns.byID[17].outOfArea = objective, nil
+    title:SetHeight(16)
+end
 update()
 assert(draws == 1, "unchanged party grouping should not force a full redraw")
 ns.pins = {[17] = true}
@@ -600,7 +662,8 @@ ns.rows, ns.byID = ns.Goals.Build(ns.members, chain, "catchup")
 q.Id, title.label.text, lines[3] = 892, earlier.title, nil
 mods.TrackerData.GetQuest = function(id) if id == q.Id then return q end end
 assert(ns.QuestieRows:Refresh(ns.byID) == 1)
-assert(plain(title.label.text) == "The Missing Shipment\nRequired for Stolen Booty")
+assert(title.label.text == "The Missing Shipment" and title.note:IsShown())
+assert(plain(title.note.text) == "Required for Stolen Booty")
 assert(plain(ns:PartyText(ns.byID[888])) == "Mira Vale has this quest")
 tip.lines = {earlier.title, "Native entry"}
 tip:OnTooltipCleared()
@@ -637,7 +700,7 @@ ns.members[2].quests, ns.members[2].turnedIn = {[888] = later}, nil
 ns.rows, ns.byID = ns.Goals.Build(ns.members, chain, "catchup")
 ns.settings.focus = false
 ns.QuestieRows:Refresh(ns.byID)
-assert(title.label.text == earlier.title)
+assert(title.label.text == earlier.title and not title.note:IsShown())
 ns.settings.focus = true
 
 -- The other player sees the earlier quest in a QT-owned row. Any name
@@ -753,6 +816,7 @@ assert(retained.mine and retained.retained and not retained.shared and retained.
 local peerSteps = ns.PartyFocus:TrackerQuests(ns.rows, ns.byID)
 assert(ns.PartyFocus:ShouldGroup(retained) and #peerSteps == 1 and peerSteps[1].id == 902)
 local active = frame(16)
+active.CreateFontString = createNote
 active.mode, active.Quest, active.label = "quest", {Id = 901}, label("Kindling")
 table.insert(lines, 2, active)
 mods.TrackerData.GetQuest = function(id)
@@ -761,7 +825,8 @@ end
 local finish = "\nFinish chain · Stolen Booty"
 for _ = 1, 2 do
     assert(ns.QuestieRows:Refresh(ns.byID) == 2)
-    assert(plain(active.label.text) == "Kindling\nRequired for The Beacon")
+    assert(active.label.text == "Kindling" and active.note:IsShown())
+    assert(plain(active.note.text) == "Required for The Beacon")
     assert(title.label.text == "Southsea Freebooters" and objective.label.text == brigand)
     assert(plain(last.label.text) == cannon .. finish and last.height >= 24)
 end
@@ -774,7 +839,7 @@ handin.mode, handin.Quest, handin.label = "objective", q, label("Return to Ratch
 lines[#lines + 1] = handin
 ns.settings.focus = false
 assert(ns.QuestieRows:Refresh(ns.byID) == 1)
-assert(active.label.text == "Kindling" and last.label.text == cannon and last.height == 12)
+assert(active.label.text == "Kindling" and not active.note:IsShown() and last.label.text == cannon and last.height == 12)
 assert(plain(handin.label.text) == "Return to Ratchet" .. finish)
 ns.settings.keepFinishedChains = false
 rebuild()

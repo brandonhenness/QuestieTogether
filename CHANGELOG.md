@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.36 · December 22, 2026
+
+- **Next for party** and other notes under quest titles now use their own text on the same Questie button. ForeverQuestTint can update its marker without picking up the party note as part of the title.
+- `/qtg status` shows the installed versions of Questie Together, Questie and ForeverQuestTint when available. These details stay local.
+
 ## 0.1.0-beta.35 · December 22, 2026
 
 - Fixed repeated **Next for party** and progress lines when ForeverQuestTint marks a quest in Questie's tracker. The infinity marker stays beside the quest title.

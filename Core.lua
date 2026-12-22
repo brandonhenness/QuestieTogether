@@ -349,6 +349,21 @@ local function peerStatus(m)
     return table.concat(parts, "  ·  ")
 end
 
+-- Read versions only for local troubleshooting. A release label never
+-- determines whether a tracker feature is available.
+local function trackerVersions()
+    local metadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+    if not metadata then return end
+    local versions = {}
+    for _, addon in ipairs({"QuestieTogether", "Questie", "ForeverQuestTint"}) do
+        local ok, version = pcall(metadata, addon, "Version")
+        if ok and not (issecretvalue and issecretvalue(version)) and type(version) == "string" and version ~= "" then
+            versions[#versions + 1] = addon .. " " .. version
+        end
+    end
+    if versions[1] then ns:Print(table.concat(versions, "  ·  ")) end
+end
+
 function ns:Status(id)
     if id and id > 0 and id < 100000000 and id == math.floor(id) then
         local row = self.byID[id]
@@ -375,6 +390,7 @@ function ns:Status(id)
     end
     local state = self.ready and "Questie ready" or "Waiting for Questie and QuestieDB"
     if not self.settings.enabled then state = "Disabled" end
+    trackerVersions()
     self:Print(state .. "  ·  " .. self.Tracker:Status() .. "  ·  " .. #self.rows .. " quests")
     if self.active and self.settings.localPartyQuests then
         local total, here, helping = 0, 0, 0

@@ -1,4 +1,4 @@
--- Lua 5.1. Validate native text decoration without creating any UI frames.
+-- Lua 5.1. Keep titles and their notes independent on the same button.
 local combat, queued, resized = false, 0, 0
 function InCombatLockdown() return combat end
 function issecretvalue(v) return v == "secret" end
@@ -15,6 +15,20 @@ local function makeLabel(text)
     function label:GetText() return self.text end
     function label:SetText(s) self.text, self.writes = s, self.writes + 1 end
     function label:IsShown() return not self.hidden end
+    function label:Show() self.hidden = false end
+    function label:Hide() self.hidden = true end
+    function label:GetFont() return "QuestieFont", self.size or 12, "OUTLINE" end
+    function label:SetFont(face, size, flags)
+        assert(not combat and face == "QuestieFont" and flags == "OUTLINE")
+        self.size = size
+    end
+    function label:ClearAllPoints() self.anchor = nil end
+    function label:SetPoint(point, anchor, relative)
+        assert(not combat and point == "TOPLEFT" and relative == "BOTTOMLEFT")
+        self.anchor = anchor
+    end
+    label.SetJustifyH, label.SetJustifyV = noop, noop
+    function label:SetWidth(w) assert(not combat) self.width = w end
     function label:GetWidth() return self.width end
     function label:GetHeight() return self.height end
     function label:SetHeight(h) assert(not combat) self.height = h end
@@ -24,7 +38,7 @@ local function makeLabel(text)
             part = part:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "*")
             lines = lines + math.ceil(#part * 6 / self.width)
         end
-        return 12 * lines
+        return (self.size or 12) * lines
     end
     function label:IsTruncated() return self:GetStringHeight() > self.height end
     return label
@@ -34,6 +48,11 @@ local function line(mode, quest, text, objective)
     function f:GetHeight() return self.height end
     function f:SetHeight(h) assert(not combat) self.height = h end
     function f:IsShown() return not self.hidden end
+    function f:CreateFontString(name)
+        assert(not combat and not name and not self.note, "One anonymous note per pooled title")
+        self.note = makeLabel("")
+        return self.note
+    end
     return f
 end
 local quest = {Id = 7}
@@ -149,37 +168,38 @@ assert(mob.height == 24 and mob.label.height == 25)
 -- A hidden objective still exposes the laggard unless deliberately folded.
 mob.hidden = true
 draw(2)
-assert(title.label.text:find("Mira needs 1", 1, true))
+assert(title.label.text == nativeTitle and title.note.text:find("Mira needs 1", 1, true))
+assert(title.note:IsShown() and title.note.anchor == title.label)
 item.hidden = true
 draw(1)
 assert(item.label.text == nativeItem)
 Questie.db.char.collapsedQuests = {[7] = true}
 draw(0)
-assert(title.label.text == nativeTitle)
+assert(title.label.text == nativeTitle and not title.note:IsShown())
 Questie.db.profile = {collapseCompletedQuests = true}
 byID[7].players = {{quest = {ready = true}}}
 draw(1)
-assert(title.label.text:find("Mira needs 1", 1, true))
+assert(title.note:IsShown() and title.note.text:find("Mira needs 1", 1, true))
 Questie.db.char.collapsedQuests = {}
 ns.settings.inline = false
 draw(1)
-assert(title.label.text:find("Next") and not title.label.text:find("Mira"))
+assert(title.note.text:find("Next") and not title.note.text:find("Mira"))
 ns.settings.focus = false
 draw(0)
-assert(title.label.text == nativeTitle)
+assert(title.label.text == nativeTitle and not title.note:IsShown())
 
 -- ForeverQuestTint hooks SetText on Questie's own labels. It treats a
 -- change to its last marked text as a new title, even for multiline text.
 do
     local name = "|cFF00FF00[31D] Changing Tastes|r"
-    local hint = "|r\n|cFFFFFF00Next for party|r"
+    local hint = "|cFFFFFF00Next for party|r"
     local icon = "|TInterface\\AddOns\\ForeverQuestTint\\Media\\Infinity.tga:8:13|t"
     local prefix, suffix = "", " " .. icon
     local original = title.label
     local label = makeLabel(name)
     title.label = label
     local setText = label.SetText
-    function label:SetFormattedText(fmt, ...) setText(self, fmt:format(...)) end
+    function label:SetFormattedText(fmt, ...) self:SetText(fmt:format(...)) end
     local function tint()
         local text = label:GetText()
         local base = text == label.fqtMarked and label.fqtBase or text
@@ -193,22 +213,44 @@ do
     ns.settings.focus = true
     label.SetText = setMarkedText
     label:SetText(name)
+    local writes = label.writes
     draw(1)
-    local writes, height = label.writes, title.height
-    for _ = 1, 50 do draw(1) end
-    assert(label.text == name .. suffix .. hint, "Keep one hint and the marker beside the title")
-    assert(label.writes == writes and title.height == height and label.height == 25)
+    local note = title.note
+    local noteWrites = note.writes
+    for _ = 1, 50 do
+        -- A second writer may normalize colors without changing visible text.
+        local text = label.text:gsub("|cFFFFFF00", "|cffffff00")
+        if text ~= label.text then label:SetText(text) end
+        draw(1)
+    end
+    assert(label.text == name .. suffix and label.writes == writes, "Never rewrite a marked title")
+    assert(note.anchor == label and note:IsShown() and note.text == hint and note.writes == noteWrites)
+    assert(title.height == 29 and label.height == 12 and note.height == 13)
 
     -- Changing the marker rescans visible titles even without a Questie redraw.
     prefix, suffix = "|cff99e6f2+|r ", ""
     tint()
     draw(1)
-    assert(label.text == prefix .. name .. hint)
+    assert(label.text == prefix .. name and note.text == hint)
     ns.settings.inline = true
     draw(1)
-    assert(label.text == prefix .. name .. "|r\n|cFFEEEEEEMira needs 1 more|r")
+    assert(label.text == prefix .. name and note.text == "|cFFEEEEEEMira needs 1 more|r")
+    label.width, label.size = 60, 14
+    draw(1)
+    assert(note.width == 60 and note.height == 29 and title.height == 45)
+    label.width, label.size = 500, 12
+    draw(1)
+    assert(note.height == 13 and title.height == 29)
+    combat = true
+    objectives[3].text = string.rep("long name ", 20)
+    draw(0)
+    assert(not note:IsShown() and title.height == 29)
+    objectives[3].text = "Mira needs 1 more"
+    draw(1)
+    assert(note:IsShown() and title.height == 29)
+    combat = false
     hooks.HideUnusedLines()
-    assert(label.text == prefix .. name and label.height == 12 and title.height == 16)
+    assert(not note:IsShown() and label.text == prefix .. name and label.height == 12 and title.height == 16)
     assert(label.fqtBase == name)
 
     combat = true
@@ -217,10 +259,10 @@ do
     combat = false
     label:SetText("New title 50%")
     draw(1)
-    assert(label.text:find(prefix .. "New title 50%|r\n", 1, true) == 1)
+    assert(label.text == prefix .. "New title 50%" and note:IsShown())
     label:SetText("Newer title")
     rows:Hide()
-    assert(label.text == prefix .. "Newer title")
+    assert(label.text == prefix .. "Newer title" and not note:IsShown())
 
     -- The marker can also arrive after the first hint, before a refresh or hide.
     ns.settings.inline = false
@@ -232,10 +274,10 @@ do
         tint()
         if refresh then
             draw(1)
-            assert(label.text == prefix .. name .. hint)
+            assert(label.text == prefix .. name and note.text == hint and note:IsShown())
         end
         rows:Hide()
-        assert(label.text == prefix .. name and label.fqtBase == name)
+        assert(label.text == prefix .. name and label.fqtBase == name and not note:IsShown())
     end
     title.label = original
     ns.settings.focus = false
@@ -290,7 +332,7 @@ title.mode, title.Quest = "zone", nil
 title.label:SetText("A new header")
 lines = {}
 hooks.ResetLinesForChange()
-assert(not next(pins))
+assert(not next(pins) and not title.note:IsShown())
 rows:Hide()
 assert(title.label.text == "A new header")
 lines = {line("quest", quest, "Fresh title")}

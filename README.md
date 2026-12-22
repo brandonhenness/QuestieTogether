@@ -4,12 +4,12 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download Beta 35](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.35)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.35.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download Beta 36](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.36)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.36.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
 1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
-2. Extract `QuestieTogether-0.1.0-beta.35.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
+2. Extract `QuestieTogether-0.1.0-beta.36.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
@@ -287,7 +287,7 @@ WoW sends offers to the whole group. QT waits for everyone to be online, fully s
 | `/qtg nameplates off` or `/qtg nameplates on` | Hide or show party cues on nameplates and the target frame |
 | `/qtg share 123` | Offer quest ID 123 to the party |
 | `/qtg stop` | Cancel queued offers and pause outgoing automatic offers for this group. Already sent offers cannot be recalled. |
-| `/qtg status` or `/qtg resync` | Inspect tracker and peer state or request a fresh snapshot |
+| `/qtg status` or `/qtg resync` | Check addon versions, tracker and peer state or request a fresh snapshot |
 | `/qtg status 442` | Inspect the party and tracker filters for one quest ID |
 | `/qtg autoshare on` or `/qtg autoaccept on` | Opt into the named automation. Use `off` to disable it. |
 | `/qtg enabled off` | Stop party exchange, automation and tracker additions. Restore with `on`. |

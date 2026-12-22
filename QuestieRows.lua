@@ -2,9 +2,10 @@ local _, ns = ...
 local Rows = {}
 ns.QuestieRows = Rows
 
--- Use the actual title/objective FontString. Questie retains its own fonts,
--- scale, scrolling, hover, click targets, quest items and highlight behavior.
+-- Keep notes on Questie's own buttons so they scroll, fade and respond to
+-- clicks with their quest. Title text belongs to Questie and its markers.
 local applied, hooks = {}, setmetatable({}, {__mode = "k"})
+local titleNotes = setmetatable({}, {__mode = "k"})
 local pinnedLines = {}
 
 local function locked()
@@ -226,6 +227,9 @@ local function observe(pool)
             -- A new draw reuses the same buttons for unrelated entries. Their
             -- old labels and heights must never be restored on a different row.
             if pool.GetHighestIndex() == 0 then
+                for _, record in pairs(applied) do
+                    if record.note then record.note:Hide() end
+                end
                 applied = {}
                 clearPins()
             end
@@ -250,36 +254,19 @@ local function owns(line, record)
     return record and record.quest == line.Quest and record.mode == line.mode and record.label == line.label
 end
 
--- ForeverQuestTint hooks SetText and remembers both the original and marked
--- title. Only trust that pair while the label still shows its exact output.
-local function readLabel(line)
-    local label = line.label
-    local text = plain(label:GetText())
-    if line.mode == "quest" and text and text == plain(label.fqtMarked) then
-        local base = plain(label.fqtBase)
-        if type(base) == "string" then return text, base end
-    end
-    return text
-end
-
-local function restoreText(record)
-    -- Let the hook apply the current marker once to Questie's original title.
-    record.label:SetText(record.unmarked or record.native)
-end
-
 local function restore(line, record)
     applied[line] = nil
+    if record.note then record.note:Hide() end
     if not owns(line, record) then return false end
     local label = record.label
-    local current, unmarked = readLabel(line)
-    if record.rendered and (current == record.rendered or unmarked == record.rendered) then restoreText(record) end
+    if record.rendered and plain(label:GetText()) == record.rendered then label:SetText(record.native) end
     if not record.expanded then return false end
     if locked() then
         -- A second Hide or Refresh after PLAYER_REGEN_ENABLED releases space.
         applied[line] = record
         return false
     end
-    if same(label:GetHeight(), record.labelHeight) then label:SetHeight(record.baseLabel) end
+    if not record.note and same(label:GetHeight(), record.labelHeight) then label:SetHeight(record.baseLabel) end
     if same(line:GetHeight(), record.lineHeight) then line:SetHeight(record.baseLine) end
     return true
 end
@@ -291,8 +278,62 @@ local function reflow()
     local db = Questie and Questie.db
     if not (last and last.mode and db and db.char and db.char.isTrackerExpanded) then return end
     tracker:UpdateHeight()
-    -- Questie removes the padding on the very last row each time it measures.
-    if applied[last] then applied[last].lineHeight = last:GetHeight() end
+    -- Questie resets the last button to its native text height before
+    -- summing the scroll range. Account for just the space it left out.
+    local record = applied[last]
+    if not record then return end
+    local measured = last:GetHeight()
+    if record.note then
+        local needed = record.label:GetHeight() + record.note:GetHeight()
+        if needed > measured then last:SetHeight(needed) end
+    end
+    record.lineHeight = last:GetHeight()
+    return record.lineHeight - measured
+end
+
+-- ForeverQuestTint rewrites titles after SetText and on later scans. Never
+-- give a title writer a chance to read a party note as part of the name.
+local function decorateTitle(line, record, suffix, width, used)
+    local label, note = line.label, record.note
+    if locked() then
+        if not note or not record.expanded then return false end
+        if record.suffix ~= suffix then note:SetText(suffix) end
+        record.suffix = suffix
+        used[line] = true
+        record.inCombat = true
+        if not note.IsTruncated or note:IsTruncated() then note:Hide() return false end
+        note:Show()
+        return true, false
+    end
+    if not (line.CreateFontString and label.GetFont) then return false end
+    local face, size, flags = label:GetFont()
+    if not face then return false end
+    if not note then
+        note = titleNotes[line] or line:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        titleNotes[line], record.note = note, note
+        note:ClearAllPoints()
+        note:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, 0)
+        note:SetJustifyH("LEFT")
+        note:SetJustifyV("TOP")
+    end
+    used[line], applied[line] = true, record
+    if not record.inCombat and record.suffix == suffix and record.width == width
+        and record.face == face and record.size == size and record.flags == flags
+        and same(line:GetHeight(), record.lineHeight) and note:IsShown() then return true, false end
+    note:SetFont(face, size, flags)
+    note:SetWidth(width)
+    note:SetHeight(0)
+    note:SetText(suffix)
+    note:Show()
+    local height = math.ceil(note:GetStringHeight()) + 1
+    note:SetHeight(height)
+    local target = record.baseLine + height
+    local changed = not same(target, line:GetHeight())
+    if changed then line:SetHeight(target) end
+    record.face, record.size, record.flags = face, size, flags
+    record.suffix, record.width, record.inCombat = suffix, width, false
+    record.lineHeight, record.expanded = line:GetHeight(), true
+    return true, changed
 end
 
 local function setHeight(line, record, height)
@@ -311,22 +352,18 @@ end
 local function decorate(line, suffix, used)
     if not suffix or suffix == "" then return false end
     local label = line.label
-    local current, unmarked = readLabel(line)
+    local current = plain(label:GetText())
     local width = plain(label:GetWidth())
     if not current or current == "" or not width or width < 1 then return false end
     local record = applied[line]
     if not owns(line, record) then
+        if record and record.note then record.note:Hide() end
         record = {quest = line.Quest, mode = line.mode, label = label,
             baseLabel = label:GetHeight(), baseLine = line:GetHeight()}
-    elseif unmarked and unmarked == record.rendered then
-        -- A late hook or settings rescan marked the entire label, party
-        -- note included. Rebuild the title before adding the current note.
-        restoreText(record)
-        current, unmarked = readLabel(line)
-        if not current or current == "" then return false end
     end
+    if line.mode == "quest" then return decorateTitle(line, record, suffix, width, used) end
     -- UpdateQuestLines can write fresh personal counters without a full draw.
-    if current ~= record.rendered then record.native, record.unmarked = current, unmarked end
+    if current ~= record.rendered then record.native = current end
     local inCombat = locked()
     used[line], applied[line] = true, record
     if record.rendered == current and record.suffix == suffix and record.width == width
@@ -336,15 +373,9 @@ local function decorate(line, suffix, used)
     -- Keep personal credit on the native line at every tracker width. A
     -- deliberate break needs measuring even when both lines fit horizontally.
     record.rendered = record.native .. "|r\n" .. suffix
-    if record.unmarked and label.SetFormattedText then
-        -- The title already has its marker. Keep the combined text out of
-        -- ForeverQuestTint's SetText hook so it won't mark the party note.
-        label:SetFormattedText("%s", record.rendered)
-    else
-        label:SetText(record.rendered)
-    end
+    label:SetText(record.rendered)
     if inCombat and (not record.expanded or not label.IsTruncated or label:IsTruncated()) then
-        restoreText(record)
+        label:SetText(record.native)
         return false
     end
     record.suffix, record.width, record.inCombat = suffix, width, inCombat
@@ -435,14 +466,14 @@ local function update(byID)
     for line, record in pairs(applied) do
         if not used[line] and restore(line, record) then changed = true end
     end
-    if changed then reflow() end
-    return count, displayed
+    local extra = changed and reflow()
+    return count, displayed, extra
 end
 
 function Rows:Refresh(byID)
     if ns.preview then self:Hide() return 0, {} end
-    local ok, count, ids = pcall(update, byID)
-    if ok then return count, ids end
+    local ok, count, ids, extra = pcall(update, byID)
+    if ok then return count, ids, extra end
     self.lastError = tostring(count)
     self:Hide()
     return 0, {}
