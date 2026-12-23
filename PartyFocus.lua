@@ -4,30 +4,36 @@ ns.PartyFocus = Focus
 
 -- Only accepted quests can use native navigation. A teammate-only step
 -- borrows the map hover glow and never changes the player's own target.
-local id, preview, queued
+local id, preview, queued, badge, hovered
 local glowing, hooks = {}, {}
 local linked, pending, lastTracked
 
-local function release(icon, data)
+local function release(icon, owner)
     glowing[icon] = nil
     -- An unloaded frame can already belong to a different quest.
-    if icon.data == data and icon.questLogHovered then
+    if icon.data == owner.data and icon.poolGeneration == owner.generation and icon.questLogHovered then
         pcall(icon.SetHoverHighlight, icon, false)
     end
 end
 
 local function clear()
-    id, preview = nil, nil
-    for icon, data in pairs(glowing) do release(icon, data) end
+    id, preview, badge, hovered = nil, nil, nil, nil
+    for icon, owner in pairs(glowing) do release(icon, owner) end
 end
 
-local function iconsFor(questID)
+local function iconsFor(questID, minimapOnly)
     local map = ns:Module("QuestieMap")
     if not map or not map.GetFramesForQuest then return {} end
+    local profile = Questie and Questie.db and Questie.db.profile
+    if profile and (profile.enabled == false or profile.enableObjectives == false or profile.iconTheme == "blizzard"
+        or profile.showPartyQuestObjectives == false or profile.partyIconLimit == 0) then return {} end
     local ok, frames = pcall(map.GetFramesForQuest, map, questID)
     local found = {}
     local function include(icon)
         local data = icon.data
+        if minimapOnly and not icon.miniMapIcon then return end
+        if profile and ((icon.miniMapIcon and profile.enableMiniMapIcons == false)
+            or (not icon.miniMapIcon and profile.enableMapIcons == false)) then return end
         if data and data.Id == questID and data.ObjectiveData and data.ObjectiveData.IsPartyObjective
             and not icon._needsUnload and not icon.hidden and type(icon.SetHoverHighlight) == "function" then
             found[icon] = data
@@ -42,24 +48,44 @@ local function iconsFor(questID)
     return found
 end
 
-local function highlight(icons)
-    for icon, data in pairs(glowing) do
-        if icons[icon] ~= data then release(icon, data) end
+-- A tracker or map hover temporarily selects the world icons. Keep the
+-- minimap under the existing tracker focus and share matching glows.
+local function highlight()
+    if not ns.active or ns.preview then
+        badge, hovered = nil, nil
+        for icon, owner in pairs(glowing) do release(icon, owner) end
+        return
+    end
+    local target = hovered or badge
+    local icons = id and not preview and iconsFor(id, target ~= nil) or {}
+    if target then
+        local goals = target.goals or ns.PartyPins:Goals(ns.byID[target.id], true)
+        for icon, data in pairs(ns.PartyPins:WorldIcons(target.id, target.zone, goals)) do
+            icons[icon] = data
+        end
+    end
+    for icon, owner in pairs(glowing) do
+        if icons[icon] ~= owner.data or icon.poolGeneration ~= owner.generation then release(icon, owner) end
     end
     for icon, data in pairs(icons) do
         if not icon.questLogHovered and pcall(icon.SetHoverHighlight, icon, true) then
-            glowing[icon] = data
+            glowing[icon] = {data = data, generation = icon.poolGeneration}
         end
     end
 end
 
 local function queue()
-    if queued or not id or preview then return end
+    if queued or preview or not (id or badge or hovered or next(glowing)) then return end
     queued = true
     C_Timer.After(0, function()
         queued = false
         Focus:Refresh()
     end)
+end
+
+-- A delayed batch of supplemental icons can arrive under a still cursor.
+function Focus:IconsChanged()
+    queue()
 end
 
 local function observe()
@@ -72,21 +98,41 @@ local function observe()
     end
     -- Let an actual hover take ownership. Its exit restores party focus
     -- only if still selected, including when a new hover replaced it.
-    hook("QuestMapHover", "HighlightQuest", function(questID)
-        if not id or preview then return end
-        if questID == id then
-            -- The host only takes ownership of its own registered frames.
-            for icon, data in pairs(glowing) do
-                if not data.ObjectiveData.QuestieTogether then glowing[icon] = nil end
-            end
-        else
-            queue()
+    hook("QuestMapHover", "HighlightQuest", function(questID, source)
+        if not ns.active or ns.preview then return end
+        -- The tracker and map log use this even when WoW's badge layer
+        -- is off. Questie's registry does not contain QT's extra icons.
+        hovered = nil
+        if ns.PartyPins and ns.PartyPins.WorldIcons and ns.settings.partyPins and ns.byID[questID] then
+            hovered = {id = questID, source = source, session = ns.session}
         end
+        -- The host only takes ownership of its own registered frames.
+        for icon, owner in pairs(glowing) do
+            local data = owner.data
+            if data.Id == questID and not data.ObjectiveData.QuestieTogether then glowing[icon] = nil end
+        end
+        queue()
     end)
-    hook("QuestMapHover", "ClearQuest", queue)
+    hook("QuestMapHover", "ClearQuest", function(source)
+        if hovered and source == hovered.source then hovered = nil end
+        queue()
+    end)
     hook("QuestieMap", "DrawWorldIcon", function(_, data)
-        if id and not preview and data and data.Id == id then queue() end
+        if data and data.Id and (data.Id == id or (badge and data.Id == badge.id)
+            or (hovered and data.Id == hovered.id)) then queue() end
     end)
+end
+
+function Focus:MapHighlight(questID, zone, goals)
+    if questID and ns.active and not ns.preview then
+        if not badge then observe() end
+        badge = {id = questID, zone = zone, goals = goals, session = ns.session}
+    elseif badge then
+        badge = nil
+    else
+        return
+    end
+    highlight()
 end
 
 local function nearestMap(icons)
@@ -213,7 +259,7 @@ function Focus:SetFocus(row, enabled, fromGame)
     -- next local log scan. Never navigate to a stale personal entry.
     if enabled and row.mine and ns.Adapter and ns.Adapter.InLog and ns.Adapter:InLog(row.id) == false then return end
     pending = nil
-    clear()
+    id, preview = nil, nil
     local previous = linked
     linked = row.mine and enabled and row.id or nil
     if row.mine then
@@ -223,9 +269,9 @@ function Focus:SetFocus(row, enabled, fromGame)
         if enabled then
             id, preview = row.id, false
             observe()
-            highlight(iconsFor(id))
         end
     end
+    highlight()
     ns:RequestRefresh()
 end
 
@@ -254,6 +300,11 @@ function Focus:SuperChanged()
     C_Timer.After(0, function() followTarget(token) end)
 end
 
+local function outdated(target)
+    return target and (not ns.active or ns.preview or target.session ~= ns.session
+        or not ns.byID[target.id] or not ns.settings.partyPins)
+end
+
 function Focus:Refresh()
     if not ns.active or ns.preview or not next(ns.byID) then
         linked, pending, lastTracked = nil, nil, nil
@@ -264,13 +315,17 @@ function Focus:Refresh()
         if not pending and lastTracked == nil then lastTracked = tracked() end
         if linked and (not ns.byID[linked] or not ns.byID[linked].mine) then linked = nil end
     end
-    if not id then return end
-    local row = ns.byID[id]
-    if not row or preview ~= ns.preview or (not preview and (not ns.active or row.mine)) then
-        clear()
-    elseif not preview then
-        highlight(iconsFor(id))
+    if ns.active and not ns.preview and ns.PartyPins and ns.settings.partyPins and not hooks.HighlightQuest then
+        observe()
     end
+    if outdated(badge) then badge = nil end
+    if outdated(hovered) then hovered = nil end
+    if not id and not badge and not hovered and not next(glowing) then return end
+    local row = ns.byID[id]
+    if id and (not row or preview ~= ns.preview or (not preview and (not ns.active or row.mine))) then
+        id, preview = nil, nil
+    end
+    highlight()
 end
 
 function Focus:Toggle(row, fromMap)

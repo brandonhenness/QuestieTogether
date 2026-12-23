@@ -251,4 +251,119 @@ render()
 assert(plain(map.lines[15]) == "Dragonmaw Dispatch   1/5")
 assert(plain(map.lines[16]) == "   0/1   You" and plain(map.lines[17]) == "   0/1   Mira Frost")
 assert(plain(map.lines[20]) == "   1/1   Zsin Derella" and not map.wrap[20])
+
+-- Rot and Regret is already turned in locally. The live peer snapshot
+-- carries numbers only. Look up text without borrowing the viewer's counts.
+do
+    local rot, blame, blood = 93404, 93601, 93604
+    local questNames = {[rot] = "Rot and Regret", [blame] = "Passing the Blame", [blood] = "Agamaggan's Blood"}
+    local levels = {[rot] = 49, [blame] = 45, [blood] = 45}
+    local parents = {[blame] = {rot}, [blood] = {blame}}
+    C_QuestLog = {
+        IsQuestFlaggedCompleted = function(i) return i == rot end,
+        IsOnQuest = function(i) return i == blood end,
+        IsRepeatableQuest = function() return false end,
+    }
+    QuestieLoader = {_modules = modules}
+    Questie = {db = {profile = {enableTooltipsQuestLevel = true}}}
+    modules.QuestieDB = {QueryQuestSingle = function(i, key)
+        if key == "name" then return questNames[i] end
+        if key == "preQuestSingle" then return parents[i] end
+    end}
+    modules.QuestieLib = {
+        GetEffectiveQuestLevel = function(i) return levels[i] end,
+        GetColoredQuestName = function(_, i, level)
+            local tag = level and ("[" .. levels[i] .. (i == blame and "] " or "D] ")) or ""
+            return (i == rot and "|cFFFF8040" or "|cFFFFFF00") .. tag .. questNames[i] .. "|r"
+        end,
+        GetLoadedQuestObjectives = function(i)
+            if i == rot then return {
+                {type = "item", numRequired = 1, numFulfilled = 1, text = "1/1 Vial of Earth Song Water"},
+                {type = "monster", numRequired = 1, numFulfilled = 1, text = "1/1 Woodwyrd extinguished"},
+            } end
+        end,
+        GetFullObjectiveText = function(text) return (text:gsub("^1/1 ", "")) end,
+    }
+    assert(loadfile("QuestieAdapter.lua"))("QuestieTogether", ns)
+    assert(loadfile("Priority.lua"))("QuestieTogether", ns)
+    ns.members, ns.Priority.average, ns.Priority.size = {}, 46, 2
+    local function onStep(i, name, step)
+        member(i, name, {})
+        ns.members[i].quests = {[step] = {title = questNames[step], objectives = step == rot and {
+            {kind = "item", have = 0, need = 1}, {kind = "monster", have = 0, need = 1},
+        } or {}}}
+    end
+    local shift, frame = false, {}
+    function IsShiftKeyDown() return shift end
+    map.AddDoubleLine = doubleLine
+    local function show()
+        ns.rows, ns.byID = ns.Goals.Build(ns.members, ns.Adapter, "catchup")
+        local row = ns.byID[rot]
+        row.order, row.category, row.risk, row.questLevel = 1, 1, 1, 49
+        row.distance, row.action = 551, "objective"
+        ns:ShowTooltip(frame, row)
+        return row
+    end
+    local function lines()
+        local text = {}
+        for i, line in ipairs(map.lines) do
+            text[i] = plain(line) .. (map.counts[i] and (" | " .. plain(map.counts[i])) or "")
+        end
+        return table.concat(text, "\n")
+    end
+    onStep(1, "Me", blood)
+    onStep(2, "Zsin Derella", rot)
+    local row = show()
+    local compact = lines()
+    assert(map.lines[1] == "|cFFFF8040[49D] Rot and Regret|r" and map.lines[7]:find(map.lines[1], 1, true))
+    assert(compact:find("You already turned this in.\nZsin Derella's progress", 1, true), compact)
+    assert(compact:find("Vial of Earth Song Water | 0/1\nWoodwyrd extinguished | 0/1", 1, true))
+    assert(compact:find("1. [49D] Rot and Regret | Zsin Derella", 1, true))
+    assert(compact:find("2. [45] Passing the Blame\n", 1, true))
+    assert(compact:find("3. [45D] Agamaggan's Blood | You", 1, true))
+    assert(not compact:find("In progress") and not compact:find("joins") and not compact:find("Party average"))
+    assert(not compact:find("yd") and compact:find("Shift for details"))
+    shift = true
+    ns:TooltipModifierChanged()
+    assert(lines():find("Objective ~551 yd", 1, true) and lines():find("Party average 46"))
+    shift = false
+    ns:TooltipModifierChanged()
+    assert(lines() == compact, "Shift release left extra lines")
+    row.urgent, row.levelNote = true, "You need level 50 to accept this quest."
+    ns:ShowTooltip(frame, row)
+    assert(lines():find(row.levelNote, 1, true) and lines():find("2 min or less left") and not lines():find("551 yd"))
+    Questie.db.profile.enableTooltipsQuestLevel = false
+    show()
+    assert(not lines():find("[49D]", 1, true) and not lines():find("[45", 1, true))
+    Questie.db.profile.enableTooltipsQuestLevel = true
+
+    -- A fifth player occupies the middle step. The route still reaches
+    -- the player even if the first catch-up destination is intermediate.
+    onStep(3, "Mira", rot)
+    onStep(4, "Kai", rot)
+    onStep(5, "Rowan", blame)
+    show()
+    local group = lines()
+    assert(group:find("Rot and Regret | 3 teammates", 1, true) and not group:find("Zsin Derella"), group)
+    assert(group:find("Passing the Blame | Rowan", 1, true) and group:find("Agamaggan's Blood | You", 1, true))
+    shift = true
+    ns:TooltipModifierChanged()
+    assert(lines():find("Zsin Derella, Mira, Kai", 1, true) and lines():find("Party average 46"))
+    shift = false
+    ns:TooltipModifierChanged()
+    assert(lines() == group)
+    onStep(5, "Rowan", rot)
+    show()
+    assert(lines():find("Rot and Regret | 4 teammates", 1, true) and not lines():find("Rowan"))
+    onStep(2, "Zsin Derella", blood)
+    onStep(3, "Mira", blood)
+    show()
+    assert(lines():find("Agamaggan's Blood | You + 2 teammates", 1, true))
+    assert(lines():find("Rot and Regret | 2 teammates", 1, true) and not lines():find("Rowan"))
+    map:SetOwner({})
+    map:SetText("Another tooltip")
+    shift = true
+    ns:TooltipModifierChanged()
+    assert(lines() == "Another tooltip")
+end
 print("Aligned tracker and map tooltip player rows passed")

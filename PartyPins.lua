@@ -8,7 +8,7 @@ ns.PartyPins = Pins
 local active, ordered, pending, nextCheck = {}, {}, nil, 0
 local available, owned, serial = {}, {}, 0
 local lastProfile, lastMode, worldBase
-local MAX_SAMPLES, PER_FRAME = 6, 5
+local WORLD_SAMPLES, PER_FRAME = 6, 5
 local function noop() end
 
 local function valid(frame, data)
@@ -53,7 +53,7 @@ function Pins:Frames(id)
     for _, entry in pairs(active[id] or {}) do
         for _, pin in ipairs(entry.pins) do
             for _, frame in ipairs(pin) do
-                if valid(frame, pin.data) then frames[#frames + 1] = frame end
+                if valid(frame, pin.data) and frame._loaded then frames[#frames + 1] = frame end
             end
         end
     end
@@ -132,7 +132,7 @@ end
 -- Both marker layers use the same quest lifetime. A full counter can close
 -- an objective even when no ready flag is available from a Questie peer.
 -- Unknown membership alone cannot open a quest or keep it alive.
-function Pins:Goals(row)
+function Pins:Goals(row, unfinishedOnly)
     if not row or not ns.active or ns.preview then return {} end
     local prior = session == ns.session and history[row.id]
     if row.mine and not row.shared and not (prior and prior.shared) then return {} end
@@ -151,7 +151,7 @@ function Pins:Goals(row)
                     if other and (other.kind ~= obj.kind or other.need ~= obj.need) then
                         conflicts[index] = true
                     elseif not q.ready and unfinished(obj) then
-                        slots[index], work[index] = obj, true
+                        slots[index], work[index] = obj, obj
                     elseif not other then
                         slots[index] = obj
                     end
@@ -163,6 +163,9 @@ function Pins:Goals(row)
     -- remote report still in the party log must not bypass visibility.
     if not teammate and (row.shared or not (row.mine and prior and prior.shared)) then return {} end
     for index in pairs(conflicts) do slots[index], work[index] = nil, nil end
+    -- Highlight only confirmed remaining work. Completed and retained
+    -- slots still belong to the full set used by Questie's icon layer.
+    if unfinishedOnly then return work end
     if not next(work) then return {} end
     if prior and not next(conflicts) then
         for index, old in pairs(prior.slots) do
@@ -195,6 +198,38 @@ end
 
 local kinds = {monster = "monster", killcredit = "monster", item = "item",
     object = "other", event = "other", spell = "other"}
+
+-- All three Questie themes use the same live icon frames. Recheck them
+-- on each map update because Questie can hide or recycle them during zoom.
+function Pins:WorldIcons(id, zone, goals)
+    local icons = {}
+    local profile = Questie and Questie.db and Questie.db.profile
+    if not (profile and profile.enabled and themes[profile.iconTheme] and profile.enableObjectives
+        and profile.enableMapIcons and ns.settings.partyPins) then return icons end
+    local function collect(frames)
+        for _, f in pairs(frames) do
+            local data = f.data
+            local obj = data and data.Id == id and data.ObjectiveData
+            local i = obj and data.ObjectiveIndex
+            local goal = i and goals[i]
+            if goal and not f.miniMapIcon and not f.hidden and not f._needsUnload and (not zone or f.UiMapID == zone)
+                and (not obj.IsPartyObjective or (profile.showPartyQuestObjectives and profile.partyIconLimit ~= 0))
+                and not obj.IsSourceItem and not obj.IsRequiredSourceItem and (not obj.Index or obj.Index == i)
+                and kinds[data.Type or obj.Type] == goal.kind and type(f.SetHoverHighlight) == "function"
+                and (not f.IsShown or f:IsShown()) and (not f.GetEffectiveAlpha or f:GetEffectiveAlpha() > 0)
+                and not (f.texture and f.texture.a == 0) then
+                icons[f] = data
+            end
+        end
+    end
+    local map = ns:Module("QuestieMap")
+    if map and map.GetFramesForQuest then
+        local ok, frames = pcall(map.GetFramesForQuest, map, id)
+        if ok and type(frames) == "table" then collect(frames) end
+    end
+    collect(self:Frames(id))
+    return icons
+end
 
 -- Only use local database identities. In particular a killcredit row has
 -- an IdList instead of an Id. Questie's builders also handle loot sources,
@@ -233,6 +268,35 @@ local function siteKey(area, x, y)
     return area .. ":" .. x .. ":" .. y
 end
 
+-- A large spawn list can supply hundreds of minimap icons. Only sites
+-- in the same or neighboring cells can fall inside Questie's spacing.
+local function spaced(points, pos, distance, measure)
+    if distance <= 0 or not measure then
+        local key = pos[1] .. ":" .. pos[2]
+        if points[key] then return false end
+        points[key] = true
+        return true
+    end
+    local x, y = math.floor(pos[1] / distance), math.floor(pos[2] / distance)
+    for i = x - 1, x + 1 do
+        local column = points[i]
+        if column then
+            for j = y - 1, y + 1 do
+                local cell = column[j]
+                if cell then
+                    for _, other in ipairs(cell) do
+                        if measure(other, pos) < distance then return false end
+                    end
+                end
+            end
+        end
+    end
+    points[x] = points[x] or {}
+    points[x][y] = points[x][y] or {}
+    table.insert(points[x][y], pos)
+    return true
+end
+
 -- Sample actual spawn points, never a centroid. Give each area a marker
 -- before adding nearby alternatives. Leave clustering, filters, textures
 -- and screen placement to the same Questie helpers used by its own notes.
@@ -249,7 +313,13 @@ local function locations(entry, profile)
     if not obj then return end
     local phase = ns:Module("Phasing")
     local first, more, byArea = {}, {}, {}
-    local retained, used = {}, {}
+    local twins, retained, used = {}, {}, {}
+    -- Only the world map uses a small sample. Let HBD decide which of
+    -- the remaining minimap locations are in range as the player moves.
+    local samples = coordinatesOnly and 1 or WORLD_SAMPLES
+    if profile.enableMiniMapIcons then samples = profile.partyIconLimit or 500 end
+    local limit = profile.enableIconLimit and profile.iconLimit
+    if limit then samples = math.min(samples, limit) end
     local distance = profile.partyObjectiveFilterDistance or 2
     local function add(source, area, x, y, flag)
         local uiMap = zones:GetUiMapIdByAreaId(area)
@@ -264,26 +334,24 @@ local function locations(entry, profile)
             -- spawn sources. Never top up a partially mapped slot at random.
             local site = entry.sites[siteKey(area, x, y)]
             if site and site.missing and not used[site] and (not site.target or site.target == source.Id) then
-                retained[#retained + 1] = {x, y, area = area, map = uiMap, source = source, phase = flag}
+                local pos = {x, y, area = area, map = uiMap, source = source, phase = flag}
+                if site.world or site.mini then
+                    pos.twin, pos.skipWorld, pos.skipMini = true, site.world, site.mini
+                    twins[#twins + 1] = pos
+                else
+                    retained[#retained + 1] = pos
+                end
                 used[site] = true
             end
             if entry.nativeCount > 0 or retained[1] then return end
         end
         local points = byArea[area]
-        if points and #more >= MAX_SAMPLES - 1 then return end
+        if points and #more >= samples - 1 then return end
         local pos = {x, y, area = area, map = uiMap, source = source, phase = flag}
-        if points then
-            for _, other in ipairs(points) do
-                if (other[1] == x and other[2] == y) or (lib and lib.GetSpawnDistance
-                    and lib.GetSpawnDistance(other, pos) < distance) then return end
-            end
-            more[#more + 1] = pos
-        else
-            first[#first + 1] = pos
-            points = {}
-            byArea[area] = points
-        end
-        points[#points + 1] = pos
+        local list = points and more or first
+        points = points or {}
+        byArea[area] = points
+        if spaced(points, pos, distance, lib and lib.GetSpawnDistance) then list[#list + 1] = pos end
     end
     entry.phases = nil
     local function visibleSpawn(flag)
@@ -297,7 +365,7 @@ local function locations(entry, profile)
         if coordinatesOnly or (source.Icon and source.GetIconScale) then
             for area, points in pairs(source.Spawns or {}) do
                 for _, xy in ipairs(points) do
-                    if not entry.sites and byArea[area] and #more >= MAX_SAMPLES - 1 then break end
+                    if not entry.sites and byArea[area] and #more >= samples - 1 then break end
                     if visibleSpawn(xy[3]) then
                         if xy[1] == -1 and xy[2] == -1 then
                             local doors = zones.GetDungeonLocation and zones:GetDungeonLocation(area)
@@ -310,12 +378,18 @@ local function locations(entry, profile)
             end
         end
     end
-    if retained[1] then first, more = retained, {} end
+    -- A missing twin belongs to an already counted site. Fill those
+    -- before allocating slots for objectives that lost both icons.
+    if twins[1] or retained[1] then
+        first, more = {}, {}
+        for _, pos in ipairs(twins) do first[#first + 1] = pos end
+        for _, pos in ipairs(retained) do first[#first + 1] = pos end
+    end
     if not first[1] then return end
-    local limit = profile.enableIconLimit and profile.iconLimit
-    limit = limit and math.max(0, limit - (entry.nativeCount or 0)) or math.max(#first, MAX_SAMPLES)
+    limit = limit and (#twins + math.max(0, limit - (entry.nativeCount or 0))) or math.max(#first, samples)
     for _, pos in ipairs(more) do
-        if #first >= math.min(limit, MAX_SAMPLES) then break end
+        if #first >= math.min(limit, samples) then break end
+        pos.skipWorld = #first >= WORLD_SAMPLES
         first[#first + 1] = pos
     end
     while #first > limit do first[#first] = nil end
@@ -359,6 +433,36 @@ local function fadeMini(frame)
     end
 end
 
+-- HBD can silently skip a map whose coordinates aren't available yet.
+-- Use its full registration table. The active subset only covers nearby
+-- icons and can be empty while the player changes zones.
+local function missingMini(frame, hbd)
+    return frame.miniMapIcon and hbd.minimapPins and not hbd.minimapPins[frame]
+end
+
+local function attach(frame, hbd)
+    local x, y = frame.x / 100, frame.y / 100
+    local coords = ns:Module("HBD")
+    if coords and coords.GetWorldCoordinatesFromZone then
+        frame.worldX, frame.worldY = coords:GetWorldCoordinatesFromZone(x, y, frame.UiMapID)
+        if not frame.worldX then
+            frame._loaded = nil
+            return
+        end
+    end
+    if frame.miniMapIcon then
+        hbd:AddMinimapIconMap(Pins, frame, frame.UiMapID, x, y, true, lastProfile.floatIconsOnMinimapEdge)
+        if missingMini(frame, hbd) then
+            frame._loaded = nil
+            return
+        end
+        fadeMini(frame)
+    else
+        hbd:AddWorldMapIconMap(Pins, frame, frame.UiMapID, x, y, HBD_PINS_WORLDMAP_SHOW_WORLD)
+    end
+    frame._loaded = true
+end
+
 -- Keep Questie's own objectives clickable where different quests overlap.
 local function layer(frame, map)
     local utils = map.utils
@@ -386,28 +490,18 @@ local function place(pin, pos, map, mini)
     frame.worldX, frame.worldY = nil, nil
     if frame:ShouldBeHidden() then return false end
     frame:UpdateTexture(Questie.usedIcons[pin.data.Icon])
-    local x, y = pos[1] / 100, pos[2] / 100
     if mini then
         local r, g, b = frame.texture:GetVertexColor()
         frame.texture:SetVertexColor(r, g, b, 1)
-        local hbd = ns:Module("HBD")
-        if hbd and hbd.GetWorldCoordinatesFromZone then
-            frame.worldX, frame.worldY = hbd:GetWorldCoordinatesFromZone(x, y, pos.map)
-        end
     end
     layer(frame, map)
-    frame._loaded = true
-    if mini then
-        pin.hbd:AddMinimapIconMap(Pins, frame, pos.map, x, y, true, lastProfile.floatIconsOnMinimapEdge)
-    else
-        pin.hbd:AddWorldMapIconMap(Pins, frame, pos.map, x, y, HBD_PINS_WORLDMAP_SHOW_WORLD)
-    end
+    attach(frame, pin.hbd)
     return true
 end
 
 local function register(pin, pos, map)
-    if lastProfile.enableMapIcons and not place(pin, pos, map, false) then return false end
-    if lastProfile.enableMiniMapIcons and not place(pin, pos, map, true) then return false end
+    if lastProfile.enableMapIcons and not pos.skipWorld and not place(pin, pos, map, false) then return false end
+    if lastProfile.enableMiniMapIcons and not pos.skipMini and not place(pin, pos, map, true) then return false end
     if pin[2] then pin[1].minimapTwin = pin[2] end
     return true
 end
@@ -427,7 +521,7 @@ local function draw(entry, pos, map, hbd)
         ObjectiveData = obj, Type = obj.Type, ObjectiveTargetId = source.Id, Name = source.Name,
         Icon = source.Icon, IconColor = entry.color, GetIconScale = source.GetIconScale,
         IconScale = source.GetIconScale()}
-    local pin = {data = data, hbd = hbd}
+    local pin = {data = data, hbd = hbd, twin = pos.twin}
     entry.pins[#entry.pins + 1] = pin
     local ok, added = pcall(register, pin, pos, map)
     if not ok or not added then
@@ -439,45 +533,54 @@ end
 -- Give Questie first chance to draw (its updates are coalesced for 1.5s).
 -- A frame can be off-screen, on a different map, or deliberately filtered.
 -- Its visibility on screen is not evidence that the objective is missing.
-local function inspect(map, profile)
+local function inspect(map, profile, hbd)
     local budget = profile.partyIconLimit or 500
     for id, objectives in pairs(active) do
         for _, entry in pairs(objectives) do entry.count, entry.blocked = 0, false end
         for _, frame in pairs(map:GetFramesForQuest(id)) do
             local data = frame.data
             local obj = data and data.ObjectiveData
-            if obj and not obj.QuestieTogether and data.Id == id and not frame.miniMapIcon
-                and not frame._needsUnload then
-                if obj.IsPartyObjective then budget = budget - 1 end
-                local entry = objectives[data.ObjectiveIndex]
-                if entry and not obj.IsSourceItem and not obj.IsRequiredSourceItem
-                    and data.Type ~= "available" and data.Type ~= "complete" then
-                    entry.count = entry.count + 1
-                    -- Hold scalar positions only. Questie's frames and data
-                    -- can be recycled while we're waiting for the next audit.
-                    if frame.AreaID and frame.x and frame.y and not frame.hidden
-                        and kinds[data.Type] == entry.kind and (not obj.Index or obj.Index == entry.index) then
-                        local key = siteKey(frame.AreaID, frame.x, frame.y)
-                        entry.sites = entry.sites or {}
-                        local site = entry.sites[key] or {}
-                        site.present, site.target = true, data.ObjectiveTargetId
-                        entry.sites[key] = site
-                    else
-                        entry.blocked = true
+            local entry = obj and data.Id == id and objectives[data.ObjectiveIndex]
+            if entry and not obj.QuestieTogether and not frame._needsUnload
+                and not (frame._loaded and not frame.hidden and missingMini(frame, hbd))
+                and not obj.IsSourceItem and not obj.IsRequiredSourceItem
+                and data.Type ~= "available" and data.Type ~= "complete" then
+                if frame.AreaID and frame.x and frame.y and kinds[data.Type or obj.Type] == entry.kind
+                    and (not obj.Index or obj.Index == entry.index) then
+                    local key = siteKey(frame.AreaID, frame.x, frame.y)
+                    entry.sites = entry.sites or {}
+                    local site = entry.sites[key] or {}
+                    entry.sites[key] = site
+                    -- Count the pair once. A faded, filtered or out-of-range
+                    -- icon still owns its layer, even if its twin is missing.
+                    if not site.seenWorld and not site.seenMini then entry.count = entry.count + 1 end
+                    if frame.miniMapIcon then site.seenMini = true else site.seenWorld = true end
+                    if obj.IsPartyObjective and not site.party then
+                        site.party, budget = true, budget - 1
                     end
+                    site.seenTarget = data.ObjectiveTargetId
+                else
+                    entry.blocked = true
                 end
+            elseif obj and obj.IsPartyObjective and not frame.miniMapIcon and not frame._needsUnload
+                and data.Id == id and not obj.QuestieTogether then
+                budget = budget - 1
             end
         end
         for _, entry in pairs(objectives) do
             local changed, missing = entry.nativeCount ~= entry.count, false
             for _, site in pairs(entry.sites or {}) do
-                local absent = not site.present
-                if absent ~= site.missing then changed = true end
-                site.missing, site.present = absent, nil
-                if absent then missing = true end
+                local target = site.seenTarget or site.target
+                if site.world ~= site.seenWorld or site.mini ~= site.seenMini or target ~= site.target then
+                    changed = true
+                end
+                site.world, site.mini, site.target = site.seenWorld, site.seenMini, target
+                site.seenWorld, site.seenMini, site.seenTarget, site.party = nil, nil, nil, nil
+                site.missing = (profile.enableMapIcons and not site.world) or (profile.enableMiniMapIcons and not site.mini)
+                if site.missing then missing = true end
             end
             entry.nativeCount = entry.count
-            entry.native = entry.count > 0 and (not missing or entry.blocked)
+            entry.native = entry.blocked or (entry.count > 0 and not missing)
             if changed then
                 release(entry)
                 entry.points, entry.retry = nil, nil
@@ -504,14 +607,17 @@ local function prepare(entry, profile)
             if not valid(frame, pin.data) or frame:ShouldBeHidden() then
                 release(entry)
                 break
+            elseif not frame._loaded or missingMini(frame, pin.hbd) then
+                attach(frame, pin.hbd)
             end
         end
     end
     local distance = profile.partyObjectiveFilterDistance
     local limit = profile.enableIconLimit and profile.iconLimit
-    if entry.distance ~= distance or entry.limit ~= limit then
+    if entry.distance ~= distance or entry.limit ~= limit or entry.partyLimit ~= profile.partyIconLimit then
         release(entry)
-        entry.distance, entry.limit, entry.points, entry.retry = distance, limit, nil, nil
+        entry.distance, entry.limit, entry.partyLimit = distance, limit, profile.partyIconLimit
+        entry.points, entry.retry = nil, nil
     end
     if not entry.points and (not entry.retry or GetTime() >= entry.retry) then
         entry.retry = GetTime() + 15
@@ -540,8 +646,9 @@ local function allocate(list, budget)
     for i = 1, max do
         for _, entry in ipairs(list) do
             if not entry.native and entry.points and entry.points[i] then
-                if budget > 0 then
-                    entry.take, budget = i, budget - 1
+                if entry.points[i].twin or budget > 0 then
+                    entry.take = i
+                    if not entry.points[i].twin then budget = budget - 1 end
                     if i > #entry.pins then work[#work + 1] = {entry, entry.points[i]} end
                 elseif i == 1 then limited = true end
             end
@@ -551,13 +658,23 @@ local function allocate(list, budget)
     return work, limited
 end
 
+local function mapped(entry)
+    for _, pin in ipairs(entry.pins) do
+        for _, frame in ipairs(pin) do
+            if frame._loaded and valid(frame, pin.data) then return true end
+        end
+    end
+end
+
 local function report(list, limited)
     local restored, covered = 0, 0
     for _, entry in ipairs(list) do
-        if #entry.pins > 0 then restored = restored + 1 end
-        if entry.nativeCount > 0 or #entry.pins > 0 then covered = covered + 1 end
+        local added = mapped(entry)
+        if added then restored = restored + 1 end
+        if entry.nativeCount > 0 or added then covered = covered + 1 end
     end
     Pins.status = ("Questie party map  ·  %d/%d objectives mapped  ·  %d added by QT"):format(covered, #list, restored)
+        .. (lastProfile.enableMiniMapIcons and "  ·  Minimap on" or "  ·  Minimap off")
         .. (limited and "  ·  Party icon limit reached" or "")
 end
 
@@ -581,17 +698,21 @@ local function schedule(delay)
                 pending = nil
                 return
             end
-            inspect(map, profile)
+            inspect(map, profile, hbd)
         end
         if not work then
             local stop = math.min(#list, index + PER_FRAME - 1)
-            for i = index, stop do
-                local ok, err = pcall(prepare, list[i], profile)
+            -- Very dense spawn lists can now exceed a world-only sample.
+            -- Yield after an expensive objective, even within a batch.
+            local deadline = debugprofilestop and debugprofilestop() + 2
+            while index <= stop do
+                local ok, err = pcall(prepare, list[index], profile)
                 if not ok then Pins.lastError = tostring(err) end
+                index = index + 1
+                if deadline and debugprofilestop() >= deadline then break end
             end
-            index = stop + 1
             if index <= #list then return end
-            work, limited = allocate(list, inspect(map, profile))
+            work, limited = allocate(list, inspect(map, profile, hbd))
             index = 1
         end
         local stop = math.min(#work, index + 11)
@@ -606,7 +727,7 @@ local function schedule(delay)
         if index > #work then
             report(list, limited)
             pending = nil
-            if ns.PartyFocus and ns.PartyFocus:FocusedID() then ns.PartyFocus:Refresh() end
+            if ns.PartyFocus then ns.PartyFocus:IconsChanged() end
         end
     end
     local function run()
@@ -762,14 +883,16 @@ local function ensure(id)
     if profile ~= lastProfile or mode ~= lastMode then Pins:Refresh(true) end
     local map, hbd = host()
     if not profile or not profile.enableMapIcons or not map or not active[id] then return end
-    local budget = inspect(map, profile)
-    for _, entry in ipairs(ordered) do budget = budget - #entry.pins end
-    if budget < 1 then return end
+    local budget = inspect(map, profile, hbd)
+    for _, entry in ipairs(ordered) do
+        for _, pin in ipairs(entry.pins) do if not pin.twin then budget = budget - 1 end end
+    end
     for _, entry in pairs(active[id]) do
         prepare(entry, profile)
-        if not entry.native and not entry.pins[1] and entry.points and entry.points[1] then
+        local pos = entry.points and entry.points[1]
+        if not entry.native and not entry.pins[1] and pos and (pos.twin or budget > 0) then
             pending = nil
-            draw(entry, entry.points[1], map, hbd)
+            draw(entry, pos, map, hbd)
             schedule(0)
             return
         end

@@ -2,7 +2,7 @@
 ## Title: Questie Together
 ## Notes: Compare party progress in Questie's tracker, map, quest log and nameplate icons.
 ## Author: Brandon Henness and contributors
-## Version: 0.1.0-beta.37
+## Version: 0.1.0-beta.42
 ## OptionalDeps: Questie, QuestieDB, DaylightUI, DaylightUI_Quests
 ## SavedVariables: QuestieTogetherAccountDB
 ## SavedVariablesPerCharacter: QuestieTogetherDB
@@ -38,6 +38,7 @@ MobObjectives.lua
 Nameplates.lua
 ObjectObjectives.lua
 ObjectTargeting.lua
+ObjectSparkles.lua
 ObjectMarkers.lua
 QuestieRows.lua
 Daylight.lua

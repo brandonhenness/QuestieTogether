@@ -233,7 +233,8 @@ assert(pins.get() and pins.width == "full" and pins.title == "Show Extra Party Q
 assert(wowPins.get() and pins.tooltip == wowPins.tooltip)
 assert(pins.tooltip:find("Questie, pfQuest or Custom", 1, true) and pins.tooltip:find("WoW's Quest Objectives", 1, true))
 assert(pins.tooltip:find("Questie's map settings", 1, true) and pins.tooltip:find("either layer or both", 1, true))
-assert(pins.tooltip:find("removes only the icons and areas added by Questie Together", 1, true))
+assert(pins.tooltip:find("only the badge lights up", 1, true) and pins.tooltip:find("highlight matching world map icons", 1, true))
+assert(pins.tooltip:find("Enable Minimap Icons", 1, true))
 assert(not trackerItems.blizzardPins and not f.checks.QuestieTogether_blizzardPins and ns.settings.blizzardPins == nil)
 wowPins.set(false)
 assert(not pins.get() and not env.QuestieTogetherAccountDB.partyPins)
@@ -368,12 +369,12 @@ config:Initialize({completionChecks = "off", personalProgress = "off", announce 
 assert(ns.settings.completionChecks == true and ns.settings.personalProgress == true and ns.settings.announce == false)
 assert(ns.settings.partycomplete == false)
 assert(not ns.settings.personalannounce and not ns.settings.partyready and ns.settings.partycounts)
-assert(ns.settings.objectIcons == false and ns.settings.objectSparkles == false and ns.settings.partyObjects == true)
+assert(ns.settings.objectIcons == false and ns.settings.objectSparkles == false and ns.settings.partyObjects == nil)
 config:Initialize({badges = true, inline = false, nameplates = false, partySection = false,
     classMarks = false, completionChecks = false, keepFinishedChains = false, localPartyQuests = false, partyPins = false,
     personalProgress = false, announce = true, partycomplete = true, objectIcons = true, objectSparkles = true, partyObjects = false})
 assert(ns.settings.completionChecks == false and ns.settings.partyPins == false)
-assert(ns.settings.objectIcons and ns.settings.objectSparkles and ns.settings.partyObjects == false)
+assert(ns.settings.objectIcons and ns.settings.objectSparkles and ns.settings.partyObjects == nil)
 assert(not ns.settings.classMarks and not ns.settings.keepFinishedChains and not ns.settings.localPartyQuests)
 config:Register()
 config:Register()
@@ -495,7 +496,8 @@ assert(not page.items.tracker.items.partyPins.get() and not f.checks.QuestieToge
 do
     local items = page.items.tracker.items
     local daylight = module.options.pages[1].groups[2].items
-    local refreshes, previews = 0, 0
+    local refreshes, previews, effects = 0, 0, 0
+    ns.ObjectSparkles = {Refresh = function() effects = effects + 1 end}
     ns.ObjectMarkers = {
         Refresh = function() refreshes = refreshes + 1 end,
         Preview = function() previews = previews + 1 end,
@@ -519,34 +521,27 @@ do
     end
     local icons = check(1, "objectIcons", "Show Quest Object Icons", false)
     local sparkles = check(2, "objectSparkles", "Show Quest Object Sparkles", false)
-    local party = check(3, "partyObjects", "Show Party-Only Quest Objects", true)
-    for _, control in ipairs({items.objectIcons, items.objectSparkles}) do
-        assert(control.tooltip:find("one nearby object", 1, true))
-        assert(control.tooltip:find("temporarily enables Interact targeting", 1, true))
-        assert(control.tooltip:find("only for an object you or a teammate needs", 1, true))
-        assert(control.tooltip:find("friendly NPC nameplates", 1, true))
-    end
-    assert(items.objectIcons.tooltip:find("gold gear", 1, true) and items.objectIcons.tooltip:find("blue two-person", 1, true))
-    assert(items.objectSparkles.tooltip:find("gold sparkles", 1, true) and items.objectSparkles.tooltip:find("Blue sparkles", 1, true))
+    assert(not items.partyObjects and not f.checks.QuestieTogether_partyObjects and not daylight[15])
+    local gear = items.objectIcons.tooltip
+    assert(gear:find("gold gear", 1, true) and gear:find("one nearby object", 1, true))
+    assert(gear:find("temporarily enables Interact targeting", 1, true) and gear:find("friendly NPC nameplates", 1, true))
+    local sparkle = items.objectSparkles.tooltip
+    assert(sparkle:find("lootable quest objects", 1, true) and sparkle:find("quest givers", 1, true))
+    assert(not sparkle:find("Interact targeting", 1, true))
     icons(false, true)
     sparkles(false, true)
-    party(true, false)
     items.objectIcons.set({}, true)
     icons(true, true)
-    party(true, true)
-    f.checks.QuestieTogether_partyObjects.set(false)
-    party(false, true)
+    assert(refreshes == 1 and effects == 0)
     daylight[14].set(true)
     sparkles(true, true)
-    assert(refreshes == 3)
+    assert(refreshes == 1 and effects == 1)
     row.set(false)
     icons(true, false)
     sparkles(true, false)
-    party(false, false)
-    assert(refreshes == 4)
+    assert(refreshes == 2 and effects == 2)
     row.set(true)
-    party(false, true)
-    assert(refreshes == 5)
+    assert(refreshes == 3 and effects == 3)
 
     local function command(message)
         local before = #f.messages
@@ -556,35 +551,30 @@ do
     command(" ObJeCts ")
     command("objects status")
     config:Command("objects preview")
-    assert(previews == 1 and not f.calls.preview and refreshes == 5)
+    assert(previews == 1 and not f.calls.preview and refreshes == 3 and effects == 3)
     command("objects off")
     icons(false, true)
     sparkles(false, true)
-    party(false, false)
     command("sparkles on")
     icons(false, true)
     sparkles(true, true)
-    party(false, true)
-    command("partyobjects on")
-    party(true, true)
     command("sparkles off")
-    party(true, false)
+    assert(refreshes == 4 and effects == 6)
     command("icons on")
     icons(true, true)
     sparkles(false, true)
-    command("partyobjects off")
-    party(false, true)
     command("icons off")
-    party(false, false)
+    assert(refreshes == 6 and effects == 6)
     command("objects on")
     icons(true, true)
     sparkles(true, true)
-    party(false, true)
+    assert(refreshes == 7 and effects == 7)
     assert(not items.nameplates.get() and not items.partySection.get() and not items.partyPins.get())
     local firstHelp = #f.messages + 1
     config:Command("objects bogus")
     local help = table.concat(f.messages, "\n", firstHelp)
-    assert(help:find("objects [status|preview|on|off]", 1, true) and help:find("icons|sparkles|partyobjects on|off", 1, true))
+    assert(help:find("objects [status|preview|on|off]", 1, true) and help:find("icons|sparkles on|off", 1, true))
+    assert(not help:find("partyobjects"))
     icons(true, true)
     sparkles(true, true)
 end

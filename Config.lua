@@ -6,7 +6,7 @@ local defaults = {
     toasts = true, personalProgress = true,
     announce = false, personalannounce = false, partycomplete = false, partyready = false, partycounts = true,
     nameplates = true, classMarks = true, completionChecks = true, partyPins = true,
-    objectIcons = false, objectSparkles = false, partyObjects = true,
+    objectIcons = false, objectSparkles = false,
     priority = "catchup", syncPin = true, shareTurnIns = true, autoShare = false, autoAccept = false,
 }
 local legend, hints = {}, {}
@@ -29,11 +29,9 @@ end
 local nameplateLegend = table.concat(legend, "  ·  ")
 local nameplateHint = "The glow shows who needs the kill or drop. Read marks from left to right in party frame order, including role sorting. If DaylightUI hides your frame, your mark comes first.\n\n"
     .. table.concat(hints, "\n") .. "\n\nEnable the corresponding quest icons under Questie → Nameplates."
-local objectSettings = {objectIcons = true, objectSparkles = true, partyObjects = true}
+local objectSettings = {objectIcons = true, objectSparkles = true}
 local chatSettings = {announce = true, personalannounce = true, partycomplete = true, partyready = true, partycounts = true}
 local chatHint = "\n\nSends to regular party chat on all your characters, even when Questie's announcements are off."
-local objectHint = "\n\nWoW selects one nearby object at a time. QT temporarily enables Interact targeting to find quest objects. " ..
-    "It requests an icon only for an object you or a teammate needs. QT leaves friendly NPC nameplates alone."
 local options = {
     {"enabled", "Enable Party Quests", "All Questie Together settings apply to every character on this WoW account.\n\nExchange active quest IDs and objective counts with your party. Turning this off also stops alerts and automatic sharing."},
     {"partySection", "Group Shared Quests at the Top",
@@ -70,14 +68,15 @@ local options = {
     {"completionChecks", "Show Checks and Question Marks",
         "Under the sword or bag, a green check means the player finished that objective. A light gray ? means progress is unknown. Each player keeps a full slot.\n\nTurn this off to use thin lines for completed objectives and missing quests, and thick gray lines for unknown progress."},
     {"partyPins", "Show Extra Party Quest Icons",
-        "Fill in missing markers until everyone on the quest finishes it. Turning this off removes only the icons and areas added by Questie Together.\n\n" ..
-        "Blizzard icons and areas follow WoW's Quest Objectives setting. Questie icons follow Questie's map settings with the Questie, pfQuest or Custom theme. You can use either layer or both."},
+        "Fill in missing markers until everyone on the quest finishes it. Turning this off removes only Questie Together's additions.\n\n" ..
+        "Blue party badges follow WoW's Quest Objectives setting. Hover a badge to highlight matching world map icons. If none are visible, only the badge lights up.\n\n" ..
+        "Questie's map settings control the Questie, pfQuest or Custom icons. Enable Minimap Icons shows nearby party targets even with world map icons off. You can use either layer or both."},
     {"objectIcons", "Show Quest Object Icons",
-        "Show a gold gear on a quest object you need. A blue two-person icon means only teammates need it." .. objectHint},
+        "Show a gold gear above a quest object you still need. WoW selects one nearby object at a time.\n\n" ..
+        "QT temporarily enables Interact targeting to find your quest objects. It leaves friendly NPC nameplates alone."},
     {"objectSparkles", "Show Quest Object Sparkles",
-        "Show gold sparkles on a quest object you need. Blue sparkles mean only teammates need it." .. objectHint},
-    {"partyObjects", "Show Party-Only Quest Objects",
-        "Use the blue icon or sparkles for objects only teammates need, even if you've already turned in the quest. Turn this off to mark only your own objectives."},
+        "Show WoW's sparkles directly on lootable quest objects, even with the gear turned off. WoW also applies this effect to quest givers.\n\n" ..
+        "Your outlines and Self Highlight stay unchanged. Sparkles may linger until you restart WoW."},
     {"shareTurnIns", "Report Past Turn-ins", "Report non-repeatable quests this character has turned in when a teammate has that quest or is catching up to it in this party. You can still see other players' reports if you turn this off."},
     {"autoShare", "Auto-Share Local Quests",
         "Offer eligible quests from your log one at a time, including new pickups. Hold Shift at pickup to skip.\n\n" ..
@@ -124,6 +123,7 @@ function Config:Initialize(account, character)
     if account == nil or (type(account) == "table" and not next(account)) then account = character end
     local settings = preferences(account)
     ns.settings, QuestieTogetherAccountDB = settings, settings
+    if ns.ObjectSparkles then ns.ObjectSparkles:Refresh() end
 end
 
 -- Questie 12.20 reads this registry once in its startup coroutine. Define
@@ -135,14 +135,9 @@ local pageLoaded, pageDeclared
 local function enabled() return (ns.settings or defaults).enabled end
 local function marksEnabled() return enabled() and (ns.settings or defaults).nameplates end
 local function notifications() return enabled() and (ns.settings or defaults).toasts end
-local function objectsEnabled()
-    local settings = ns.settings or defaults
-    return settings.enabled and (settings.objectIcons or settings.objectSparkles)
-end
 local function optionPredicate(key)
     if key == "enabled" then return nil end
     if key == "personalProgress" then return notifications end
-    if key == "partyObjects" then return objectsEnabled end
     return (key == "classMarks" or key == "completionChecks") and marksEnabled or enabled
 end
 local function grouped() return enabled() and ns.active == true end
@@ -185,7 +180,7 @@ local actions = {
 local sections = {
     {label = "Party quests (account-wide)", keys = {"enabled"}},
     {label = "Tracker and map", keys = {"partySection", "keepFinishedChains", "localPartyQuests", "nearby", "inline", "focus", "syncPin", "priority",
-        "nameplates", "classMarks", "completionChecks", "partyPins", "objectIcons", "objectSparkles", "partyObjects"}},
+        "nameplates", "classMarks", "completionChecks", "partyPins", "objectIcons", "objectSparkles"}},
     {label = "Notifications", keys = {"toasts", "personalProgress", "test", "move", "reset"}},
     {label = "Party chat", keys = {"personalannounce", "partycomplete", "partyready", "partycounts", "chatpreview"}},
     {label = "Quest sharing", keys = {"shareTurnIns", "autoShare", "autoAccept", "stop"}},
@@ -303,7 +298,8 @@ function Config:Set(key, value, source)
     elseif key == "toasts" and not value then ns.Alerts:Reset()
     elseif key == "personalProgress" then ns.Alerts:RefreshProgress() end
     if key == "enabled" or key == "toasts" then ns.Alerts:RefreshPlacement() end
-    if (key == "enabled" or objectSettings[key]) and ns.ObjectMarkers then ns.ObjectMarkers:Refresh() end
+    if (key == "enabled" or key == "objectIcons") and ns.ObjectMarkers then ns.ObjectMarkers:Refresh() end
+    if (key == "enabled" or key == "objectSparkles") and ns.ObjectSparkles then ns.ObjectSparkles:Refresh() end
     if key == "enabled" or chatSettings[key] then
         if ns.PartyCompletions then ns.PartyCompletions:Reset() end
         if ns.Announcements then
@@ -468,7 +464,7 @@ local function importCharacter(confirm)
     ns:Print("Copied this character's previous QT settings to all characters on this account.")
 end
 
-local objectCommands = {icons = "objectIcons", sparkles = "objectSparkles", partyobjects = "partyObjects"}
+local objectCommands = {icons = "objectIcons", sparkles = "objectSparkles"}
 function Config:Command(message)
     local cmd, arg = (message or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
     if cmd == "" then ns:Open()
@@ -515,7 +511,7 @@ function Config:Command(message)
         ns:Print(cmd .. " " .. arg)
     else
         ns:Print("/qtg  ·  options  ·  preview  ·  toast [mine|kill|complete|finish|ready]  ·  move  ·  reset  ·  status [quest ID]  ·  resync  ·  priority catchup|shared  ·  nearby on|off")
-        ns:Print("objects [status|preview|on|off]  ·  icons|sparkles|partyobjects on|off")
+        ns:Print("objects [status|preview|on|off]  ·  icons|sparkles on|off")
         ns:Print("Settings apply to all characters. Use /qtg import to review this character's old settings.")
         ns:Print("announce [status|on|off]  ·  partycomplete [status|on|off]  ·  partyready [status|on|off]  ·  partycounts [status|on|off]  ·  chatpreview")
         ns:Print("share <quest ID>  ·  stop  ·  enabled|autoshare|autoaccept|toasts|section|inline|focus|nameplates on|off")

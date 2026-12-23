@@ -76,16 +76,15 @@ function Targeting:Current()
     local id = type(guid) == "string" and guid:match("^GameObject%-[^%-]+%-[^%-]+%-[^%-]+%-[^%-]+%-(%d+)%-")
     if not id then return "Interaction target is not a ground object" end
     local prefix = "Object " .. id .. "  ·  "
-    local mode, questID = ns.ObjectObjectives:Get(tonumber(id))
-    if not mode then return prefix .. "No matching unfinished objective" end
-    if mode == "party" and not ns.settings.partyObjects then return prefix .. "Party-only markers off" end
-    return prefix .. "Quest " .. questID .. (mode == "mine" and "  ·  Gold" or "  ·  Blue"), mode, guid
+    local questID = ns.ObjectObjectives:Get(tonumber(id))
+    if not questID then return prefix .. "No matching unfinished objective" end
+    return prefix .. "Quest " .. questID .. "  ·  Gold", guid
 end
 
 function Targeting:RefreshTarget()
     if not enabled or self.paused or loggingOut or self.lastError then return end
-    local _, mode = self:Current()
-    local needed = mode ~= nil
+    local _, guid = self:Current()
+    local needed = guid ~= nil
     if needed == matched then return end
     if InCombatLockdown() then deferred = true return end
     matched = needed

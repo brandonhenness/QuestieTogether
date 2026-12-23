@@ -6,7 +6,7 @@ local width, height, zoom = 1000, 600, 1
 local tracked, focused, objectiveX, sources = nil, nil, .32, true
 local turnX, turnY = .78, .14
 local combat, shift, clicks, menus = false, false, 0, 0
-local plainAtlas, focusAtlas = "UI-QuestPoi-QuestNumber", "UI-QuestPoi-QuestNumber-SuperTracked"
+local partyTexture = "Interface\\AddOns\\QuestieTogether\\ObjectMarkers.tga"
 local function noop() end
 local function forbidden()
     writes = writes + 1
@@ -45,15 +45,16 @@ Questie = {db = {profile = readOnly(profile), char = {hidden = {}}}}
 local ns = {active = true, ready = true, preview = false, session = {}, members = {me, ally},
     settings = {enabled = true, inline = true, partyPins = true}}
 function ns:Module() end
-for _, file in ipairs({"Goals", "UI", "PartyPins"}) do
+for _, file in ipairs({"Goals", "UI", "PartyPins", "PartyFocus"}) do
     assert(loadfile(file .. ".lua"))("QuestieTogether", ns)
 end
+local databaseLocations = ns.PartyPins.Locations
 function ns.PartyPins:Locations(questID, index, goal)
     assert(questID == id and index == 1 and goal.kind == "item")
     if not sources then return {} end
     return {{25, 45, map = 1413, area = 17}}
 end
-ns.PartyFocus = {FocusedID = function() return focused end}
+function ns.PartyFocus:FocusedID() return focused end
 function ns.PartyFocus:Toggle(row, fromMap)
     assert(row == ns.byID[id] and fromMap == true, "Map clicks must target the latest row without navigating")
     clicks = clicks + 1
@@ -66,7 +67,9 @@ end
 C_SuperTrack = {GetSuperTrackedQuestID = function() return tracked end, SetSuperTrackedQuestID = forbidden}
 C_Map = {GetBestMapForUnit = function(unit) assert(unit == "player"); return 1413 end}
 
+local hostX, hostY
 local native = readOnly({questID = id, GetQuestID = function() return id end,
+    GetPosition = function() return hostX, hostY end,
     IsShown = function() return true end, Show = forbidden, Hide = forbidden, SetPoint = forbidden})
 local canvas = readOnly({GetWidth = function() return width end, GetHeight = function() return height end,
     GetSize = function() return width, height end, GetEffectiveScale = function() return zoom end,
@@ -79,7 +82,7 @@ WorldMapFrame = readOnly({
     ScrollContainer = {Child = canvas}, HookScript = noop, AcquirePin = forbidden, RemovePin = forbidden,
     EnumeratePinsByTemplate = function(_, template)
         assert(template == "QuestPinTemplate")
-        local show = mapID == 1413 and me.quests[id] and poi == "1"
+        local show = mapID == 1413 and (me.quests[id] or hostX) and poi == "1"
         return function() if show then show = false; return native end end
     end,
 })
@@ -93,12 +96,12 @@ function C_QuestLog.GetQuestsOnMap(map)
         x = q.ready and turnX or objectiveX, y = q.ready and turnY or .53}}
 end
 
-local buttons, areas, widget = {}, {}, {}
+local buttons, widget = {}, {}
 widget.__index = widget
 function CreateFrame(kind, _, parent)
     local f = setmetatable({parent = parent, scripts = {}, shown = true}, widget)
     if kind == "Button" then buttons[#buttons + 1] = f end
-    if kind == "Frame" then areas[#areas + 1] = f end
+    assert(kind == "Button" or kind == "Texture", "Unexpected area highlight")
     return f
 end
 function widget:CreateTexture()
@@ -111,7 +114,8 @@ function widget:SetScale(scale) self.scale = scale end
 function widget:SetSize(w, h) self.w, self.h = w, h end
 function widget:SetTexture(texture) self.texture = texture end
 function widget:SetVertexColor(r, g, b, alpha) self.r, self.g, self.b, self.alpha = r, g, b, alpha end
-function widget:SetAtlas(atlas) self.atlas = atlas end
+function widget:SetTexCoord(...) self.coords = table.concat({...}, ",") end
+function widget:SetDesaturated(value) self.desaturated = value end
 function widget:RegisterForClicks(...) self.clicks = table.concat({...}, ",") end
 function widget:SetScript(event, fn) self.scripts[event] = fn end
 function widget:GetScript(event) return self.scripts[event] end
@@ -133,13 +137,6 @@ for _, name in ipairs({"SetAllPoints", "ClearAllPoints", "SetAlpha", "SetFrameLe
     widget[name] = noop
 end
 function widget:SetFrameLevel(level) self.level = level end
-function widget:CreateMaskTexture() return CreateFrame("Mask", nil, self) end
-function widget:AddMaskTexture(mask) self.texture = assert(mask.texture) end
-function widget:SetColorTexture(_, _, _, alpha) self.alpha = alpha end
-function widget:CreateLine() return CreateFrame("Line", nil, self) end
-function widget:SetThickness(v) self.thickness = v end
-function widget:SetStartPoint(_, parent, x, y) self.sx, self.sy = x, y end
-function widget:SetEndPoint(_, parent, x, y) self.ex, self.ey = x, y end
 GameTooltip = {}
 function GameTooltip:SetOwner(owner) self.owner, self.lines = owner, {} end
 function GameTooltip:GetOwner() return self.owner end
@@ -151,26 +148,20 @@ function GameTooltip:IsShown() return self.shown end
 
 assert(loadfile("BlizzardPins.lua"))("QuestieTogether", ns)
 local pins = ns.BlizzardPins
+local function art(b, gold)
+    local function verify(tex)
+        assert(tex.texture == partyTexture and tex.coords == "0.5,1,0,0.5", "Wrong party symbol")
+        assert(tex.desaturated == gold and tex.r == 1 and tex.g == (gold and .82 or 1)
+            and tex.b == (gold and .16 or 1), "Wrong party focus color")
+    end
+    assert(b.w == 24 and b.h == 24 and not b.qtgMark)
+    verify(b.Icon)
+    verify(b.Highlight)
+end
 local function positioned(f, x, y)
     local scale = f.scale or 1
     return f.anchor == canvas and math.abs(f.dx * scale / width - x) < .0001
         and math.abs(-f.dy * scale / height - y) < .0001
-end
-local function areaAt(x, y)
-    local found
-    for _, a in ipairs(areas) do
-        if a:IsShown() then
-            assert(x and not found and positioned(a, x, y), "Unexpected estimated area")
-            assert(a.mouse == false and a.w > 0 and a.h > 0, "Search areas should allow clicks through")
-            assert(a.fill.texture and a.fill.alpha > 0 and a.fill.alpha < 1, "Missing translucent area")
-            local first, last = a.edges[1][1], a.edges[24][1]
-            assert(first.thickness == 1.4 / zoom and first.sx == a.w / 2 and first.sy == 0)
-            assert(math.abs(first.sx - last.ex) < .0001 and math.abs(first.sy - last.ey) < .0001)
-            found = a
-        end
-    end
-    assert(not x or found, "Missing estimated area")
-    return found
 end
 local function check(x, y, tickOnly)
     if not tickOnly then
@@ -193,7 +184,6 @@ local function check(x, y, tickOnly)
     end
     if not x then
         assert(not found and not GameTooltip.shown, "Unexpected party overlay")
-        areaAt()
         return
     end
     assert(found, "Missing party overlay")
@@ -208,8 +198,9 @@ check() -- The game already shows the personal objective.
 objectiveX = .31
 check(nil, nil, true) -- Update the remembered position without a progress event.
 me.quests[id] = quest(5)
-local b = check(.31, .53) -- Keep the original objective beside the game's new turn-in.
-assert(b.clicks == "LeftButtonUp,RightButtonUp" and b.Icon.atlas == plainAtlas and b.Icon.r == .52)
+local b = check(.31, .53) -- The turn-in is elsewhere.
+assert(b.clicks == "LeftButtonUp,RightButtonUp")
+art(b, false)
 local click = b.scripts.OnClick
 click(b, "MiddleButton")
 click(b)
@@ -226,57 +217,51 @@ assert(clicks == 0 and menus == 0)
 click(b, "RightButton")
 assert(menus == 1 and clicks == 0 and not focused)
 click(b, "LeftButton")
-assert(clicks == 1 and focused == id and b.Icon.atlas == focusAtlas and b.Icon.r == 1)
-areaAt(.25, .45)
+assert(clicks == 1 and focused == id)
+art(b, true)
 b.scripts.OnEnter(b)
 b.scripts.OnLeave(b)
-areaAt(.25, .45)
 click(b, "LeftButton")
-assert(clicks == 2 and not focused and b.Icon.atlas == plainAtlas and b.Icon.r == .52)
-areaAt()
--- An absent super-tracked atlas still leaves a distinct gold selection.
-C_Texture = {GetAtlasInfo = function(name) if name ~= focusAtlas then return {} end end}
+assert(clicks == 2 and not focused)
+art(b, false)
+-- A local turn-in takes the same spot while the party badge is selected.
 click(b, "LeftButton")
-assert(b.Icon.atlas == plainAtlas and b.Icon.g == .82 and b.Icon.b == 0)
-click(b, "LeftButton")
-assert(clicks == 4 and b.Icon.b == 1 and not focused)
-C_Texture = nil
 turnX, turnY = .32, .535
-pins:Refresh()
-assert(b:IsShown() and b.qtgOffset == -24 and b.dx == .31 * width - 24, "Turn-in hid the remaining objective")
+check(nil, nil, true)
+assert(not b:IsShown() and focused == id)
 turnX, turnY = .78, .14
-assert(check(.31, .53, true) == b and b.qtgOffset == 0)
+assert(check(.31, .53, true) == b)
+art(b, true)
+click(b, "LeftButton")
+assert(clicks == 4 and not focused)
+art(b, false)
 b.scripts.OnEnter(b)
 local text = table.concat(GameTooltip.lines, "\n")
 assert(GameTooltip.owner == b and GameTooltip.shown and text:find("Harbor patrol") and text:find("Mira"))
-assert(GameTooltip.lines[#GameTooltip.lines] == "Estimated search area")
+assert(not text:find("estimate"))
 ally.quests[id].objectives[1].have = 3
 check(.31, .53)
 assert(table.concat(GameTooltip.lines, " "):find("3/5"), "Stale hovered progress")
-areaAt(.25, .45) -- The shade covers known spawns even when the badge is elsewhere.
 b.scripts.OnLeave(b)
 assert(not GameTooltip.owner)
-areaAt()
 
 tracked = id
 check(.31, .53, true)
-assert(b.Icon.atlas == focusAtlas)
-areaAt(.25, .45)
+art(b, true)
 width, height, zoom = 800, 450, 2
 check(.31, .53, true)
-areaAt(.25, .45)
 tracked, focused = nil, id
 me.quests[id] = nil
+hostX, hostY = .31, .53 -- A pin can outlast the local log entry.
+check()
+hostX, hostY = nil, nil
 check(.31, .53)
-areaAt(.25, .45)
 sources, now = false, now + 16 -- Without spawn data, use the last working POI.
 check(.31, .53, true)
-areaAt(.31, .53)
 mapID = 1454
 check(nil, nil, true)
 mapID = 1413
 check(.31, .53, true)
-areaAt(.31, .53)
 open = false
 check(nil, nil, true)
 click(b, "LeftButton")
@@ -295,8 +280,7 @@ ns.active, ns.session, focused, sources = false, {}, nil, true
 check()
 ns.active, ally.quests[id] = true, quest(2)
 check(.25, .45)
-assert(b.Icon.atlas == plainAtlas and b.Icon.r == .52, "Pooled badge kept its old focus")
-areaAt()
+art(b, false)
 ns.settings.partyPins = false
 check(nil, nil, true)
 assert(not pins:MapForQuest(id))
@@ -304,6 +288,8 @@ ns.settings.partyPins = true
 check(.25, .45, true)
 profile.enabled, profile.enableObjectives, profile.enableMapIcons = true, true, true
 profile.iconTheme = "pfquest"
+-- Overlapping Questie art must not nudge a party badge right by 20px.
+function ns.PartyPins:Frames() return {{UiMapID = 1413, x = 25, y = 45}} end
 b = check(.25, .45)
 b.scripts.OnEnter(b)
 poi = "0"
@@ -342,18 +328,25 @@ check(.25, .45)
 
 -- OpenMap keeps a continent visible even when another zone is under the cursor.
 local private, stitch = {pins = {}}, {artTop = 80}
+local occupied
 local host = readOnly({data = readOnly({id = id, map = 1413}), IsShown = native.IsShown, Hide = forbidden})
+local handIn = readOnly({data = readOnly({id = id, map = 1413, complete = true}),
+    IsShown = function() return occupied end, u = .225, v = .47, Hide = forbidden})
 function stitch.IsBuilt() return true end
-function stitch.Roots() return canvas end
-function stitch.Size() return width, height end
 function stitch.Rect(zone) assert(zone == 1413); return .1, .6, .2, .8 end
-function stitch.GetPinSet(name) assert(name == "quests"); return {pins = {host}} end
-function stitch.PinSet(name) assert(name == "QuestieTogether"); return private end
-function stitch.AddPin(set, u, v)
+function stitch.GetPinSet(name) assert(name == "quests"); return {pins = {host, handIn}} end
+function stitch.PinSet(name, _, level) assert(name == "QuestieTogether" and level == 7); return private end
+function stitch.AddPin(set, u, v, look)
     assert(set == private and #set.pins == 0, "Only add to the party set")
     local pin = CreateFrame("Button", nil, canvas)
     pin.Icon, pin.u, pin.v = pin:CreateTexture(), u, v
     pin.Highlight = pin:CreateTexture()
+    pin:SetSize(look.size, look.size)
+    for _, tex in ipairs({pin.Icon, pin.Highlight}) do
+        tex:SetTexture(look.texture)
+        tex:SetTexCoord(unpack(look.coords))
+    end
+    pin.anchor, pin.SetPoint, pin.ClearAllPoints = {}, forbidden, forbidden
     set.pins[1] = pin
     return pin
 end
@@ -375,13 +368,11 @@ end}
 mapID, tracked = 1454, id
 b = check(.25, .45, true)
 assert(private.pins[1] == b and math.abs(b.u - .225) < .0001 and math.abs(b.v - .47) < .0001)
-assert(b.Icon.atlas == focusAtlas and b.Highlight.atlas == focusAtlas)
+art(b, true)
 assert(not b.scripts.OnClick and not b.clicks, "Stitched pins must leave drag and zoom handling to OpenMap")
-areaAt(.225, .47)
 tracked = nil
 check(.25, .45, true)
-assert(b.Icon.atlas == plainAtlas and b.Highlight.atlas == plainAtlas)
-areaAt()
+art(b, false)
 b:OnClick("MiddleButton")
 assert(clicks == 4 and menus == 1)
 shift = true
@@ -389,11 +380,17 @@ b:OnClick()
 shift = false
 assert(clicks == 4 and menus == 2)
 b:OnClick() -- OpenMap's map and controller both omit the button name.
-assert(clicks == 5 and focused == id and b.Icon.atlas == focusAtlas)
-areaAt(.225, .47)
+assert(clicks == 5 and focused == id)
+art(b, true)
 b:OnClick()
-assert(clicks == 6 and not focused and b.Icon.atlas == plainAtlas)
-areaAt()
+assert(clicks == 6 and not focused)
+art(b, false)
+occupied = true
+check(nil, nil, true)
+assert(#private.pins == 0)
+occupied = false
+b = check(.25, .45, true)
+art(b, false)
 tracked = id
 hidden = true
 check(nil, nil, true)
@@ -402,10 +399,8 @@ b:OnClick()
 assert(clicks == 6 and menus == 2, "A recycled OpenMap button dispatched an action")
 hidden, view = false, "controller"
 assert(check(.25, .45, true) == private.pins[1])
-areaAt(.225, .47)
 view = "combat"
 assert(check(.25, .45, true) == private.pins[1])
-assert(areaAt(.225, .47).level == 9199)
 view = "normal"
 options.allQuests = false
 check(nil, nil, true)
@@ -419,4 +414,103 @@ check(.25, .45)
 ns.active = false
 check()
 assert(#private.pins == 0)
-print("Blizzard party map option, cached objectives, personal POIs, estimated areas, OpenMap and cleanup passed")
+
+-- An Unholy Alliance in The Barrens. One spawn anchors the badge even
+-- with no icon layer. Its other spawns must not turn into a search area.
+id, tracked, focused, mapID = 6521, nil, nil, 1413
+ns.active, ns.session = true, {}
+profile.enabled = false
+me.quests, ally.quests = {}, {[id] = {title = "An Unholy Alliance",
+    objectives = {{kind = "item", have = 0, need = 1}}}}
+local patrol = {{46.2,90.2}, {47.8,90.6}, {48,92.4}, {48.2,92.6},
+    {48.4,95.4}, {48.4,95.6}, {48.6,95.4}, {48.6,95.6}}
+local source = {Id = 12865, Spawns = {[17] = patrol}}
+local data = {Id = id, ObjectiveData = {{Id = 17009, Type = "item", spawnList = {source}}}}
+local hostIcons, extraIcons = {}, {}
+local mods = {
+    QuestieDB = {GetQuest = function(q) if q == id then return data end end},
+    QuestieCompat = {IsQuestSequenced = function() return false end},
+    ZoneDB = {GetUiMapIdByAreaId = function(_, area) if area == 17 then return 1413 end end},
+    QuestieMap = {GetFramesForQuest = function() return hostIcons end},
+    QuestieLib = {GetSpawnDistance = function(a, b)
+        return math.sqrt(((a[1]-b[1])*1.5)^2 + (a[2]-b[2])^2)
+    end},
+}
+function ns:Module(name) return mods[name] end
+ns.PartyPins.Locations = databaseLocations
+function ns.PartyPins:Frames() return extraIcons end
+width, height, zoom = 12000, 4000/.6, 1
+b = check(.462, .902)
+b.scripts.OnEnter(b)
+art(b, false)
+assert(not ns.PartyFocus:FocusedID())
+
+-- Questie can add, hide, replace or remove icons while the cursor stays
+-- still. Only unfinished objectives on the badge's map should glow.
+local function icon()
+    local f = {UiMapID = 1413, changes = 0, data = {Id = id, ObjectiveIndex = 1, Type = "item",
+        ObjectiveData = {Index = 1, IsPartyObjective = true}}}
+    function f:SetHoverHighlight(on)
+        self.changes = self.changes + 1
+        self.questLogHovered = on
+    end
+    return f
+end
+local first, extra = icon(), icon()
+extra.data.ObjectiveData.QuestieTogether = true
+local ignored = {mini = icon(), hidden = icon(), old = icon(), other = icon(), recycled = icon(),
+    complete = icon(), source = icon(), invisible = icon(), faded = icon(), finisher = icon(), wrong = icon()}
+ignored.mini.miniMapIcon, ignored.hidden.hidden, ignored.old._needsUnload = true, true, true
+ignored.other.UiMapID, ignored.recycled.data.Id, ignored.complete.data.ObjectiveIndex = 1454, 123, 2
+ignored.source.data.ObjectiveData.IsSourceItem = true
+ignored.invisible.IsShown = function() return false end
+ignored.faded.texture, ignored.finisher.data.ObjectiveData, ignored.wrong.data.Type = {a = 0}, nil, "event"
+for key, f in pairs(ignored) do hostIcons[key] = f end
+hostIcons.first, extraIcons[1] = first, extra
+profile.enabled, profile.showPartyQuestObjectives, profile.iconTheme = true, true, "blizzard"
+check(.462, .902, true)
+assert(first.changes + extra.changes == 0)
+for _, theme in ipairs({"questie", "pfquest", "custom"}) do
+    profile.iconTheme = theme
+    for _, z in ipairs({.5, 1, 2, 8, 1}) do
+        zoom = z
+        assert(check(.462, .902, true) == b)
+        assert(first.questLogHovered and extra.questLogHovered)
+        assert(first.changes == 1 and extra.changes == 1, "Zoom toggled the icon glow")
+    end
+end
+for key, f in pairs(ignored) do assert(f.changes == 0, key) end
+for _, key in ipairs({"enableMapIcons", "enableObjectives", "enabled", "showPartyQuestObjectives"}) do
+    profile[key] = false
+    check(.462, .902, true)
+    assert(not first.questLogHovered and not extra.questLogHovered, key)
+    profile[key] = true
+    check(.462, .902, true)
+    assert(first.questLogHovered and extra.questLogHovered)
+end
+hostIcons, extraIcons = {}, {}
+check(.462, .902, true)
+assert(not first.questLogHovered and not extra.questLogHovered)
+hostIcons.first = first
+check(.462, .902, true)
+assert(first.questLogHovered)
+b:OnClick()
+b.scripts.OnLeave(b)
+art(b, true)
+assert(first.questLogHovered, "Selected badge lost its glow on leave")
+b:OnClick()
+assert(not first.questLogHovered)
+-- The standard map uses the same real icons without a stitched canvas.
+OpenMap = nil
+b = check(.462, .902, true)
+b.scripts.OnEnter(b)
+assert(first.questLogHovered)
+b.scripts.OnLeave(b)
+assert(not first.questLogHovered)
+b.scripts.OnEnter(b)
+open = false
+check(nil, nil, true)
+assert(not first.questLogHovered)
+ns.active = false
+check()
+print("Blizzard pins, native priority, OpenMap zoom, themed objective highlights and cleanup passed")

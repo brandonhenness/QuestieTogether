@@ -745,6 +745,31 @@ advance(.8)
 assert(ns.rows[1].id == 442 and ns.byID[99].distance == 400)
 local beforeMove, original = #sent, C_QuestLog.GetNumQuestLogEntries
 C_QuestLog.GetNumQuestLogEntries = function() calls = calls + 1 return original() end
+-- Changing a modifier should refresh the open party tooltip in place.
+-- It must never trigger a new party scan or target a different tooltip.
+do
+    local shift, lines, anchor = false, {}, {}
+    local gameTip = GameTooltip
+    function IsShiftKeyDown() return shift end
+    GameTooltip = {
+        SetOwner = gameTip.SetOwner, GetOwner = gameTip.GetOwner, Show = noop,
+        IsShown = function() return true end,
+        SetText = function(_, text) lines = {text} end,
+        AddLine = function(_, text) lines[#lines+1] = text end,
+    }
+    ns:ShowTooltip(anchor, ns.byID[99])
+    local compact = table.concat(lines, "\n")
+    assert(not compact:find("400 yd"))
+    shift = true
+    fire("MODIFIER_STATE_CHANGED", "LCTRL", 1)
+    assert(table.concat(lines, "\n") == compact)
+    fire("MODIFIER_STATE_CHANGED", "RSHIFT", 1)
+    assert(table.concat(lines, "\n"):find("400 yd", 1, true))
+    shift = false
+    fire("MODIFIER_STATE_CHANGED", "RSHIFT", 0)
+    assert(table.concat(lines, "\n") == compact)
+    GameTooltip, IsShiftKeyDown = gameTip, nil
+end
 x = 100
 advance(3)
 assert(ns.rows[1].id == 99 and ns:IsPriority(ns.byID[99]))

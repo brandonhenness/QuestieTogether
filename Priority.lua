@@ -186,11 +186,11 @@ local function nearest(row, x, y, world)
 end
 
 local labels = {turnin = "Turn-in", delivery = "Delivery", objective = "Objective"}
-function Priority:Describe(row)
+function Priority:Describe(row, hideRanking)
     if not row.order or row.outOfArea or row.category == 2 then return row.levelNote end
     local parts = {}
     if row.urgent then parts[1] = "2 min or less left" end
-    if row.distance then
+    if row.distance and not hideRanking then
         local yards = math.floor(row.distance + 0.5)
         local label = labels[row.action]
         local mine = row.players[1].quest
@@ -199,7 +199,7 @@ function Priority:Describe(row)
     end
     if row.levelNote then
         parts[#parts + 1] = row.levelNote
-    elseif row.risk > 0 then
+    elseif not hideRanking and row.risk > 0 then
         if row.suggestedSize and row.suggestedSize > self.size then
             parts[#parts + 1] = self.size .. " of " .. row.suggestedSize .. " recommended players"
         elseif row.questLevel and self.average and row.questLevel - self.average >= 3 then

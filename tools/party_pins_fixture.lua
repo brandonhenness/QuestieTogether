@@ -40,7 +40,8 @@ local function advance(seconds)
     error("Party objective timers did not settle")
 end
 
-local widget = {SetPoint = noop, SetAllPoints = noop, ClearAllPoints = noop, SetVertexColor = noop,
+local widget = {SetVertexColor = noop, SetBlendMode = noop,
+    SetTexCoord = noop, SetDesaturated = noop,
     SetTexelSnappingBias = noop, SetSnapToPixelGrid = noop, RegisterForClicks = noop,
     ShouldButtonPassThrough = yes, SetFlattensRenderLayers = noop, SetFixedFrameLevel = noop}
 widget.__index = widget
@@ -53,6 +54,9 @@ end
 function widget:CreateTexture() return CreateFrame() end
 function widget:GetName() return self.name end
 function widget:SetScript(key, fn) self.scripts[key] = fn end
+function widget:ClearAllPoints() self.point, self.target, self.fill = nil, nil, nil end
+function widget:SetPoint(point, target) self.point, self.target = point, target end
+function widget:SetAllPoints(target) self.fill = target end
 function widget:SetSize(w, h) self.w, self.h = w, h end
 function widget:SetFrameLevel(level) self.level = level end
 function widget:GetFrameLevel() return self.level end
@@ -61,14 +65,22 @@ function widget:GetHeight() return self.h end
 function widget:Hide() self.shown = false end
 function widget:Show() self.shown = true end
 function widget:IsShown() return self.shown end
+widget.IsVisible = widget.IsShown
 function widget:GetVertexColor() return self.r, self.g, self.b, self.a end
 function widget:SetAlpha(value) self.alpha = value end
 function widget:SetTexture(value) self.image = value end
 
+local iconPath = "Interface\\Addons\\Questie\\Icons\\"
+local themes = {
+    questie = {iconPath .. "slay.blp", iconPath .. "loot.blp", [4] = iconPath .. "object.blp"},
+    pfquest = {iconPath .. "node.tga", iconPath .. "node.tga", [4] = iconPath .. "node.tga"},
+    custom = {iconPath .. "slay_mono.tga", iconPath .. "loot_mono.tga", [4] = iconPath .. "object_mono.tga"},
+}
 Questie = {Debug = noop, Warning = error, Error = error, icons = {glow = "glow"},
-    ICON_TYPE_SLAY = 1, ICON_TYPE_LOOT = 2, ICON_TYPE_OBJECT = 3, usedIcons = {"sword", "bag", "cog"},
+    ICON_TYPE_SLAY = 1, ICON_TYPE_LOOT = 2, ICON_TYPE_OBJECT = 4, usedIcons = themes.questie,
     db = {char = {hidden = {}}, profile = {enabled = true, enableObjectives = true,
         enableMapIcons = true, enableMiniMapIcons = true, showPartyQuestObjectives = true,
+        globalMiniMapScale = .875, fadeLevel = 20, fadeOverPlayerDistance = 0,
         showAvailableQuests = true, enableAvailable = true, enableTurnins = true, iconTheme = "questie",
         partyIconLimit = 500, partyObjectiveFilterDistance = 2}}}
 local quest = {Id = 111, name = "Harbor patrol", ObjectiveData = {
@@ -131,7 +143,7 @@ local mods = {
         Euclid = function(x1, y1, x2, y2) return math.sqrt((x1 - x2)^2 + (y1 - y2)^2) end,
         GetSpawnDistance = function(a, b) return math.abs(a[1] - b[1]) end,
     },
-    HBD = {GetWorldCoordinatesFromZone = function(_, x, y) return x, y, 0 end},
+    HBD = {GetWorldCoordinatesFromZone = function(_, x, y) return x, y, 0 end, GetPlayerZonePosition = noop},
     QuestieDBMIntegration = {private = {hudEnabled = false}, RegisterHudQuestIcon = noop, UnregisterHudQuestIcon = noop},
     QuestieWaypoints = {RemoveOwner = noop, OwnerChanged = noop},
     HBDPins = hbd, MapIconTooltip = {Show = noop},
@@ -145,8 +157,10 @@ function QuestieLoader:ImportModule(name)
     return mods[name]
 end
 QuestieLoader.CreateModule = QuestieLoader.ImportModule
+EventRegistry = {RegisterCallback = noop}
 for _, path in ipairs({"Quest/QuestieQuest", "Quest/QuestieQuestPrivates", "FramePool/QuestieFrame",
-    "FramePool/QuestieFramePool", "Map/QuestieMap", "Map/QuestieMapUtils", "Network/CommsVisibility", "Network/QuestiePartyObjectives"}) do
+    "FramePool/QuestieFramePool", "Map/QuestieMap", "Map/QuestieMapUtils", "Map/QuestMapHover",
+    "Network/CommsVisibility", "Network/QuestiePartyObjectives"}) do
     dofile(QuestieModules .. "/" .. path .. ".lua")
 end
 
@@ -158,7 +172,7 @@ ns = {active = true, ready = true, settings = {enabled = true, partyPins = true}
     {key = "You", name = "You", unit = "player", online = true, status = "live", complete = true, quests = {}},
     {key = "Kai", name = "Kai", unit = "party1", online = true, status = "live", complete = true, quests = {[111] = log}},
 }}
-for _, file in ipairs({"QuestieAdapter", "Goals", "PartyPins"}) do
+for _, file in ipairs({"QuestieAdapter", "Goals", "PartyFocus", "PartyPins"}) do
     assert(loadfile(file .. ".lua"))("QuestieTogether", ns)
 end
 local function update()
@@ -235,8 +249,40 @@ local function checkConcurrentUnload()
 end
 checkConcurrentUnload()
 
-local images = {"sword", "sword", "bag", "cog"}
+local profile = Questie.db.profile
+local iconAtIndex = {1, 1, 2, 4}
+local function imageFor(index) return themes[profile.iconTheme][iconAtIndex[index]] end
 local objectiveAtX = {[10] = 1, [20] = 2, [30] = 2, [40] = 3, [50] = 4}
+-- Exercise the installed Questie map coroutine with native and private
+-- icons in the same active HBD set. The badge must only affect the world map.
+local function checkMinis(frames)
+    local found, distance = {}, 0
+    hbd.activeMinimapPins = {}
+    mods.HBD.GetPlayerWorldPosition = function() return distance, 0 end
+    for _, pin in pairs(frames) do
+        if not profile.enableMapIcons then assert(pin.miniMapIcon and not pin.minimapTwin) end
+        if pin.miniMapIcon then
+            assert(not found[pin.x] and objectiveAtX[pin.x] == pin.data.ObjectiveIndex)
+            found[pin.x] = true
+            hbd.activeMinimapPins[pin] = {distanceFromMinimapCenter = .5}
+            assert(not pin.hidden and pin:GetWidth() == 14 and pin:GetHeight() == 14)
+            pin:Show()
+        end
+    end
+    for x in pairs(objectiveAtX) do assert(found[x], "Missing minimap pin at " .. x) end
+    local tick = coroutine.wrap(map.ProcessShownMinimapIcons)
+    for _, step in ipairs({{350, 0}, {250, .5}, {50, 1}}) do
+        distance = step[1]
+        tick()
+        for pin in pairs(hbd.activeMinimapPins) do
+            assert(not pin.questLogHovered and not pin.glowTexture:IsShown() and pin.alpha == .5)
+            assert(pin.texture.image == imageFor(pin.data.ObjectiveIndex))
+            assert(math.abs(pin.texture.a - step[2]) < .01, "Incorrect minimap fade")
+        end
+    end
+    hbd.activeMinimapPins = {}
+end
+
 local function check(frames)
     local found, locations = {}, {}
     for _, pin in pairs(frames) do
@@ -244,9 +290,10 @@ local function check(frames)
         local index = data.ObjectiveIndex
         assert(data.Id == quest.Id and data.ObjectiveData.IsPartyObjective and data.ObjectiveData.Description)
         assert(not pin.hidden and pin.alpha == .5)
-        assert(pin.texture.image == images[index])
+        assert(pin.texture.image == imageFor(index))
         if not pin.miniMapIcon then
             assert(pin.minimapTwin.miniMapIcon and pin.minimapTwin.data == data)
+            assert(frames[pin.minimapTwin:GetName()] == pin.minimapTwin)
             -- Either NPC can grant credit for the second objective.
             assert(objectiveAtX[pin.x] == index and pin.y == 55)
             assert(not locations[pin.x], "Duplicate objective pin")
@@ -255,6 +302,48 @@ local function check(frames)
         end
     end
     for index = 1, 4 do assert(found[index], "Missing party pin for objective " .. index) end
+    -- The simulated map is open at these coordinates. Both native and
+    -- supplemental frames are registered but HBD has no real canvas.
+    for _, pin in pairs(frames) do
+        if not pin.miniMapIcon then pin:SetPoint("CENTER", worldMap) end
+        pin:Show()
+    end
+    local goals = ns.PartyPins:Goals(ns.byID[quest.Id], true)
+    local icons = ns.PartyPins:WorldIcons(quest.Id, 1413, goals)
+    ns.PartyFocus:MapHighlight(quest.Id, 1413, goals)
+    checkMinis(frames)
+    for pin, data in pairs(icons) do
+        assert(not pin.miniMapIcon and locations[pin.x] and pin.data == data)
+        locations[pin.x] = nil
+        local image, twin = imageFor(data.ObjectiveIndex), pin.minimapTwin
+        for _, zoom in ipairs({2, .5, 1}) do
+            map.utils.RescaleIcon(pin, zoom)
+            assert(pin.questLogHovered and pin.glowTexture:IsShown())
+            assert(pin.point == "CENTER" and pin.target == worldMap)
+            assert(pin.texture.point == "CENTER" and pin.texture.target == pin)
+            assert(math.abs(pin.glowTexture:GetWidth() - pin:GetWidth() * 1.8) < .001)
+            assert(pin.texture.image == image and twin.texture.image == image and not twin.questLogHovered)
+        end
+        pin:Hide()
+        pin.scripts.OnHide(pin)
+        assert(not pin.glowTexture:IsShown() and not ns.PartyPins:WorldIcons(quest.Id, 1413, goals)[pin])
+        pin:Show()
+        pin.scripts.OnShow(pin)
+        assert(pin.glowTexture:IsShown())
+    end
+    assert(not next(locations), "Missed a visible world icon")
+    ns.PartyFocus:MapHighlight(nil)
+    for pin, data in pairs(icons) do
+        assert(not pin.questLogHovered and not pin.glowTexture:IsShown() and pin.texture.fill == pin)
+        assert(pin.texture.image == imageFor(data.ObjectiveIndex) and not pin.minimapTwin.questLogHovered)
+    end
+    local hover = mods.QuestMapHover
+    hover.HighlightQuest(quest.Id, hover.SOURCE_TRACKER)
+    advance(0)
+    for pin in pairs(icons) do assert(pin.questLogHovered) end
+    hover.ClearQuest(hover.SOURCE_TRACKER)
+    advance(0)
+    for pin in pairs(icons) do assert(not pin.questLogHovered) end
 end
 
 -- The ally is reporting through QT alone. Questie's network tables stay empty.
@@ -271,9 +360,6 @@ for pin in pairs(registered) do
 end
 map.SetWorldMapIconBaseFrameLevel(nil)
 
--- Use the host's icon factory in each map mode. A minimap-only Questie
--- texture starts fully transparent until its fade logic or QT sets alpha.
-local profile = Questie.db.profile
 -- The same QT switch cuts both layers. WoW can independently request
 -- badges while Questie's own source builders supply the coordinates.
 do
@@ -289,6 +375,7 @@ do
     assert(loadfile("BlizzardPins.lua"))("QuestieTogether", ns)
     local function layers(wow, theme, master, expectQuestie, expectBlizzard)
         poi, profile.iconTheme, ns.settings.partyPins = wow, theme, master
+        Questie.usedIcons = themes[theme] or themes.questie
         local frames = refresh()
         if expectQuestie then check(frames) else assert(not next(frames)) end
         ns.BlizzardPins:Refresh()
@@ -309,17 +396,18 @@ do
     layers("0", "questie", true, true, false)
     WorldMapFrame, GetCVar = nil, nil
 end
-for _, enabled in ipairs({"enableMapIcons", "enableMiniMapIcons"}) do
-    profile.enableMapIcons, profile.enableMiniMapIcons = false, false
-    profile[enabled] = true
-    local only = refresh()
-    assert(next(only))
-    for _, pin in pairs(only) do
-        assert((not not pin.miniMapIcon) == profile.enableMiniMapIcons and not pin.minimapTwin)
-    end
-end
 profile.enableMiniMapIcons = false
-assert(not next(refresh()) and not next(registered), "QT pins survived disabled icons")
+local only = refresh()
+assert(next(only))
+for _, pin in pairs(only) do assert(not pin.miniMapIcon and not pin.minimapTwin) end
+profile.enableMapIcons = false
+for _, theme in ipairs({"pfquest", "custom", "questie"}) do
+    profile.iconTheme, Questie.usedIcons = theme, themes[theme]
+    profile.enableMiniMapIcons = true
+    checkMinis(refresh())
+    profile.enableMiniMapIcons = false
+    assert(not next(refresh()) and not next(registered), "QT pins survived disabled icons")
+end
 profile.enableMapIcons, profile.enableMiniMapIcons = true, true
 check(refresh())
 

@@ -753,8 +753,8 @@ tip:OnTooltipCleared()
 tip:Show()
 tip:Show()
 assert(#tip.lines == 6 and tip.lines[2] == "Native entry" and tip.lines[4] == "Quest chain")
-assert(plain(tip.lines[5]) == "   1. The Missing Shipment  ·  In progress")
-assert(plain(tip.lines[6]) == "   Join Mira Vale on Stolen Booty")
+assert(plain(tip.lines[5]) == "   1. The Missing Shipment  ·  You")
+assert(plain(tip.lines[6]) == "   2. Stolen Booty  ·  Mira Vale")
 -- A partial peer log with a known later step shouldn't add a warning.
 -- The ready quest remains in the list until it's actually handed in.
 ns.members[2].complete, earlier.ready = false, true
@@ -765,11 +765,11 @@ tip:OnTooltipCleared()
 tip:Show()
 tip:Show()
 assert(#tip.lines == 9 and tip.lines[4] == "Quest chain")
-assert(plain(tip.lines[5]) == "   1. The Missing Shipment  ·  Ready")
+assert(plain(tip.lines[5]) == "   1. The Missing Shipment  ·  You (Ready)")
 assert(plain(tip.lines[6]) == "       Turn in to Wharfmaster Dizzywig")
 assert(plain(tip.lines[7]) == "   2. The Missing Shipment")
 assert(plain(tip.lines[8]) == "       Turn in to Gazlowe")
-assert(plain(tip.lines[9]) == "   Join Mira Vale on Stolen Booty")
+assert(plain(tip.lines[9]) == "   3. Stolen Booty  ·  Mira Vale")
 ns.members[1].quests, q.Id = {[892] = earlier}, 892
 ns.members[2].complete, earlier.ready = true, false
 ns.members[2].quests, ns.members[2].turnedIn = {}, {[892] = true}
@@ -794,12 +794,14 @@ GameTooltip = {SetOwner = noop, Show = noop, AddLine = tip.AddLine,
     SetText = function(self, text) self.lines = {text} end}
 ns:ShowTooltip(title, ns.byID[892])
 assert(#GameTooltip.lines == 4 and GameTooltip.lines[2] == "Quest chain")
-assert(plain(GameTooltip.lines[4]) == "   Mira Vale joins you on Stolen Booty")
+assert(plain(GameTooltip.lines[3]) == "   1. The Missing Shipment  ·  Mira Vale")
+assert(plain(GameTooltip.lines[4]) == "   2. Stolen Booty  ·  You")
 assert(plain(ns:PartyText(ns.byID[892])) == "Help Mira Vale catch up")
 earlier.objectives = {{kind = "item", label = "Crates", have = 2, need = 3}}
 ns.rows, ns.byID = ns.Goals.Build(ns.members, chain, "catchup")
 ns:ShowTooltip(title, ns.byID[892])
-assert(#GameTooltip.lines == 5 and plain(GameTooltip.lines[2]) == "   Crates 2/3")
+assert(#GameTooltip.lines == 6 and plain(GameTooltip.lines[2]) == "Mira Vale's progress")
+assert(plain(GameTooltip.lines[3]) == "Crates   2/3")
 
 -- Southsea Freebooters has two visible kill objectives. The first is
 -- primary, but the prerequisite note belongs below both, even after redraw.
@@ -870,7 +872,8 @@ assert(tip.lines[4] == a and tip.lines[5] == b and tip.lines[6] == hint)
 assert(tip.lines[8] == "Quest chain" and plain(tip.lines[9]):find("1. Southsea Freebooters", 1, true))
 assert(plain(tip.lines[10]) == "   2. The Missing Shipment" and tip.lines[11]:find("Wharfmaster Dizzywig"))
 assert(plain(tip.lines[12]) == "   3. The Missing Shipment" and tip.lines[13]:find("Gazlowe"))
-assert(plain(tip.lines[14]) == "   Join Mira Vale on Stolen Booty" and #tip.lines == 14)
+assert(plain(tip.lines[9]):find("You, Kai", 1, true))
+assert(plain(tip.lines[14]) == "   4. Stolen Booty  ·  Mira Vale" and #tip.lines == 14)
 
 -- Mira turns in Stolen Booty. The player's own Southsea Freebooters stays
 -- below another live recommendation and an active shared quest. Both notes

@@ -33,15 +33,16 @@ local map = {DrawWorldIcon = noop, GetFramesForQuest = function(_, id)
     assert(not ns.preview)
     return frames[id]
 end}
-local hovered
+local hovered, hoverSource
 local hover = {}
-function hover.ClearQuest()
+function hover.ClearQuest(source)
+    if source ~= hoverSource then return end
     for _, f in ipairs(hovered or {}) do f:SetHoverHighlight(false) end
-    hovered = nil
+    hovered, hoverSource = nil, nil
 end
-function hover.HighlightQuest(id)
-    hover.ClearQuest()
-    hovered = frames[id]
+function hover.HighlightQuest(id, source)
+    hover.ClearQuest(hoverSource)
+    hovered, hoverSource = frames[id], source
     for _, f in ipairs(hovered or {}) do f:SetHoverHighlight(true) end
 end
 local modules = {
@@ -199,4 +200,67 @@ focus:Refresh()
 drain()
 assert(not focus:FocusedID() and not replacement.questLogHovered and not twin.questLogHovered)
 assert(Questie.db.char.TrackerFocus == 9)
+
+-- A preset can switch off WoW's badges. With only Questie's icon layer,
+-- the log and tracker still light QT's extra world icons alongside its own.
+assert(loadfile("PartyPins.lua"))("QuestieTogether", ns)
+Questie.db.profile = {enabled = true, enableMapIcons = true, enableObjectives = true,
+    showPartyQuestObjectives = true, iconTheme = "pfquest"}
+ns.byID, ns.settings.partyPins, second.mine = {[7] = first, [8] = second}, true, false
+local goal = {{kind = "item"}}
+local native, extra, mini, other = icon(7, 5), icon(7, 5), icon(7, 5, true), icon(8, 6)
+for _, f in ipairs({native, extra, mini, other}) do
+    f.data.Type, f.data.ObjectiveIndex = "item", 1
+end
+extra.data.ObjectiveData.QuestieTogether, mini.data.ObjectiveData.QuestieTogether = true, true
+frames = {[7] = {native}, [8] = {other}}
+function ns.PartyPins:Frames(id) return id == 7 and {extra, mini} or {} end
+function ns.PartyPins:Goals(row, remaining)
+    assert(remaining and row == ns.byID[row.id])
+    return goal
+end
+focus:Refresh()
+hover.HighlightQuest(7, "Tracker")
+drain()
+assert(native.questLogHovered and extra.questLogHovered and not mini.questLogHovered)
+hover.ClearQuest("MapQuestLog")
+drain()
+assert(extra.questLogHovered)
+hover.ClearQuest("Tracker")
+drain()
+assert(not native.questLogHovered and not extra.questLogHovered)
+
+-- A real hover can precede the badge or take over while it's lit.
+hover.HighlightQuest(7, "MapQuestLog")
+focus:MapHighlight(7, 105, goal)
+focus:MapHighlight(nil)
+assert(native.questLogHovered)
+hover.ClearQuest("MapQuestLog")
+drain()
+assert(not extra.questLogHovered)
+focus:MapHighlight(7, 105, goal)
+hover.HighlightQuest(7, "Tracker")
+focus:MapHighlight(nil)
+drain()
+assert(native.questLogHovered and extra.questLogHovered and not mini.questLogHovered)
+hover.ClearQuest("Tracker")
+drain()
+assert(not native.questLogHovered and not extra.questLogHovered and not focus:FocusedID())
+
+-- Temporarily switch the map to a different quest without changing the
+-- tracker focus or minimap. A reused frame may retain identical data.
+focus:Toggle(first, true)
+assert(native.questLogHovered and extra.questLogHovered and mini.questLogHovered)
+focus:MapHighlight(8, 106, goal)
+assert(other.questLogHovered and not native.questLogHovered and not extra.questLogHovered)
+assert(focus:IsFocused(first) and mini.questLogHovered)
+other.poolGeneration = 2
+focus:MapHighlight(nil)
+assert(other.questLogHovered and native.questLogHovered and extra.questLogHovered)
+focus:Toggle(first, true)
+assert(not extra.questLogHovered and not mini.questLogHovered)
+focus:MapHighlight(7, 105, goal)
+ns.session = {}
+focus:Refresh()
+assert(not native.questLogHovered and not extra.questLogHovered)
 print("Party-only map focus and preview isolation passed")

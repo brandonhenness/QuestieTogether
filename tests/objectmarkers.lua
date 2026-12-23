@@ -15,7 +15,7 @@ local function fire(event, ...)
 end
 local function region()
     local t = {shown=true, events={}, EnableMouse=noop, SetFrameStrata=noop, SetFrameLevel=noop,
-        SetColorTexture=noop, SetText=noop, SetTextColor=noop, SetBlendMode=noop, SetAllPoints=noop}
+        SetColorTexture=noop, SetText=noop, SetTextColor=noop, SetAllPoints=noop}
     function t:SetPoint(...) self.point = {...} end
     function t:ClearAllPoints() self.point = nil end
     function t:GetParent() return self.parent end
@@ -23,12 +23,9 @@ local function region()
     function t:IsVisible() return self.shown end
     function t:Show() self.shown = true end
     function t:Hide() self.shown = false end
-    function t:SetShown(v) self.shown = v end
     function t:SetSize(x,y) self.width, self.height = x,y end
-    function t:SetAlpha(v) self.alpha = v end
     function t:SetTexture(tex) self.tex = tex end
     function t:SetTexCoord(x) self.u = x end
-    function t:SetVertexColor(r,g,b) self.r,self.g,self.b = r,g,b end
     function t:SetScript(key,fn) self[key] = fn end
     function t:RegisterEvent(key) self.events[key] = true end
     return t
@@ -48,13 +45,18 @@ function IsInRaid() return false end
 function IsInInstance() return instance end
 function IsInGroup() return grouped end
 local saved, overrides, writes = {nameplateShowFriendlyNPCs="0"}, {}, 0
+local worldKey, worldEffect = "outlineModeShowLootEffectWhenDisabled"
 local unexpected
 local function change(k,v)
+    if k == worldKey then worldEffect = v return end
     if k ~= "SoftTargetInteract" and k ~= "SoftTargetIconGameObject" then unexpected = k end
     overrides[k], writes = v, writes + 1
 end
 C_CVar = {
-    GetCVar = function(k) return overrides[k] or saved[k] or "0" end,
+    GetCVar = function(k)
+        if k == worldKey then return worldEffect or "0" end
+        return overrides[k] or saved[k] or "0"
+    end,
     SetTempCVar = change,
     RemoveTempCVar = function(k) change(k,nil) end,
 }
@@ -96,7 +98,7 @@ local remote = {{type="i",id=268632,fulfilled=12,required=15},{type="i",id=26866
 local comms = {remoteQuestLogs={[id]={}}}
 function comms:GetQuest(q, key) if q == id and key == "Pat" then return remote end end
 QuestieLoader = {_modules={QuestieDB=db,QuestieComms=comms}}
-for _, file in ipairs({"Config","QuestieAdapter","Goals","ObjectObjectives","ObjectTargeting","ObjectMarkers"}) do
+for _, file in ipairs({"Config","QuestieAdapter","Goals","ObjectObjectives","ObjectTargeting","ObjectSparkles","ObjectMarkers"}) do
     assert(loadfile(file .. ".lua"))("QuestieTogether", ns)
 end
 local markers, config = ns.ObjectMarkers, ns.Config
@@ -117,10 +119,15 @@ local function refresh()
 end
 fire("PLAYER_ENTERING_WORLD")
 assert(writes == 0 and scans == 0)
+config:Command("sparkles on")
+fire("QUEST_LOG_UPDATE")
+runTimers()
+assert(worldEffect == "1" and scans == 0 and writes == 0)
+local beforePreview = #frames
 config:Command("objects preview")
-local preview = frames[#frames-2]
-assert(preview.mine.symbol.u == 0 and preview.party.symbol.u == .5)
-assert(preview.mine.OnUpdate and preview.party.OnUpdate)
+local preview = frames[beforePreview + 1]
+assert(#frames == beforePreview + 2 and preview.marker.shown)
+assert(preview.marker.symbol.u == 0 and preview.marker.point[4] == 0)
 runTimers()
 assert(not preview.shown and not ns.settings.objectIcons and writes == 0)
 config:Command("objects on")
@@ -141,11 +148,7 @@ fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
 runTimers()
 local f = frames[#frames]
 assert(f.parent == plate and f.shown and f.point[2] == soft.Icon and f.symbol.u == 0)
-assert(f.symbol.tex == "Interface\\AddOns\\QuestieTogether\\ObjectMarkers.tga" and f.stars[1].r == 1)
-assert(f.OnUpdate and f.glow.shown)
-local alpha = f.stars[1].alpha
-f:OnUpdate(.2)
-assert(alpha ~= f.stars[1].alpha)
+assert(f.symbol.tex == "Interface\\AddOns\\QuestieTogether\\ObjectMarkers.tga")
 local firstScans = scans
 local function leaveObject(value)
     local before = writes
@@ -203,38 +206,42 @@ fire("QUEST_LOG_UPDATE")
 runTimers()
 assert(not f.shown and not next(overrides) and scans == firstScans+1)
 grouped,ns.active = true,true
+local whenFinished = writes
+refresh()
+assert(peer.quests[id].objectives[2].have == 5)
+assert(not f.shown and not next(overrides) and writes == whenFinished and worldEffect == "1")
+count.have = 7
 refresh()
 targeting(true)
 leaveObject(vendor)
-assert(f.shown and f.symbol.u == .5 and f.stars[1].b == 1)
+assert(f.shown and f.symbol.u == 0 and scans == firstScans+1)
 config:Command("objects status")
-assert(messages[#messages]:find("630588") and messages[#messages]:find("Blue"))
+assert(messages[#messages]:find("630588") and messages[#messages]:find("Gold"))
 config:Command("sparkles off")
 runTimers()
-assert(f.symbol.shown and not f.glow.shown and not f.OnUpdate)
+assert(f.shown and f.symbol.u == 0 and not f.OnUpdate and not worldEffect)
 config:Command("sparkles on")
 config:Command("icons off")
 runTimers()
-assert(f.OnUpdate and not f.symbol.shown and f.glow.shown)
-config:Command("partyobjects off")
-runTimers()
-assert(not f.shown and not next(overrides))
-config:Command("partyobjects on")
+assert(worldEffect == "1" and not f.shown and not next(overrides))
 config:Command("objects on")
 runTimers()
-assert(f.shown and f.symbol.u == .5)
+assert(f.shown and f.symbol.u == 0)
 fire("UNIT_SPELLCAST_CHANNEL_START","player","cast",7620)
 runTimers()
 assert(not f.shown and not next(overrides))
 fire("UNIT_SPELLCAST_CHANNEL_STOP","player","cast",7620)
 runTimers()
 assert(f.shown)
+-- WoW can drop the interaction plate when we finish. Release the gear
+-- and targeting even if that removal event has not arrived yet.
+count.have = 8
+refresh()
+assert(not f.shown and not f.point and not next(overrides))
+whenFinished = writes
 me.quests = {}
 refresh()
-assert(f.shown and f.symbol.u == .5)
-remote[2].fulfilled = 8
-refresh()
-assert(not f.shown and not next(overrides))
+assert(not f.shown and not next(overrides) and writes == whenFinished)
 me.quests[id],count.have = quest,7
 refresh()
 assert(f.shown and f.symbol.u == 0)
@@ -260,7 +267,7 @@ assert(not f.shown and not next(overrides))
 fire("PLAYER_ENTERING_WORLD")
 config:Command("objects off")
 runTimers()
-assert(not f.shown and not next(overrides))
+assert(not f.shown and not next(overrides) and not worldEffect)
 -- Leave a player's existing interaction and friendly plate preferences intact.
 saved.SoftTargetInteract, saved.SoftTargetIconInteract = "3", "1"
 saved.SoftTargetNameplateInteract, saved.nameplateShowFriendlyNPCs = "1", "1"
@@ -277,4 +284,4 @@ runTimers()
 assert(not next(overrides) and C_CVar.GetCVar("SoftTargetNameplateInteract") == "1")
 assert(C_CVar.GetCVar("nameplateShowFriendlyNPCs") == "1" and writes == before + 2)
 assert(not unexpected, unexpected)
-print("Solo and Questie-only object markers, preview, animation, target changes, fishing and cleanup passed")
+print("Personal object markers solo and grouped, preview, target changes, fishing and cleanup passed")

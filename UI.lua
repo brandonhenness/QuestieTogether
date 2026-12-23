@@ -269,7 +269,15 @@ function ns:TurnInText(row, skipIndex)
     if #names > 0 then return color(GREEN, "Already turned in") .. "  ·  " .. table.concat(names, ", ") end
 end
 
-local function playerLine(p, row)
+-- Synced counters carry slot numbers. Resolve missing wording only when
+-- displaying a tooltip or menu, without changing any player's snapshot.
+local function objectiveLabels(row)
+    if not ns.preview and ns.Adapter and ns.Adapter.ObjectiveLabels then
+        return ns.Adapter:ObjectiveLabels(row)
+    end
+end
+
+local function playerLine(p, row, labels)
     if p.turnedIn then return color(GREEN, "Already turned in") end
     if not p.quest then return p.state end
     if p.source == "membership" then return "On quest  ·  No counts" end
@@ -277,7 +285,7 @@ local function playerLine(p, row)
     for _, o in ipairs(row.objectives) do
         local v = o.values[p.key]
         if v then
-            local label = row.explanation and not row.shared and (o.label .. " ") or ""
+            local label = row.explanation and not row.shared and ((labels and labels[o.index] or o.label) .. " ") or ""
             counts[#counts + 1] = label .. color(objectiveColor(v.have, v.need), v.text)
         end
     end
@@ -311,26 +319,85 @@ local function showObjectives(row)
     return not row.unreported or row.unreported == 0 or row.holders - row.unreported >= 2
 end
 
--- The last quest is the rendezvous, not another prerequisite. Keep it
--- separate from the steps that the player still needs to turn in.
-local function addChain(tip, row)
-    local chain = row.chain
-    tip:AddLine("Quest chain", 1, .82, 0)
-    for i, step in ipairs(chain.steps) do
-        local text = "   " .. color(SILVER, i .. ".") .. " " .. color(WHITE, step.title)
-        if step.showID then text = text .. color(SILVER, " (#" .. step.id .. ")") end
-        if step.active then
-            text = text .. color(SILVER, "  ·  ") .. (step.ready and color(GREEN, "Ready") or color(YELLOW, "In progress"))
+local function expanded()
+    return not not read(IsShiftKeyDown)
+end
+
+-- Membership comes from the active quest on each step, independently
+-- of whose prerequisites were used to find the route.
+local function occupants(source, details)
+    if not source then return end
+    local names, ready = {}, 0
+    for i, p in ipairs(source.players) do
+        if p.quest then
+            local name = personalName(p, i)
+            if p.quest.ready then
+                ready = ready + 1
+                if details then name = name .. color(GREEN, " (Ready)") end
+            end
+            names[#names + 1] = name
         end
-        tip:AddLine(text, .93, .93, .93, true)
+    end
+    if not names[1] then return end
+    local peers = #names - (source.mine and 1 or 0)
+    local text = table.concat(names, ", ")
+    if not details then
+        if peers > 1 then
+            text = (source.mine and (names[1] .. " + ") or "") .. color(WHITE, peers .. " teammates")
+        end
+        if ready > 0 then
+            text = text .. color(GREEN, ready == #names and " (Ready)" or (" (" .. ready .. " ready)"))
+        end
+    end
+    return text, peers > 1
+end
+
+local function addChain(tip, row, details)
+    if tip.AddDoubleLine then
+        tip:AddDoubleLine("Quest chain", "On this step", 1, .82, 0, .75, .75, .75)
+    else
+        tip:AddLine("Quest chain", 1, .82, 0)
+    end
+    local seen, number, grouped = {}, 0, false
+    local function addStep(step)
+        if seen[step.id] then return end
+        seen[step.id], number = true, number + 1
+        local source = step.id == row.id and row or ns.byID[step.id]
+        local title = ns:QuestTitle(source or step, true)
+        local profile = Questie and Questie.db and Questie.db.profile
+        if step.showID and not (profile and profile.showQuestIDs and profile.showQuestIDs.tooltip) then
+            title = title .. color(SILVER, " (#" .. step.id .. ")")
+        end
+        local left = "   " .. color(SILVER, number .. ".") .. " " .. title
+        local right, many = occupants(source, details)
+        grouped = grouped or many
+        if right and tip.AddDoubleLine and not (many and details) and #step.title <= 36 then
+            tip:AddDoubleLine(left, right, .93, .93, .93, 1, 1, 1)
+        elseif right and (many and details or #step.title > 36) then
+            tip:AddLine(left, .93, .93, .93, true)
+            tip:AddLine("       " .. right, .93, .93, .93, true)
+        else
+            tip:AddLine(left .. (right and (color(SILVER, "  ·  ") .. right) or ""), .93, .93, .93, true)
+        end
         if step.npc then tip:AddLine("       Turn in to " .. step.npc, .75, .75, .75, true) end
     end
-    if row.retained then
-        tip:AddLine("   " .. color(GREEN, row.explanation), .93, .93, .93, true)
-    else
-        local join = chain.index == 1 and ("Join " .. chain.ahead) or (row.catchup .. " joins " .. chain.ahead)
-        tip:AddLine("   " .. join .. " on " .. color(YELLOW, chain.target), .93, .93, .93, true)
+    -- With players on three different quests the first destination may
+    -- itself be a catch-up step. Follow only verified links, once each.
+    local current = row
+    while current and current.chain and not seen[current.id] do
+        for _, step in ipairs(current.chain.steps) do addStep(step) end
+        if current.retained then
+            tip:AddLine("   " .. color(GREEN, current.explanation), .93, .93, .93, true)
+            break
+        end
+        local nextRow = ns.byID[current.nextID]
+        if not nextRow or not nextRow.chain then
+            if nextRow then addStep(nextRow) end
+            break
+        end
+        current = nextRow
     end
+    return grouped
 end
 
 local function counterLine(tip, label, value, hue)
@@ -347,23 +414,24 @@ end
 
 -- Keep the roster in the same order under every objective, including
 -- players with equal counts and players who already have credit.
-local function addObjective(tip, row, o, names)
+local function addObjective(tip, row, o, names, labels)
+    local label = labels and labels[o.index] or o.label
     if o.count then
         local partial = o.reporting < row.holders
         local hue = (o.countComplete or o.complete) and GREEN or partial and SILVER or objectiveColor(o.have, o.need)
-        counterLine(tip, o.label, o.count .. (partial and " *" or ""), hue)
+        counterLine(tip, label, o.count .. (partial and " *" or ""), hue)
     elseif not row.shared then
         -- A single player can have a usable counter for a quest event
         -- even when that event has no meaningful party total.
         local _, v = next(o.values)
-        counterLine(tip, o.label, v and v.text or "?", o.complete and GREEN or WHITE)
+        counterLine(tip, label, v and v.text or "?", o.complete and GREEN or WHITE)
     elseif o.incomplete and o.finished == 0 then
-        counterLine(tip, o.label, "Partial", SILVER)
+        counterLine(tip, label, "Partial", SILVER)
     else
-        counterLine(tip, o.label, o.finished .. "/" .. o.reporting .. " done",
+        counterLine(tip, label, o.finished .. "/" .. o.reporting .. " done",
             (o.countComplete or o.complete) and GREEN or WHITE)
     end
-    if not row.shared then return end
+    if not names then return end
     for i, p in ipairs(row.players) do
         local v = o.values[p.key]
         if v then
@@ -382,20 +450,29 @@ end
 local function addSummary(tip, row, mode)
     local nativeProgress = mode == "native"
     local singleReporter = mode == "standalone" and row.main and row.shared and row.holders - row.unreported == 1
-    if row.chain then
-        addChain(tip, row)
-        if row.shared and not nativeProgress and not singleReporter then tip:AddLine("Party progress", 1, .82, 0) end
-    elseif row.explanation then
+    local details, grouped = expanded(), false
+    local labels = not nativeProgress and objectiveLabels(row)
+    if row.explanation and not row.chain then
         tip:AddLine("   " .. row.explanation, .93, .93, .93, true)
     end
-    if not nativeProgress and showObjectives(row) then
-        local names = {}
-        if row.shared then
+    if row.chain and mode == "standalone" and not row.shared then
+        local i = row.chain.index
+        local p = row.players[i]
+        if p.quest and not p.quest.ready and row.main then
+            local heading = i == 1 and "Your progress" or (personalName(p, i) .. "'s progress")
+            tip:AddLine(heading, 1, .82, 0, true)
+            for _, o in ipairs(row.objectives) do addObjective(tip, row, o, nil, labels) end
+        end
+    elseif not nativeProgress and showObjectives(row) then
+        if row.chain and row.main then tip:AddLine("Party progress", 1, .82, 0) end
+        local names
+        if row.shared and (not row.chain or details or (row.mine and row.holders == 2)) then
+            names = {}
             for i, p in ipairs(row.players) do
                 if p.quest then names[i] = personalName(p, i) end
             end
         end
-        for _, o in ipairs(row.objectives) do addObjective(tip, row, o, names) end
+        for _, o in ipairs(row.objectives) do addObjective(tip, row, o, names, labels) end
     elseif singleReporter then
         -- Membership alone is not a party count. Label the local counters
         -- instead of leaving a row of fractions with no objective names.
@@ -404,18 +481,23 @@ local function addSummary(tip, row, mode)
                 tip:AddLine(i == 1 and "Your progress" or personalName(p, i), 1, .82, 0)
                 for _, o in ipairs(row.objectives) do
                     local v = o.values[p.key]
-                    if v then counterLine(tip, o.label, v.text, objectiveColor(v.have, v.need)) end
+                    if v then counterLine(tip, labels and labels[o.index] or o.label, v.text, objectiveColor(v.have, v.need)) end
                 end
             end
         end
-    elseif not nativeProgress and row.mine and row.shared then
+    elseif not nativeProgress and row.mine and row.shared and not row.chain then
         tip:AddLine(sharedWith(row), .93, .93, .93, true)
     end
-    local detail = ns.Priority and ns.Priority:Describe(row)
+    if row.chain then grouped = addChain(tip, row, details) end
+    local detail = ns.Priority and ns.Priority:Describe(row, not details)
     if detail then tip:AddLine(detail, .8, .8, .8, true) end
     if row.requested then tip:AddLine(row.requested .. " asked to share", 1, .82, 0, true) end
     local hint = not nativeProgress and not singleReporter and coverage(row)
     if hint then tip:AddLine(hint, .75, .75, .75, true) end
+    if mode == "standalone" and not details and (grouped or (row.order and not row.outOfArea
+        and row.category ~= 2 and (row.distance or (row.risk or 0) > 0))) then
+        tip:AddLine("Shift for details", .65, .65, .65)
+    end
 end
 
 -- Native tracker and quest log tooltips already have a title and objectives.
@@ -438,13 +520,11 @@ end
 -- one layout. Keep statuses that aren't conveyed by the counters.
 local function partyBody(tip, row)
     local allReady = row.ready and row.all and row.shared
+    if row.chain and row.turnedIn then
+        tip:AddLine("You already turned this in.", .16, 1, .16)
+    end
     if allReady then
         tip:AddLine("Party ready to turn in", .16, 1, .16)
-    elseif row.chain and not row.shared then
-        local p = row.players[row.chain.index]
-        if p.quest and not p.quest.ready and row.main then
-            tip:AddLine("   " .. playerLine(p, row), .93, .93, .93, true)
-        end
     elseif not row.explanation and row.main and showObjectives(row) then
         if row.shared then
             tip:AddLine(row.mine and ns:IsPriority(row) and "Next for the party" or "Party progress", 1, .82, 0)
@@ -455,7 +535,7 @@ local function partyBody(tip, row)
         end
     end
     addSummary(tip, row, "standalone")
-    if allReady then return end
+    if allReady or (row.chain and not expanded()) then return end
     for i, p in ipairs(row.players) do
         -- The explanation already names the only holder of this step.
         -- Keep useful counts, without repeating their name or "Active".
@@ -463,7 +543,7 @@ local function partyBody(tip, row)
             if not row.chain and p.quest and (p.quest.ready or row.main) then
                 tip:AddLine("   " .. playerLine(p, row), .93, .93, .93, true)
             end
-        elseif i ~= row.finisherIndex then
+        elseif i ~= row.finisherIndex and not (row.chain and (i == 1 or (p.quest and p.source ~= "membership"))) then
             local state
             if not p.quest and (p.turnedIn or not row.explanation) then
                 state = playerLine(p, row)
@@ -477,12 +557,29 @@ local function partyBody(tip, row)
     end
 end
 
-function ns:ShowTooltip(frame, row)
+local partyTip
+function ns:ShowTooltip(frame, row, refresh)
     if not row or not GameTooltip then return end
     GameTooltip:SetOwner(frame, "ANCHOR_LEFT")
     GameTooltip:SetText(self:QuestTitle(row, true), 1, 1, 0)
     partyBody(GameTooltip, row)
     GameTooltip:Show()
+    partyTip = {owner = frame, id = row.id, session = self.session, preview = self.preview,
+        details = expanded(), refresh = refresh}
+end
+
+-- Redraw only tooltips we opened ourselves. Native hosts own their
+-- repaint cycle and may have protected lines we must not replace.
+function ns:TooltipModifierChanged()
+    local last, tip = partyTip, GameTooltip
+    if not last or last.session ~= self.session or last.preview ~= self.preview
+        or not (self.active or self.preview) or last.details == expanded() then return end
+    if not tip or (tip.IsForbidden and tip:IsForbidden()) or not tip:IsShown() or tip:GetOwner() ~= last.owner then return end
+    local data = tip.GetTooltipData and tip:GetTooltipData()
+    if (issecretvalue and issecretvalue(data)) or data ~= nil then return end
+    local row = self.byID[last.id]
+    if not row then return end
+    if last.refresh then last.refresh(last.owner, row) else self:ShowTooltip(last.owner, row) end
 end
 
 local function plainLabel(text)
@@ -652,17 +749,18 @@ end
 
 local function actions(row)
     local entries = {title(ns:QuestTitle(row))}
-    local detail = ns.Priority and ns.Priority:Describe(row)
+    local labels = objectiveLabels(row)
+    local detail = ns.Priority and ns.Priority:Describe(row, not expanded())
     if detail then entries[#entries + 1] = title(detail) end
     if row.explanation then entries[#entries + 1] = title(row.explanation) end
     if row.requested then entries[#entries + 1] = title(row.reason) end
     if showObjectives(row) then
         for _, o in ipairs(row.objectives) do
-            entries[#entries + 1] = title(color(WHITE, o.label .. "   " .. o.summary))
+            entries[#entries + 1] = title(color(WHITE, (labels and labels[o.index] or o.label) .. "   " .. o.summary))
         end
     end
     for i, p in ipairs(row.players) do
-        entries[#entries + 1] = title(personalName(p, i) .. "   " .. color(SILVER, playerLine(p, row)))
+        entries[#entries + 1] = title(personalName(p, i) .. "   " .. color(SILVER, playerLine(p, row, labels)))
     end
     local hint = coverage(row)
     if hint then entries[#entries + 1] = title(color(SILVER, hint)) end

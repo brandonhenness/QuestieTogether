@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.0-beta.42 · December 22, 2026
+
+- Party tooltips use objective names from the game or Questie when a teammate sends only counts and the targets can be matched.
+- Each quest in a catch-up chain now uses Questie's title colors and level tags. The player on each step appears beside it, including **You** on a later step.
+- Multiple teammates on the same step appear as a count. Hold **Shift** to see their names and ranking details such as distance and average party level. Urgent timers and minimum-level warnings stay visible.
+
+## 0.1.0-beta.41 · December 22, 2026
+
+- Nearby party objectives use your Questie, pfQuest or Custom minimap icons, even with world map icons off. The minimap now checks locations beyond the six world map samples.
+- QT checks each map separately, fills in missing icons and removes its extra copy when Questie's returns. It retries when map coordinates load late.
+- Hovering a blue badge keeps the glow on the world map. The minimap uses Questie's usual distance, size and edge settings.
+
+## 0.1.0-beta.40 · December 22, 2026
+
+- Party badges now highlight the visible Questie, pfQuest or Custom objective icons. Each glow follows its icon when you zoom in OpenMap. Removed the changing area outlines.
+- With Blizzard icons alone or no visible match, only the centered party badge lights up.
+- Hovering a quest in the Questie tracker or map log also highlights matching extra world map icons when WoW's badges are off.
+
+## 0.1.0-beta.39 · December 22, 2026
+
+- Hover or focus a party badge to see a tight outline around each nearby group of targets. The map stays visible inside the outlines, and distant camps stay separate.
+- QT uses the positions of Questie and pfQuest objective icons when available. For objectives without icons, it uses known locations from QuestieDB or the last recorded objective pin.
+
+## 0.1.0-beta.38 · December 22, 2026
+
+- The world map and OpenMap now show a centered blue two-person badge at the original objective location. Blizzard's own objective or turn-in keeps the spot until it moves or disappears.
+- **Show Quest Object Sparkles** now uses WoW's effect on lootable objects. It works with the gear turned off. The game also applies it to quest givers.
+- The gold gear marks only objects you still need. Removed the party-only object setting and command. Party map badges still show where teammates need help.
+
 ## 0.1.0-beta.37 · December 22, 2026
 
 - Fixed a flash in Questie's tracker when entering a dungeon or updating an objective. Lines such as **Party total 0/2** now reappear in the same frame as the personal count.

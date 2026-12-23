@@ -39,7 +39,7 @@ local function leave(button)
 end
 
 local function tooltip(button, row)
-    ns:ShowTooltip(button, row)
+    ns:ShowTooltip(button, row, tooltip)
     local reason = row.mine and ns.Tracker and ns.Tracker:Exclusion(row)
     if reason and GameTooltip and GameTooltip:GetOwner() == button then
         GameTooltip:AddLine(reason, 1, .82, .35, true)

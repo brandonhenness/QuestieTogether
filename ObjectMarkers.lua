@@ -2,72 +2,20 @@ local addon, ns = ...
 local Markers = {}
 ns.ObjectMarkers = Markers
 
--- One interaction plate, one reusable marker. All art and animation belong
--- to QT. Never hide, recolor or move the game's own interaction texture.
+-- One interaction plate, one reusable gear. Never hide, recolor or move
+-- the game's own interaction texture.
 local path = "Interface\\AddOns\\" .. addon .. "\\ObjectMarkers.tga"
-local colors = {mine = {1, .70, .16}, party = {.19, .63, 1}}
-local function tile(frame, layer, col, row)
-    local tex = frame:CreateTexture(nil, layer)
-    tex:SetTexture(path)
-    tex:SetTexCoord(col / 2, (col + 1) / 2, row / 2, (row + 1) / 2)
-    return tex
-end
-
--- Offset each glint in space and time. The frame only updates while the
--- sparkle option is visible, including during the short local preview.
-local glints = {
-    {-19,  6, 17, .00}, { 15,  9, 20, .56}, { -6, 18, 12, .26}, {  6, -18, 14, .77},
-    { 20, -7, 13, .34}, {-12,-14, 19, .63}, {  8, 20, 16, .91}, {-25, -5, 11, .16},
-}
-local function animate(f, elapsed)
-    f.delta = f.delta + elapsed
-    if f.delta < .033 then return end
-    f.clock, f.delta = (f.clock + f.delta) % 12, 0
-    for i, star in ipairs(f.stars) do
-        local spec = glints[i]
-        local t = (f.clock * ((i % 3 + 6) / 12) + spec[4]) % 1
-        local shine = math.sin(t * math.pi) ^ 3
-        local size = spec[3] * (.45 + .75 * shine)
-        star:SetSize(size, size)
-        star:SetAlpha(shine)
-        star:SetPoint("CENTER", f, "CENTER", spec[1] + 2 * math.sin(6.28 * t), spec[2] + 18 * (t - .5))
-    end
-end
 
 local function createMarker(parent)
     local f = CreateFrame("Frame", nil, parent)
     f:Hide()
     f:EnableMouse(false)
     f:SetSize(32, 32)
-    f.clock, f.delta, f.stars = 0, 0, {}
-    f.symbol = tile(f, "ARTWORK", 0, 0)
+    f.symbol = f:CreateTexture(nil, "ARTWORK")
+    f.symbol:SetTexture(path)
+    f.symbol:SetTexCoord(0, .5, 0, .5)
     f.symbol:SetAllPoints(f)
-    f.glow = tile(f, "BACKGROUND", 1, 1)
-    f.glow:SetPoint("CENTER")
-    f.glow:SetSize(78, 78)
-    f.glow:SetBlendMode("ADD")
-    f.glow:SetAlpha(.47)
-    for i = 1, #glints do
-        f.stars[i] = tile(f, "OVERLAY", 0, 1)
-        f.stars[i]:SetBlendMode("ADD")
-    end
     return f
-end
-
-local function paint(f, mode, icons, sparkles)
-    local color = colors[mode]
-    local left = mode == "party" and .5 or 0
-    f.symbol:SetTexCoord(left, left + .5, 0, .5)
-    f.symbol:SetShown(icons)
-    f.glow:SetShown(sparkles)
-    f.glow:SetVertexColor(unpack(color))
-    for _, star in ipairs(f.stars) do
-        star:SetShown(sparkles)
-        star:SetVertexColor(unpack(color))
-    end
-    f:SetScript("OnUpdate", sparkles and animate or nil)
-    if sparkles then animate(f, .034) end
-    f:Show()
 end
 
 -- Preview has no dependency on target state, quest data, or group membership.
@@ -77,26 +25,18 @@ function Markers:Preview()
         sample = CreateFrame("Frame", nil, UIParent)
         sample:SetFrameStrata("DIALOG")
         sample:EnableMouse(false)
-        sample:SetSize(302, 110)
+        sample:SetSize(150, 110)
         sample:SetPoint("CENTER", UIParent, "CENTER", 0, 126)
         local bg = sample:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints(sample)
         bg:SetColorTexture(.025, .032, .057, .90)
-        for i, mode in ipairs({"mine", "party"}) do
-            local x = i == 1 and -73 or 73
-            local f = createMarker(sample)
-            f:SetPoint("CENTER", sample, "CENTER", x, 10)
-            local label = sample:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            label:SetPoint("BOTTOM", sample, "BOTTOM", x, 11)
-            label:SetText(i == 1 and "You need it" or "Party only")
-            label:SetTextColor(unpack(colors[mode]))
-            sample[mode] = f
-        end
-    end
-    local s = ns.settings
-    local both = not s.objectIcons and not s.objectSparkles
-    for mode in pairs(colors) do
-        paint(sample[mode], mode, both or s.objectIcons, both or s.objectSparkles)
+        sample.marker = createMarker(sample)
+        sample.marker:SetPoint("CENTER", sample, "CENTER", 0, 10)
+        sample.marker:Show()
+        local label = sample:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        label:SetPoint("BOTTOM", sample, "BOTTOM", 0, 11)
+        label:SetText("You need it")
+        label:SetTextColor(1, .70, .16)
     end
     sample:Show()
     serial = serial + 1
@@ -135,8 +75,8 @@ end
 local function inspect()
     if not tracking then return reason or "Markers off" end
     if ns.ObjectTargeting.paused then return "Paused while fishing" end
-    local status, mode, guid = ns.ObjectTargeting:Current()
-    if not mode then return status end
+    local status, guid = ns.ObjectTargeting:Current()
+    if not guid then return status end
     local prefix = status .. "  ·  "
     local plate = plateFor(guid)
     if not usable(plate) or not plate:IsVisible() then return prefix .. "No visible nameplate" end
@@ -150,7 +90,7 @@ local function inspect()
     end
     local soft = frame.SoftTargetFrame
     if not usable(soft) or not usable(soft.Icon) then return prefix .. "Interaction anchor unavailable" end
-    return status, mode, plate, soft, plateUnit, guid
+    return status, plate, soft, plateUnit, guid
 end
 
 local function detach()
@@ -164,8 +104,8 @@ end
 local function draw()
     -- The interaction GUID can become readable after the change event.
     ns.ObjectTargeting:RefreshTarget()
-    local _, mode, plate, soft, plateUnit, guid = inspect()
-    if not mode then detach() return end
+    local _, plate, soft, plateUnit, guid = inspect()
+    if not plate then detach() return end
     if attached ~= guid or token ~= plateUnit or marker:GetParent() ~= plate then
         detach()
         marker = marker or createMarker(UIParent)
@@ -175,7 +115,7 @@ local function draw()
         if not secret(level) and type(level) == "number" then marker:SetFrameLevel(level + 2) end
         marker:SetPoint("CENTER", soft.Icon, "CENTER", 0, 0)
     end
-    paint(marker, mode, ns.settings.objectIcons, ns.settings.objectSparkles)
+    marker:Show()
 end
 
 local function redraw()
@@ -197,9 +137,9 @@ local function update()
     local s = ns.settings
     reason = nil
     if leaving or not ns.ready then reason = "Waiting for the world and Questie"
-    elseif not s.enabled or not (s.objectIcons or s.objectSparkles) then reason = "Markers off"
+    elseif not s.enabled or not s.objectIcons then reason = "Object icons off"
     elseif ns.preview or IsInRaid() or IsInInstance() then reason = "Paused in preview, raids and instances"
-    elseif not ns.ObjectObjectives:Refresh() then reason = "No matching quest objects in current logs" end
+    elseif not ns.ObjectObjectives:Refresh() then reason = "No unfinished quest objects in your log" end
     local wasTracking = tracking
     tracking = not reason
     ns.ObjectTargeting:SetEnabled(tracking)
@@ -225,8 +165,9 @@ function Markers:Status()
     local s = ns.settings
     local ok, state = pcall(inspect)
     local function flag(v) return v and "on" or "off" end
-    return "Icons " .. flag(s.objectIcons) .. "  ·  Sparkles " .. flag(s.objectSparkles) ..
-        "  ·  Party-only " .. flag(s.partyObjects) .. "\n" .. ns.ObjectTargeting:Status() ..
+    local sparkles = ns.ObjectSparkles and ns.ObjectSparkles:Status() or flag(s.objectSparkles)
+    return "Icons " .. flag(s.objectIcons) .. "  ·  World sparkles " .. sparkles ..
+        "\n" .. ns.ObjectTargeting:Status() ..
         "\n" .. (ns.ObjectTargeting.lastError or self.lastError or (ok and state) or "Target restricted")
 end
 
@@ -250,7 +191,7 @@ events:SetScript("OnEvent", function(_, event, value)
     elseif event == "QUEST_LOG_UPDATE" then
         -- Core already batches quest and peer updates in a party.
         local s = ns.settings
-        if not ns.active and s and s.enabled and (s.objectIcons or s.objectSparkles) and not pendingLog then
+        if not ns.active and s and s.enabled and s.objectIcons and not pendingLog then
             pendingLog = true
             C_Timer.After(.18, function()
                 pendingLog = nil

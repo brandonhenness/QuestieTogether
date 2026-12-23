@@ -455,6 +455,13 @@ end
 local function onEvent(_, event, ...)
     if event == "PLAYER_LOGIN" then start() return end
     if not started then return end
+    if event == "MODIFIER_STATE_CHANGED" then
+        local key = ...
+        if not (issecretvalue and issecretvalue(key)) and (key == "LSHIFT" or key == "RSHIFT") then
+            ns:TooltipModifierChanged()
+        end
+        return
+    end
     -- A late API or missed callback can recover on normal game events.
     -- No polling or extra quest scans while the database is loading.
     if event == "ADDON_LOADED" then
@@ -512,6 +519,6 @@ for _, event in ipairs({"PLAYER_LOGIN", "ADDON_LOADED", "PLAYER_ENTERING_WORLD",
     "UNIT_NAME_UPDATE", "PLAYER_REGEN_ENABLED", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
     "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_DETAIL",
     "QUEST_FINISHED", "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_LIST_CHANGED", "CHAT_MSG_ADDON", "CVAR_UPDATE",
-    "SUPER_TRACKING_CHANGED", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER"}) do
+    "SUPER_TRACKING_CHANGED", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "MODIFIER_STATE_CHANGED"}) do
     frame:RegisterEvent(event)
 end

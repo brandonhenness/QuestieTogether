@@ -174,6 +174,89 @@ local function readable(t)
         and not (issecrettable and issecrettable(t))
 end
 
+-- The party total can be several times a single item's quota. Match the
+-- original reports before attaching wording from this client's quest data.
+local function reportedSlot(row, index, defs)
+    local kind, need
+    for _, player in ipairs(row.players) do
+        local quest = readable(player) and player.quest
+        local list = readable(quest) and quest.objectives
+        local obj = readable(list) and list[index]
+        if readable(obj) and player.source ~= "membership" then
+            if issecretvalue and (issecretvalue(obj.need) or issecretvalue(obj.sourceID)) then return end
+            local k, n, done = clean(obj.kind), count(obj.need), clean(obj.done)
+            if not k or (not n and not (k == "other" and type(done) == "boolean"))
+                or (kind and (k ~= kind or n ~= need)) then return end
+            -- Questie's packets can compact the slots. Check the source
+            -- when supplied, otherwise require a complete objective list.
+            if obj.sourceID then
+                local def = defs and defs[index]
+                if not validID(obj.sourceID) or not readable(def)
+                    or obj.sourceID ~= (clean(def.Id) or clean(def.RootId)) then return end
+            elseif player.source == "questie" and (not defs or #list ~= #defs) then return end
+            kind, need = k, n
+        end
+    end
+    return kind, need
+end
+
+local otherKinds = {object = "other", event = "other", log = "other", spell = "other", reputation = "other"}
+local nameQueries = {item = "QueryItemSingle", object = "QueryObjectSingle",
+    monster = "QueryNPCSingle", killcredit = "QueryNPCSingle"}
+local function matchesSlot(kind, need, rawType, required)
+    if issecretvalue and (issecretvalue(rawType) or issecretvalue(required)) then return false end
+    return (kinds[rawType] or otherKinds[rawType]) == kind and (not required or required == 0 or required == need)
+end
+
+local function wording(text)
+    text = clean(text)
+    if type(text) == "string" and text:find("%S") then return text end
+end
+
+local function slotLabel(row, index, lib, loaded, db, defs)
+    local kind, need = reportedSlot(row, index, defs)
+    if not kind then return end
+    local native = readable(loaded) and loaded[index]
+    if readable(native) then
+        if not matchesSlot(kind, need, native.type, native.numRequired) then return end
+        local text = wording(native.text)
+        if text then return wording(read(lib.GetFullObjectiveText, text) or text) end
+    end
+    local def = defs and defs[index]
+    if not readable(def) or not matchesSlot(kind, need, def.Type, def.Needed)
+        or clean(def.IsSourceItem) or clean(def.IsRequiredSourceItem) then return end
+    local text = wording(def.Text)
+    if text then return text end
+    local query = nameQueries[def.Type]
+    local id = def.Type == "killcredit" and clean(def.RootId) or clean(def.Id)
+    if query and validID(id) then return wording(read(db[query], id, "name")) end
+end
+
+-- Questie primes Blizzard's cache even for quests outside our log. Its
+-- result can have holes. Recheck on the next hover instead of caching misses.
+function Adapter:ObjectiveLabels(row)
+    local labels = {}
+    if ns.preview or not readable(row) or not validID(row.id)
+        or not readable(row.objectives) or not readable(row.players) then return labels end
+    local lib, db, loaded, defs, checked
+    for index, goal in ipairs(row.objectives) do
+        if readable(goal) and not (issecretvalue and (issecretvalue(goal.index) or issecretvalue(goal.label)))
+            and (not goal.index or goal.index == index)
+            and (not goal.label or goal.label == "" or goal.label == "Objective " .. index) then
+            if not checked then
+                local compat = ns:Module("QuestieCompat")
+                if compat and compat.IsQuestSequenced and read(compat.IsQuestSequenced, row.id) ~= false then return labels end
+                lib, db, checked = ns:Module("QuestieLib"), ns:Module("QuestieDB"), true
+                loaded = read(lib and lib.GetLoadedQuestObjectives, row.id)
+                local q = read(db and db.GetQuest, row.id)
+                if readable(q) and clean(q.Id) == row.id and readable(q.ObjectiveData) then defs = q.ObjectiveData end
+            end
+            labels[index] = slotLabel(row, index, lib, loaded, db, defs)
+        end
+    end
+    return labels
+end
+
 local function excludedEntry(info)
     return (issecretvalue and (issecretvalue(info.isHidden) or issecretvalue(info.isInternalOnly)))
         or info.isHidden or info.isInternalOnly

@@ -1,11 +1,11 @@
-local _, ns = ...
+local addon, ns = ...
 local Pins = {}
 ns.BlizzardPins = Pins
 
 -- The game's questPOI setting owns this layer. Never change the CVar,
 -- watches, map providers, or personal pins (including the new turn-in).
 local entries, shown, spare, session = {}, {}, {}, nil
-local hovered, selected, areaKey, areas = nil, nil, nil, {}
+local hovered, selected
 local stitchSet, stitchOwner
 local function enabled()
     if not (ns.active and not ns.preview and ns.settings and ns.settings.enabled and ns.settings.partyPins) then return false end
@@ -40,17 +40,16 @@ local function nearby(a, x, y)
     return math.abs(a.x - x) < .018 and math.abs(a.y - y) < .027
 end
 
-local function noteNative(native, id, mapID, x, y, complete)
-    local entry = id and entries[id]
-    if not entry or not mapID then return end
-    local key = id .. ":" .. mapID
-    local sites = native[key] or {}
-    native[key] = sites
-    local active = entry.mine and not complete
-    if active then sites.active = true end
+local function noteNative(native, id, mapID, x, y, complete, displayOnly)
+    if not id or not mapID then return end
+    local entry = entries[id]
+    local sites = native[mapID] or {active = {}}
+    native[mapID] = sites
+    local active = entry and entry.mine and not complete
+    if active then sites.active[id] = true end
     if not coord(x) or not coord(y) then return end
-    sites[#sites + 1] = {x = x, y = y, active = active}
-    if not active then return end
+    sites[#sites + 1] = {x = x, y = y, id = id}
+    if not active or displayOnly then return end
     local saved = entry.saved[mapID] or {}
     entry.saved[mapID] = saved
     for _, site in ipairs(saved) do
@@ -74,21 +73,23 @@ local function remember(mapID, native)
 end
 
 local empty = {}
-local function coverage(sites, pos)
+-- Let a personal objective or hand-in own its spot. When the game moves
+-- the pin away, the original objective can reappear at its exact location.
+local function covered(sites, id, pos)
     if not sites then return false end
-    if sites.active and #sites == 0 then return true end
-    local turnIn
+    local located
     for _, other in ipairs(sites) do
-        if nearby(other, pos.x, pos.y) then
-            if other.active then return true end
-            turnIn = other
+        if other.id == id then
+            if nearby(other, pos.x, pos.y) then return true end
+            located = true
+        elseif math.abs(other.x - pos.x) < .001 and math.abs(other.y - pos.y) < .001 then
+            return true
         end
     end
-    return false, turnIn
+    return sites.active[id] and not located
 end
 
--- Query local QuestieDB only for missing badges and area hints. The first
--- position on a map is an actual spawn, never the midpoint of two camps.
+-- Only the first known location on each map is needed for a missing badge.
 local function locations(entry)
     local now = GetTime()
     if entry.points and now < entry.expires then return entry.points end
@@ -98,10 +99,8 @@ local function locations(entry)
         if goal then
             local list = read(ns.PartyPins.Locations, ns.PartyPins, entry.id, index, goal)
             for _, p in ipairs(list or {}) do
-                if p.map and coord(p[1] / 100) and coord(p[2] / 100) then
-                    local group = points[p.map] or {}
-                    group[#group + 1] = {x = p[1] / 100, y = p[2] / 100}
-                    points[p.map] = group
+                if p.map and not points[p.map] and coord(p[1] / 100) and coord(p[2] / 100) then
+                    points[p.map] = {x = p[1] / 100, y = p[2] / 100}
                 end
             end
         end
@@ -110,113 +109,30 @@ local function locations(entry)
     return points
 end
 
-local function hideAreas()
-    for _, a in ipairs(areas) do a:Hide() end
-    areaKey = nil
-end
-
--- WoW does not publish a teammate's polygon. Draw non-interactive,
--- explicitly estimated search areas around nearby known positions only.
-local function pocket(canvas)
-    local f = CreateFrame("Frame", nil, canvas)
-    f.edges = {}
-    f:EnableMouse(false)
-    local fill = f:CreateTexture(nil, "ARTWORK")
-    fill:SetAllPoints(f)
-    if f.CreateMaskTexture and fill.AddMaskTexture then
-        local mask = f:CreateMaskTexture()
-        mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        mask:SetAllPoints(f)
-        fill:SetColorTexture(.12, .56, 1, .24)
-        fill:AddMaskTexture(mask)
-    else
-        fill:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
-        fill:SetVertexColor(.12, .56, 1, .24)
-    end
-    if f.CreateLine then
-        for i = 1, 24 do
-            local line = f:CreateLine(nil, "OVERLAY")
-            line:SetColorTexture(.36, .78, 1, .76)
-            local a, b = (i - 1) * math.pi / 12, i * math.pi / 12
-            f.edges[i] = {line, math.cos(a), math.sin(a), math.cos(b), math.sin(b)}
-        end
-    end
-    return f
-end
-
 local function project(s, mapID, x, y)
-    if not s then return x, y, 1, 1 end
+    if not s then return x, y end
     local l, r, t, b = s.Rect(mapID)
-    if l and r > l and b > t then return l + x * (r-l), t + y * (b-t), r-l, b-t end
+    if l and r > l and b > t then return l + x * (r-l), t + y * (b-t) end
 end
 
-local function shade(button)
-    if not button then hideAreas() return end
-    local id, zone, s = button.qtgID, button.qtgMap, button.qtgStitch
-    local entry = entries[id]
-    if not entry then hideAreas() return end
-    local canvas = s and s.Roots() or WorldMapFrame:GetCanvas()
-    local level = (s and s.artTop or canvas:GetFrameLevel()) + 1
-    if s then
-        local mod = OpenMap:GetModule("worldmap")
-        if mod and mod.OwnCanvas then
-            local own, _, icons = mod.OwnCanvas()
-            if own and icons then level = math.max(1, icons - 1) end
-        end
+-- Questie owns the art and scale of each target. The badge is the
+-- entire fallback when there are no matching world icons.
+local function highlight()
+    local b = hovered or selected
+    local entry = b and b:IsVisible() and entries[b.qtgID]
+    if entry and enabled() then
+        ns.PartyFocus:MapHighlight(entry.id, b.qtgMap, entry.goals)
+    else
+        ns.PartyFocus:MapHighlight(nil)
     end
-    local w, h = canvas:GetWidth(), canvas:GetHeight()
-    if s then w, h = s.Size() end
-    local scale = math.max(.01, canvas.GetEffectiveScale and canvas:GetEffectiveScale() or 1)
-    local points = locations(entry)[zone] or empty
-    if areaKey and areaKey.button == button and areaKey.points == points and areaKey.canvas == canvas
-        and areaKey.scale == scale and areaKey.level == level and areaKey.w == w and areaKey.h == h then return end
-    hideAreas()
-    local groups = {}
-    local function add(x, y)
-        for _, g in ipairs(groups) do
-            if math.abs(g.x - x) <= .045 and math.abs(g.y - y) <= .065 then
-                g.rx = math.max(g.rx, math.abs(g.x - x) + .016)
-                g.ry = math.max(g.ry, math.abs(g.y - y) + .024)
-                return
-            end
-        end
-        if #groups < 10 then groups[#groups + 1] = {x=x, y=y, rx=.022, ry=.033} end
-    end
-    for _, p in ipairs(points) do add(p.x, p.y) end
-    if #groups == 0 then add(button.qtgX, button.qtgY) end
-    for i, g in ipairs(groups) do
-        local x, y, sx, sy = project(s, zone, g.x, g.y)
-        if x then
-            local f = areas[i] or pocket(canvas)
-            areas[i] = f
-            if f:GetParent() ~= canvas then f:SetParent(canvas) end
-            local rx, ry = g.rx * w * sx, g.ry * h * sy
-            f:ClearAllPoints()
-            f:SetPoint("CENTER", canvas, "TOPLEFT", x*w, -y*h)
-            f:SetSize(rx*2, ry*2)
-            f:SetFrameLevel(level)
-            for _, edge in ipairs(f.edges) do
-                edge[1]:SetThickness(1.4 / scale)
-                edge[1]:SetStartPoint("CENTER", f, rx * edge[2], ry * edge[3])
-                edge[1]:SetEndPoint("CENTER", f, rx * edge[4], ry * edge[5])
-            end
-            f:Show()
-        end
-    end
-    areaKey = {button=button, points=points, canvas=canvas, scale=scale, level=level, w=w, h=h}
 end
 
 local function leave(b)
     b.qtgRow = nil
-    if hovered == b then
-        hovered = nil
-        -- Hover temporarily owns the area. Restore the selection on exit.
-        if selected and selected:IsVisible() and enabled() then
-            local ok, err = pcall(shade, selected)
-            if not ok then Pins.lastError = tostring(err); hideAreas() end
-        else
-            hideAreas()
-        end
+    if hovered == b or selected == b then
+        if hovered == b then hovered = nil end
+        if selected == b and not b:IsVisible() then selected = nil end
+        highlight()
     end
     if GameTooltip and GameTooltip:GetOwner() == b then GameTooltip:Hide() end
 end
@@ -226,12 +142,7 @@ local function enter(b)
     if not (enabled() and row and entries[row.id]) then return end
     hovered, b.qtgRow = b, row
     ns:ShowTooltip(b, row)
-    if GameTooltip and GameTooltip.AddLine and GameTooltip:GetOwner() == b then
-        GameTooltip:AddLine("Estimated search area", .45, .82, 1, true)
-        GameTooltip:Show()
-    end
-    local ok, err = pcall(shade, b)
-    if not ok then Pins.lastError = tostring(err); hideAreas() end
+    highlight()
 end
 
 local function click(b, button)
@@ -248,26 +159,19 @@ local function click(b, button)
     end
 end
 
-local badge = {atlas = "UI-QuestPoi-QuestNumber", texture = "Interface\\GossipFrame\\ActiveQuestIcon", size = 22}
-local focusAtlas = "UI-QuestPoi-QuestNumber-SuperTracked"
-local function setAtlas(t, atlas)
-    if not t.SetAtlas or (C_Texture and C_Texture.GetAtlasInfo and not read(C_Texture.GetAtlasInfo, atlas)) then return false end
-    local ok, result = pcall(t.SetAtlas, t, atlas)
-    return ok and result ~= false
-end
-
-local function art(t, atlas, fallback)
-    if not setAtlas(t, atlas) then t:SetTexture(fallback) end
-end
+-- The upper-right tile is the blue two-person symbol. Its transparent
+-- margin leaves about 22 pixels of visible art on a 24-pixel button.
+local badge = {texture = "Interface\\AddOns\\" .. addon .. "\\ObjectMarkers.tga", coords = {.5, 1, 0, .5}, size = 24}
 
 local function style(b, focused)
     if b.qtgFocused == focused then return end
-    local gold = focused and setAtlas(b.Icon, focusAtlas)
-    if not gold then art(b.Icon, badge.atlas, badge.texture) end
-    if b.Highlight then art(b.Highlight, gold and focusAtlas or badge.atlas, badge.texture) end
-    if gold then b.Icon:SetVertexColor(1, 1, 1)
-    elseif focused then b.Icon:SetVertexColor(1, .82, 0)
-    else b.Icon:SetVertexColor(.52, .86, 1) end
+    local function tint(texture)
+        texture:SetDesaturated(focused)
+        if focused then texture:SetVertexColor(1, .82, .16)
+        else texture:SetVertexColor(1, 1, 1) end
+    end
+    tint(b.Icon)
+    if b.Highlight then tint(b.Highlight) end
     b.qtgFocused = focused
 end
 
@@ -275,7 +179,7 @@ local function acquire(s, canvas, x, y, key)
     local b
     if s then
         if stitchOwner ~= s then
-            stitchSet, stitchOwner = s.PinSet("QuestieTogether", 1, 4), s
+            stitchSet, stitchOwner = s.PinSet("QuestieTogether", 1, 7), s
         end
         b = s.AddPin(stitchSet, x, y, badge, {})
         -- OpenMap dispatches pin:OnClick() only for an actual left click
@@ -287,23 +191,25 @@ local function acquire(s, canvas, x, y, key)
         if b:GetParent() ~= canvas then b:SetParent(canvas) end
         if not b.Icon then
             b.Icon = b:CreateTexture(nil, "ARTWORK")
-            b.Icon:SetAllPoints(b)
-            b:SetSize(22, 22)
+            b.Highlight = b:CreateTexture(nil, "HIGHLIGHT")
+            for _, texture in ipairs({b.Icon, b.Highlight}) do
+                texture:SetAllPoints(b)
+                texture:SetTexture(badge.texture)
+                texture:SetTexCoord(unpack(badge.coords))
+            end
+            b.Highlight:SetBlendMode("ADD")
+            b.Highlight:SetAlpha(.3)
+            b:SetSize(badge.size, badge.size)
             b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             b:SetScript("OnClick", click)
         end
-        b:SetFrameLevel(math.max(2008, canvas:GetFrameLevel() + 3))
-    end
-    if not b.qtgMark then
-        b.qtgMark = b:CreateTexture(nil, "OVERLAY")
-        b.qtgMark:SetPoint("CENTER", b, "CENTER")
-        b.qtgMark:SetSize(16, 16)
-        art(b.qtgMark, "Quest-In-Progress-Icon-yellow", "Interface\\GossipFrame\\IncompleteQuestIcon")
+        -- Above Questie's overlapping objective art, below its finishers.
+        b:SetFrameLevel(math.max(2021, canvas:GetFrameLevel() + 3))
     end
     b:SetScript("OnEnter", enter)
     b:SetScript("OnLeave", leave)
     b:SetScript("OnHide", leave)
-    b.qtgScale, b.qtgOffset, b.qtgStitch, b.qtgSession = nil, nil, s, ns.session
+    b.qtgScale, b.qtgStitch, b.qtgSession = nil, s, ns.session
     b.qtgSet, b.qtgKey, b.qtgFocused = s and stitchSet, key, nil
     return b
 end
@@ -323,13 +229,13 @@ end
 local function clear()
     selected = nil
     for key, b in pairs(shown) do remove(key, b) end
-    hideAreas()
+    highlight()
 end
 
 local function stitched()
     local s = OpenMap and OpenMap.MapStitch
     if not (s and s.IsBuilt and s.IsBuilt() and s.PinSet and s.AddPin and s.RemovePin
-        and s.Rect and s.Roots and s.Size and OpenMap.GetModule) then return end
+        and s.Rect and OpenMap.GetModule) then return end
     local mod = OpenMap:GetModule("worldmap")
     if mod and ((mod.IsStitched and mod.IsStitched()) or (mod.PadViewOn and mod.PadViewOn())
         or (mod.OwnViewOn and mod.OwnViewOn())) then
@@ -347,22 +253,11 @@ local function continuePaint()
     end)
 end
 
--- A fallback badge often uses the exact same spawn as a Questie sword or
--- bag. Keep both clickable. Offset only our badge, never its map position.
-local function besideQuestie(id, zone, pos)
-    local profile = Questie and Questie.db and Questie.db.profile
-    if not (profile and profile.enabled and profile.enableMapIcons and profile.enableObjectives) then return 0 end
-    local function overlaps(frames)
-        for _, icon in pairs(frames or empty) do
-            if not icon.miniMapIcon and not icon.hidden and not icon._needsUnload and icon.UiMapID == zone
-                and icon.x and icon.y and nearby(pos, icon.x / 100, icon.y / 100) then return true end
-        end
+local function pinPosition(pin)
+    if pin.GetPosition then
+        local ok, x, y = pcall(pin.GetPosition, pin)
+        if ok and coord(x) and coord(y) then return x, y end
     end
-    local map = ns:Module("QuestieMap")
-    if overlaps(ns.PartyPins:Frames(id)) or map and overlaps(read(map.GetFramesForQuest, map, id)) then
-        return pos.x > .95 and -20 or 20
-    end
-    return 0
 end
 
 local function paint(map, mapID, native)
@@ -373,7 +268,10 @@ local function paint(map, mapID, native)
     if map.EnumeratePinsByTemplate then
         for pin in map:EnumeratePinsByTemplate("QuestPinTemplate") do
             if not pin.IsShown or pin:IsShown() then
-                noteNative(native, read(pin.GetQuestID, pin) or pin.questID, mapID)
+                -- A displayed waypoint can differ from the quest site.
+                -- Use it for overlap checks only.
+                local x, y = pinPosition(pin)
+                noteNative(native, read(pin.GetQuestID, pin) or pin.questID, mapID, x, y, nil, true)
             end
         end
     end
@@ -381,7 +279,7 @@ local function paint(map, mapID, native)
         local set = s.GetPinSet("quests")
         for _, pin in ipairs(set and set.pins or {}) do
             local d = pin.data
-            if d and entries[d.id] and d.map and pin:IsShown() then
+            if d and d.id and d.map and pin:IsShown() then
                 local x, y
                 if pin.u and pin.v then
                     local left, right, top, bottom = s.Rect(d.map)
@@ -400,8 +298,7 @@ local function paint(map, mapID, native)
     local function show(entry, zone, pos, slot)
         if (not s or zoneOnly) and zone ~= mapID then return end
         local prefix = entry.id .. ":" .. zone
-        local covered, turnIn = coverage(native[prefix], pos)
-        if covered then return end
+        if covered(native[zone], entry.id, pos) then return end
         local key = prefix .. ":" .. slot
         local x, y = project(s, zone, pos.x, pos.y)
         if not x then return end
@@ -416,27 +313,20 @@ local function paint(map, mapID, native)
             b.qtgID, b.qtgMap, b.qtgX, b.qtgY = entry.id, zone, pos.x, pos.y
             shown[key] = b
         end
-        -- A turn-in at the same camp is a different action. Show it and
-        -- the remaining player's work side by side until everyone finishes.
-        local dx = turnIn and (turnIn.x > pos.x and -24 or 24) or besideQuestie(entry.id, zone, pos)
-        if s then
-            if b.anchor and b.qtgOffset ~= dx then
-                b:ClearAllPoints()
-                b:SetPoint("CENTER", b.anchor, "TOPLEFT", dx, 0)
-            end
-        else
+        -- OpenMap owns the anchor in stitched views.
+        if not s then
             local scale = (map.GetGlobalPinScale and map:GetGlobalPinScale() or 1)
                 / math.max(.01, map.GetCanvasScale and map:GetCanvasScale() or 1)
             local w, h = canvas:GetWidth(), canvas:GetHeight()
-            if b.qtgScale ~= scale or b.qtgWidth ~= w or b.qtgHeight ~= h or b.qtgOffset ~= dx then
+            if b.qtgScale ~= scale or b.qtgWidth ~= w or b.qtgHeight ~= h then
                 b:SetScale(scale)
                 b:ClearAllPoints()
-                b:SetPoint("CENTER", canvas, "TOPLEFT", x * w / scale + dx, -y * h / scale)
+                b:SetPoint("CENTER", canvas, "TOPLEFT", x * w / scale, -y * h / scale)
                 b.qtgScale, b.qtgWidth, b.qtgHeight = scale, w, h
             end
             b:Show()
         end
-        b.qtgOffset, keep[key] = dx, true
+        keep[key] = true
         local focused = entry.id == (focus or tracked)
         style(b, focused)
         if focused and (not selected or zone == mapID) then selected = b end
@@ -448,8 +338,8 @@ local function paint(map, mapID, native)
         for zone, sites in pairs(entry.saved) do
             for i, pos in ipairs(sites) do show(entry, zone, pos, i) end
         end
-        local here = native[entry.id .. ":" .. mapID]
-        if (s and not zoneOnly) or (not entry.saved[mapID] and not (here and here.active)) then
+        local here = native[mapID]
+        if (s and not zoneOnly) or (not entry.saved[mapID] and not (here and here.active[entry.id])) then
             if not entry.points or now >= entry.expires then
                 if budget > 0 then
                     locations(entry)
@@ -458,16 +348,16 @@ local function paint(map, mapID, native)
                     continuePaint()
                 end
             end
-            for zone, points in pairs(entry.points or empty) do
-                local sites = native[entry.id .. ":" .. zone]
-                if not entry.saved[zone] and not (sites and sites.active) then show(entry, zone, points[1], 1) end
+            for zone, point in pairs(entry.points or empty) do
+                local sites = native[zone]
+                if not entry.saved[zone] and not (sites and sites.active[entry.id]) then show(entry, zone, point, 1) end
             end
         end
     end
     for key, b in pairs(shown) do if not keep[key] then remove(key, b) end end
     if hovered and hovered.qtgRow ~= ns.byID[hovered.qtgID] and GameTooltip
         and GameTooltip:GetOwner() == hovered then enter(hovered) end
-    shade(hovered or selected)
+    highlight()
 end
 
 local function refresh()
@@ -479,7 +369,7 @@ local function refresh()
     end
     local current, native, personal = {}, {}, false
     for _, row in ipairs(ns.rows) do
-        local goals = ns.PartyPins:Goals(row)
+        local goals = ns.PartyPins:Goals(row, true)
         if next(goals) then
             local entry = entries[row.id] or {id = row.id, saved = {}}
             for index in pairs(entry.goals or empty) do
@@ -502,7 +392,7 @@ local function refresh()
     local here = read(C_Map and C_Map.GetBestMapForUnit, "player")
     if personal and here and here ~= mapID then remember(here, native) end
     if not open then clear() return end
-    if personal then remember(mapID, native) end
+    remember(mapID, native)
     paint(map, mapID, native)
 end
 

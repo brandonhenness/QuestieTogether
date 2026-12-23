@@ -273,6 +273,75 @@ assert(comms.remoteQuestLogs[30][first.qualified][1].fulfilled == 1)
 -- cache count. A generic "On quest" row never fabricates ready status.
 local blocked = {}
 function issecrettable(t) return t == blocked end
+
+-- Rot and Regret is item-first after Questie's correction. QT peers send
+-- counters only, and the native text can arrive after the first hover.
+do
+    local previous, loaded, reads = modules.QuestieDB, nil, 0
+    local defs = {{Type = "item", Id = 258296}, {Type = "monster", Id = 254674}}
+    local quest = {Id = 93404, ObjectiveData = defs, objectivesText = {"Venture to Maraudon..."}}
+    modules.QuestieDB = {
+        GetQuest = function(id) if id == quest.Id then return quest end end,
+        QueryItemSingle = function(id, key) if id == 258296 and key == "name" then return "Vial of Earth Song Water" end end,
+        QueryNPCSingle = function(id, key) if id == 254674 and key == "name" then return "Woodwyrd" end end,
+    }
+    modules.QuestieLib = {
+        GetLoadedQuestObjectives = function(id) reads = reads + 1 if id == quest.Id then return loaded end end,
+        GetFullObjectiveText = function(text) return text:match("^%d+/%d+ (.+)$") or text:match("^(.-)：%d+/%d+$") end,
+    }
+    local reports = {{kind = "item", have = 0, need = 1}, {kind = "monster", have = 1, need = 1}}
+    local peer = {source = "live", quest = {objectives = reports}}
+    local row = {id = quest.Id, players = {{}, peer}, objectives = {
+        {index = 1, label = "Objective 1", need = 2}, {index = 2, label = ""},
+    }}
+    local labels = adapter:ObjectiveLabels(row)
+    assert(reads == 1 and labels[1] == "Vial of Earth Song Water" and labels[2] == "Woodwyrd")
+    loaded = {[2] = {type = "monster", text = "0/1 Woodwyrd extinguished", numRequired = 1, numFulfilled = 0}}
+    labels = adapter:ObjectiveLabels(row)
+    assert(reads == 2 and labels[1] == "Vial of Earth Song Water" and labels[2] == "Woodwyrd extinguished")
+    assert(reports[2].have == 1 and not reports[2].label and row.objectives[2].label == "" and loaded[2].numFulfilled == 0)
+    loaded[1] = {type = "item", text = "大地之歌泉水：0/1", numRequired = 1}
+    row.objectives[2].label = "Local wording"
+    labels = adapter:ObjectiveLabels(row)
+    assert(labels[1] == "大地之歌泉水" and not labels[2])
+    row.objectives[1].label = "Local item"
+    assert(not next(adapter:ObjectiveLabels(row)) and reads == 3)
+    row.objectives[1].label = nil
+    row.players[3] = {source = "live", quest = {objectives = {{kind = "item", need = 2}}}}
+    assert(not next(adapter:ObjectiveLabels(row)))
+    row.players[3] = nil
+    loaded[1].numRequired = 9
+    assert(not next(adapter:ObjectiveLabels(row)))
+    loaded[1].numRequired, loaded[1].type = 1, "monster"
+    assert(not next(adapter:ObjectiveLabels(row)))
+    loaded, peer.source, reports[2] = nil, "questie", nil
+    assert(not next(adapter:ObjectiveLabels(row)), "Compacted report has no trusted slot")
+    reports[1].sourceID = 258296
+    defs[1].Text = "Récupérer la fiole"
+    assert(adapter:ObjectiveLabels(row)[1] == defs[1].Text)
+    reports[1].sourceID = 42
+    assert(not next(adapter:ObjectiveLabels(row)))
+    peer.source, reports[1].sourceID = "live", nil
+    modules.QuestieCompat = {IsQuestSequenced = function() return true end}
+    assert(not next(adapter:ObjectiveLabels(row)))
+    modules.QuestieCompat = nil
+    defs[1], reports[1] = {Type = "killcredit", RootId = 254674}, {kind = "monster", need = 1}
+    assert(adapter:ObjectiveLabels(row)[1] == "Woodwyrd")
+    defs[1], reports[1] = {Type = "event", Text = "Reach the grove"}, {kind = "other", done = false}
+    assert(adapter:ObjectiveLabels(row)[1] == defs[1].Text)
+    reports[1].done = secret
+    assert(not next(adapter:ObjectiveLabels(row)))
+    reports[1] = {kind = "item", need = 1}
+    for _, unreadable in ipairs({secret, blocked, {type = "item", text = secret}}) do
+        loaded, defs[1] = {unreadable}, unreadable
+        assert(not next(adapter:ObjectiveLabels(row)))
+    end
+    modules.QuestieLib.GetLoadedQuestObjectives = function() error("restricted") end
+    modules.QuestieDB.GetQuest = function() return blocked end
+    assert(not next(adapter:ObjectiveLabels(row)))
+    modules.QuestieDB, modules.QuestieLib = previous, nil
+end
+
 for _, value in ipairs({
     "error", secret, blocked, {lines = secret}, {lines = blocked},
     {lines = {player("P2"), {type = 8, leftText = "On quest", completed = true}}},

@@ -101,14 +101,22 @@ local function add(owner, f, mini, ui, x, y)
     if not mini then draws = draws + 1 end
 end
 function hbd:AddWorldMapIconMap(owner, f, ...) add(owner, f, false, ...) end
-function hbd:AddMinimapIconMap(owner, f, ...) add(owner, f, true, ...) end
+function hbd:AddMinimapIconMap(owner, f, ui, x, y, parent, edge)
+    assert(parent and edge == profile.floatIconsOnMinimapEdge)
+    if self.waitingForMap then return end
+    add(owner, f, true, ui, x, y)
+    if self.minimapPins then self.minimapPins[f] = {x = x, y = y} end
+end
 local function remove(owner, f, mini)
     assert(owner == ns.PartyPins and f.private and registered[f] and f.data == registered[f])
     assert((not not f.miniMapIcon) == mini)
     registered[f] = nil
 end
 function hbd:RemoveWorldMapIcon(owner, f) remove(owner, f, false) end
-function hbd:RemoveMinimapIcon(owner, f) remove(owner, f, true) end
+function hbd:RemoveMinimapIcon(owner, f)
+    if self.minimapPins then self.minimapPins[f] = nil end
+    remove(owner, f, true)
+end
 function hooksecurefunc(obj, name, fn)
     local old = obj[name]
     obj[name] = function(...)
@@ -356,6 +364,120 @@ drain()
 assert(count(10) == 4)
 profile.hideUnexploredMapIcons = false
 
+-- World and minimap frames can disappear independently. One registered
+-- site costs one slot, even when QT must supply its missing twin.
+fixture(13, def("monster", {[1] = {{12, 34}}}))
+ally.quests = {[13] = log("monster", 1, 8)}
+local pair = {Id = 13, Type = "monster", ObjectiveIndex = 1, ObjectiveTargetId = 36,
+    ObjectiveData = {Index = 1, IsPartyObjective = true}}
+local a, b = map:DrawWorldIcon(pair, 1, 12, 34)
+profile.partyIconLimit, profile.enableIconLimit, profile.iconLimit = 1, true, 1
+local function added(worldCount, miniCount)
+    local w, m = 0, 0
+    for _, f in ipairs(ns.PartyPins:Frames(13)) do
+        assert(f.x == 12 and f.y == 34 and f.path == Questie.usedIcons[1])
+        if f.miniMapIcon then m = m + 1 else w = w + 1 end
+    end
+    assert(w == worldCount and m == miniCount, ("expected %d/%d extra icons, got %d/%d"):format(worldCount, miniCount, w, m))
+end
+for _, theme in ipairs({"questie", "pfquest", "custom"}) do
+    profile.iconTheme, Questie.usedIcons[1] = theme, theme .. "-icon"
+    for _, worldOn in ipairs({true, false}) do
+        profile.enableMapIcons, a.hidden = worldOn, not worldOn
+        refresh()
+        added(0, 0)
+        b._needsUnload = true
+        audit()
+        added(0, 1)
+        b._needsUnload, a._needsUnload = nil, true
+        b.IsShown = function() return false end -- out of range, still registered
+        audit()
+        added(worldOn and 1 or 0, 0)
+        a._needsUnload = nil
+        audit()
+        added(0, 0)
+    end
+end
+profile.enableMapIcons, profile.enableMiniMapIcons = true, false
+a.hidden, b.data = false, nil
+tick()
+added(0, 0)
+assert(ns.PartyPins.status:find("Minimap off"))
+profile.enableMiniMapIcons = true
+tick()
+added(0, 1)
+assert(ns.PartyPins.status:find("Minimap on"))
+b.data = pair
+audit()
+added(0, 0)
+-- HBD silently skips registration when the zone has no transform yet.
+-- Try again without moving the existing world icon or duplicating a
+-- Questie frame still waiting in its draw queue.
+hbd.minimapPins, hbd.waitingForMap = {}, true
+audit()
+added(0, 0)
+b._loaded = true
+audit()
+assert(not next(registered))
+hbd.waitingForMap = false
+audit()
+added(0, 1)
+local repaired = ns.PartyPins:Frames(13)[1]
+assert(hbd.minimapPins[repaired] and a.data == pair)
+audit()
+assert(ns.PartyPins:Frames(13)[1] == repaired)
+hbd.minimapPins[b] = {x = 12, y = 34}
+audit()
+added(0, 0)
+assert(not hbd.minimapPins[repaired] and hbd.minimapPins[b])
+hbd.minimapPins = nil
+a.data, b.data = nil, nil
+modules.HBD = {GetWorldCoordinatesFromZone = noop}
+audit()
+added(0, 0)
+assert(not next(registered) and ns.PartyPins.status:find("0/1 objectives mapped"))
+modules.HBD.GetWorldCoordinatesFromZone = function(_, x, y) return x, y, 1 end
+audit()
+added(1, 1)
+assert(ns.PartyPins.status:find("1/1 objectives mapped"))
+modules.HBD = nil
+profile.partyIconLimit, profile.enableIconLimit, profile.iconLimit = 500, nil, nil
+
+-- The only nearby target may be beyond the six world-map samples.
+fixture(14, def("monster", {[1] = {{10, 20}, {20, 20}, {30, 20}, {40, 20},
+    {50, 20}, {60, 20}, {90, 20}, {90, 20}, {90.1, 20}}}))
+modules.QuestieLib = {GetSpawnDistance = function(p, q) return math.abs(p[1]-q[1]) * 1.5 end}
+ally.quests = {[14] = log("monster", 1, 8)}
+local function markers(worldCount, miniCount)
+    local w, m, nearby = 0, 0, 0
+    for _, f in ipairs(ns.PartyPins:Frames(14)) do
+        if f.miniMapIcon then
+            m = m + 1
+            if f.x == 90 then nearby = nearby + 1 end
+        else w = w + 1 end
+    end
+    assert(w == worldCount and m == miniCount and nearby == (m > 6 and 1 or 0),
+        ("expected %d world, %d minimap icons, got %d, %d"):format(worldCount, miniCount, w, m))
+end
+refresh()
+markers(6, 7)
+profile.enableMapIcons = false
+tick()
+markers(0, 7)
+profile.partyIconLimit = 4
+audit()
+markers(0, 4)
+profile.partyIconLimit = 500
+audit()
+markers(0, 7)
+profile.partyObjectiveFilterDistance = 0
+audit()
+markers(0, 8)
+profile.enableMapIcons, profile.enableMiniMapIcons = true, false
+tick()
+markers(6, 0)
+profile.enableMiniMapIcons, profile.partyObjectiveFilterDistance, modules.QuestieLib = true, nil, nil
+
 -- A quest with two different objectives stays mapped as a unit. A native
 -- kill marker can disappear while the only remaining work is collecting.
 local function errands(kills, drops)
@@ -395,6 +517,8 @@ ally.quests[11].objectives[2] = nil
 refresh()
 local goals = ns.PartyPins:Goals(ns.byID[11])
 assert(goals[2].retained and goals[2].kind == "item" and not goals[2].have and count(11, 2) == 2)
+local remaining = ns.PartyPins:Goals(ns.byID[11], true)
+assert(remaining[1] and not remaining[2], "A retained objective is not an active target")
 ally.quests[11].ready = true
 refresh()
 assert(not next(ns.PartyPins:Goals(ns.byID[11])) and count(11) == 0)

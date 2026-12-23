@@ -46,15 +46,15 @@ local api = {
 }
 C_CVar = api
 local mushroom, vendor = "GameObject-0-A-B-C-630588-X", "Creature-0-A-B-C-630588-Y"
-local current, owner = mushroom, "mine"
+local current, quest = mushroom, 95261
 function UnitGUID(unit)
     assert(unit == "softinteract")
     if current == "error" then error("restricted") end
     return current
 end
-local ns = {settings = {partyObjects = true}, ObjectObjectives = {}}
+local ns = {ObjectObjectives = {}}
 function ns.ObjectObjectives:Get(id)
-    if id == 630588 then return owner, 95261 end
+    if id == 630588 then return quest end
 end
 assert(loadfile("ObjectTargeting.lua"))("QuestieTogether", ns)
 local target = ns.ObjectTargeting
@@ -88,16 +88,10 @@ saved[plate], temporary[icon] = "0", nil
 target:SetEnabled(true)
 active()
 -- The player can finish one objective while still tracking another.
-owner = nil
+quest = nil
 target:SetEnabled(true)
 assert(not temporary[icon] and temporary[interact] == "3")
-owner = "party"
-target:SetEnabled(true)
-active()
-ns.settings.partyObjects = false
-target:SetEnabled(true)
-assert(not temporary[icon])
-ns.settings.partyObjects = true
+quest = 95261
 target:SetEnabled(true)
 active()
 current = "error"
