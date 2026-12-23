@@ -4,12 +4,12 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download Beta 42](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.42)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.42.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download Beta 43](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.43)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.43.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
 1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
-2. Extract `QuestieTogether-0.1.0-beta.42.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
+2. Extract `QuestieTogether-0.1.0-beta.43.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
@@ -223,7 +223,9 @@ Movement checks run about every two seconds outside combat. A small margin at ra
 
 ### Catching up
 
-Hover a catch-up quest in the tracker, map quest log or on a blue party badge to see **Quest chain**. Each step uses Questie's level tags and difficulty colors. **On this step** shows who currently holds that quest. Look for **You** beside your step. If several teammates share a step, hold **Shift** to expand the count into names. **Ready** means the player can turn in that quest. The list shortens as you advance.
+Hover a catch-up quest in the tracker, map quest log or on a blue party badge to see **Quest chain**. Each step uses Questie's level tags and difficulty colors. **On this step** shows who currently holds that quest. Look for **You** beside your step. **Ready** means the player can turn in that quest.
+
+The list starts at the earliest step your party holds and includes known follow-ups. Hold **Shift** to see earlier steps, individual names and ranking details. For example, if a teammate is on **Rot and Regret** and you're on **Not on Squealing Terms**, you'll see **7 earlier steps**, then steps 8–12 ending with **Forlorn Necklace**. Shift reveals all 12, starting with **Strange Pylons**. QT stops extending the list when Questie's links are missing or ambiguous.
 
 For example, reaching **Stolen Booty** from **Southsea Freebooters** requires two quests named **The Missing Shipment**. Turn in the first to Wharfmaster Dizzywig and the second to Gazlowe. When Questie cannot distinguish identical titles by turn-in NPC, the tooltip uses quest IDs.
 

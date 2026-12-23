@@ -352,20 +352,60 @@ local function occupants(source, details)
     return text, peers > 1
 end
 
+-- Follow occupied destinations first. A retained route already includes
+-- its last step, even when nobody in the party still holds that quest.
+local function partyRoute(row)
+    local steps, seen = {}, {}
+    local function add(step)
+        if seen[step.id] then return end
+        seen[step.id] = true
+        steps[#steps + 1] = step
+    end
+    while row and not seen[row.id] do
+        if not row.chain then add(row) break end
+        for _, step in ipairs(row.chain.steps) do add(step) end
+        if row.retained then return steps, row end
+        row = ns.byID[row.nextID]
+    end
+    return steps
+end
+
 local function addChain(tip, row, details)
+    local steps, retained = partyRoute(row)
+    local earlier, later = 0, 0
+    if ns.Adapter and ns.Adapter.ChainContext then
+        steps, earlier, later = ns.Adapter:ChainContext(steps)
+    end
+    -- A teammate may be further back than the quest being hovered.
+    -- Never collapse an occupied step or renumber the route on Shift.
+    local hidden = 0
+    if not details then
+        for i = 1, earlier do
+            if ns.byID[steps[i].id] then break end
+            hidden = i
+        end
+    end
     if tip.AddDoubleLine then
         tip:AddDoubleLine("Quest chain", "On this step", 1, .82, 0, .75, .75, .75)
     else
         tip:AddLine("Quest chain", 1, .82, 0)
     end
-    local seen, number, grouped = {}, 0, false
-    local function addStep(step)
-        if seen[step.id] then return end
-        seen[step.id], number = true, number + 1
+    if hidden > 0 then
+        tip:AddLine("   " .. hidden .. (hidden == 1 and " earlier step" or " earlier steps"), .75, .75, .75)
+    end
+    local grouped = false
+    local profile = Questie and Questie.db and Questie.db.profile
+    local titles = {}
+    for i = hidden + 1, #steps do
+        local title = steps[i].title
+        titles[title] = (titles[title] or 0) + 1
+    end
+    for number = hidden + 1, #steps do
+        local step = steps[number]
         local source = step.id == row.id and row or ns.byID[step.id]
         local title = ns:QuestTitle(source or step, true)
-        local profile = Questie and Questie.db and Questie.db.profile
-        if step.showID and not (profile and profile.showQuestIDs and profile.showQuestIDs.tooltip) then
+        local repeated = titles[step.title] > 1 and not step.npc
+        if (step.showID or repeated) and not (profile and profile.showQuestIDs and profile.showQuestIDs.tooltip) then
             title = title .. color(SILVER, " (#" .. step.id .. ")")
         end
         local left = "   " .. color(SILVER, number .. ".") .. " " .. title
@@ -381,23 +421,14 @@ local function addChain(tip, row, details)
         end
         if step.npc then tip:AddLine("       Turn in to " .. step.npc, .75, .75, .75, true) end
     end
-    -- With players on three different quests the first destination may
-    -- itself be a catch-up step. Follow only verified links, once each.
-    local current = row
-    while current and current.chain and not seen[current.id] do
-        for _, step in ipairs(current.chain.steps) do addStep(step) end
-        if current.retained then
-            tip:AddLine("   " .. color(GREEN, current.explanation), .93, .93, .93, true)
-            break
+    if retained then
+        local text = retained.explanation
+        if later > 0 then
+            text = retained.players[retained.finisherIndex].name .. " turned in " .. retained.chain.target .. "."
         end
-        local nextRow = ns.byID[current.nextID]
-        if not nextRow or not nextRow.chain then
-            if nextRow then addStep(nextRow) end
-            break
-        end
-        current = nextRow
+        tip:AddLine("   " .. color(GREEN, text), .93, .93, .93, true)
     end
-    return grouped
+    return grouped, hidden > 0
 end
 
 local function counterLine(tip, label, value, hue)
@@ -450,7 +481,7 @@ end
 local function addSummary(tip, row, mode)
     local nativeProgress = mode == "native"
     local singleReporter = mode == "standalone" and row.main and row.shared and row.holders - row.unreported == 1
-    local details, grouped = expanded(), false
+    local details, grouped, earlier = expanded(), false, false
     local labels = not nativeProgress and objectiveLabels(row)
     if row.explanation and not row.chain then
         tip:AddLine("   " .. row.explanation, .93, .93, .93, true)
@@ -488,13 +519,15 @@ local function addSummary(tip, row, mode)
     elseif not nativeProgress and row.mine and row.shared and not row.chain then
         tip:AddLine(sharedWith(row), .93, .93, .93, true)
     end
-    if row.chain then grouped = addChain(tip, row, details) end
+    if row.chain then grouped, earlier = addChain(tip, row, details) end
     local detail = ns.Priority and ns.Priority:Describe(row, not details)
     if detail then tip:AddLine(detail, .8, .8, .8, true) end
     if row.requested then tip:AddLine(row.requested .. " asked to share", 1, .82, 0, true) end
     local hint = not nativeProgress and not singleReporter and coverage(row)
     if hint then tip:AddLine(hint, .75, .75, .75, true) end
-    if mode == "standalone" and not details and (grouped or (row.order and not row.outOfArea
+    if earlier then
+        tip:AddLine("Shift for full chain and details", .65, .65, .65)
+    elseif mode == "standalone" and not details and (grouped or (row.order and not row.outOfArea
         and row.category ~= 2 and (row.distance or (row.risk or 0) > 0))) then
         tip:AddLine("Shift for details", .65, .65, .65)
     end

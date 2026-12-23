@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.43 · December 22, 2026
+
+- Catch-up tooltips now count earlier quests and show known follow-ups beyond the last step your party holds. Hold **Shift** to reveal the earlier quests with their original step numbers.
+- On the Rot and Regret path, the list now includes **Forlorn Necklace** before anyone picks it up. The expanded view starts at **Strange Pylons** and shows all 12 steps.
+- When a teammate turns in an intermediate quest, the tooltip names the quest they finished. Extra steps in the tooltip leave tracking, priority and turn-in reports unchanged.
+
 ## 0.1.0-beta.42 · December 22, 2026
 
 - Party tooltips use objective names from the game or Questie when a teammate sends only counts and the targets can be matched.

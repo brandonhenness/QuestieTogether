@@ -27,6 +27,11 @@ local function validID(id)
     return count(id) and id > 0
 end
 
+local function readable(t)
+    return not (issecretvalue and issecretvalue(t)) and type(t) == "table"
+        and not (issecrettable and issecrettable(t))
+end
+
 -- Questie owns the QuestieDB compatibility check. Wait for its public
 -- readiness signal, independent of either addon's release label.
 local subscribed
@@ -110,10 +115,18 @@ end
 
 -- Only follow a single required predecessor or the required members of an AND
 -- group. A successor, a breadcrumb or one of several alternatives is not proof.
-function Adapter:Parents(id)
+function Adapter:Parents(id, linear)
     local parents = {}
     local single = field(id, "preQuestSingle")
     local group = field(id, "preQuestGroup")
+    if linear then
+        -- Check the raw lists before filtering them. An AND group can
+        -- otherwise look linear when only one member survives filtering.
+        local hasSingle = readable(single) and next(single)
+        if hasSingle and readable(group) and next(group) then return parents end
+        local list = hasSingle and single or group
+        if not readable(list) or next(list) ~= 1 or next(list, 1) then return parents end
+    end
     local function add(parent, strict)
         if not validID(parent) or parent == id then return end
         local links = field(parent, "exclusiveTo")
@@ -121,14 +134,55 @@ function Adapter:Parents(id)
         if field(parent, "breadcrumbForQuestId") == id then return end
         parents[#parents + 1] = parent
     end
-    if type(single) == "table" and next(single) then
+    if readable(single) and next(single) then
         if #single == 1 then add(single[1]) end
-    elseif type(group) == "table" then
+    elseif readable(group) then
         for _, parent in ipairs(group) do
-            if type(parent) == "number" then add(math.abs(parent), parent < 0) end
+            if type(clean(parent)) == "number" then add(math.abs(parent), parent < 0) end
         end
     end
     return parents
+end
+
+-- Add context only to a tooltip's copy of the party route. The active
+-- steps are also used for recommendations and turn-in reports.
+function Adapter:ChainContext(steps)
+    local db = not ns.preview and ns:Module("QuestieDB")
+    if not db or not db.QueryQuestSingle or not steps[1] then return steps, 0, 0 end
+    local corrections = ns:Module("QuestieCorrections")
+    local hidden = corrections and corrections.hiddenQuests
+    local seen, previous, result = {}, {}, {}
+    for _, step in ipairs(steps) do seen[step.id] = true end
+    local function lookup(id)
+        if not validID(id) or seen[id] or (db.QuestPointers and not db.QuestPointers[id])
+            or (hidden and hidden[id]) then return end
+        local title = field(id, "name")
+        if type(title) ~= "string" or not title:find("%S") then return end
+        seen[id] = true
+        return {id = id, title = title}
+    end
+    -- The known path selects a branch. Its earlier quests may lead to
+    -- several different chains and have no single forward pointer.
+    local id = steps[1].id
+    for _ = 1, 30 do
+        local parent = lookup(self:Parents(id, true)[1])
+        if not parent then break end
+        previous[#previous + 1], id = parent, parent.id
+    end
+    for i = #previous, 1, -1 do result[#result + 1] = previous[i] end
+    for _, step in ipairs(steps) do result[#result + 1] = step end
+    -- Let Questie select the player's race/class version. Only extend
+    -- forward when the next quest also requires this exact predecessor.
+    id = steps[#steps].id
+    for _ = 1, 30 do
+        local child
+        if db.GetNextQuestInChain then child = read(db.GetNextQuestInChain, id)
+        else child = field(id, "nextQuestInChain") end
+        local step = lookup(child)
+        if not step or self:Parents(child, true)[1] ~= id then break end
+        result[#result + 1], id = step, child
+    end
+    return result, #previous, #result - #steps - #previous
 end
 
 local kinds = {m = "monster", i = "item", k = "monster", item = "item", monster = "monster", killcredit = "monster"}
@@ -167,11 +221,6 @@ local function objectives(raw, remote)
         if kind == "other" and rawKind then result[i].isObject = rawKind == "object" or rawKind == "o" end
     end
     return result
-end
-
-local function readable(t)
-    return not (issecretvalue and issecretvalue(t)) and type(t) == "table"
-        and not (issecrettable and issecrettable(t))
 end
 
 -- The party total can be several times a single item's quota. Match the

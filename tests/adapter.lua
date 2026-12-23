@@ -55,6 +55,62 @@ for _, id in ipairs({1, 3, 4, 7, 10}) do assert(#adapter:Parents(id) == 0) end
 assert(table.concat(adapter:Parents(2), ",") == "1")
 assert(table.concat(adapter:Parents(8), ",") == "1,2")
 assert(table.concat(adapter:Parents(9), ",") == "6")
+
+-- Tooltip context is a bounded, linear extension of the known party route.
+-- It must not silently add optional prerequisites or unrelated branches.
+do
+    local original = modules.QuestieDB
+    local data = {
+        [20] = {name = "Intro"},
+        [21] = {name = "Here", preQuestSingle = {20}},
+        [22] = {name = "There", preQuestSingle = {21}, nextQuestInChain = 23},
+        [23] = {name = "Older version", preQuestSingle = {22}},
+        [24] = {name = "Player's version", preQuestSingle = {22}},
+        [25] = {name = "Other", exclusiveTo = {26}},
+    }
+    local db = {QueryQuestSingle = function(id, key) return data[id] and data[id][key] end}
+    modules.QuestieDB = db
+    local active = {{id = 21}, {id = 22}}
+    local function check(ids, before, after)
+        local list, first, last = adapter:ChainContext(active)
+        local result = {}
+        for _, step in ipairs(list) do result[#result + 1] = step.id end
+        assert(table.concat(result, ",") == ids and first == before and last == after, table.concat(result, ","))
+        assert(#active == 2 and active[1].id == 21 and active[2].id == 22)
+    end
+    check("20,21,22,23", 1, 1)
+    db.GetNextQuestInChain = function(id) return id == 22 and 24 or 21 end
+    check("20,21,22,24", 1, 1)
+    data[20].preQuestSingle = {21}
+    check("20,21,22,24", 1, 1)
+    data[20].breadcrumbForQuestId = 21
+    for _, invalid in ipairs({{22, 23}, {23}, {secret}, {22, [3] = 25}, {}}) do
+        data[24].preQuestSingle = invalid
+        check("21,22", 0, 0)
+    end
+    data[24].preQuestGroup = {22, 25}
+    check("21,22", 0, 0)
+    data[24].preQuestGroup = {22}
+    check("21,22,24", 0, 1)
+    modules.QuestieCorrections = {hiddenQuests = {[24] = true}}
+    check("21,22", 0, 0)
+    modules.QuestieCorrections = nil
+    db.QuestPointers = {[21] = true, [22] = true}
+    check("21,22", 0, 0)
+    db.QuestPointers = nil
+    db.GetNextQuestInChain = function() error("unavailable") end
+    check("21,22", 0, 0)
+    local calls = 0
+    db.GetNextQuestInChain = function(id) calls = calls + 1 return id + 1 end
+    ns.preview = true
+    check("21,22", 0, 0)
+    assert(calls == 0)
+    ns.preview = nil
+    for id = 23, 70 do data[id] = {name = "Step", preQuestSingle = {id - 1}} end
+    local list = adapter:ChainContext(active)
+    assert(#list == 32 and calls == 30)
+    modules.QuestieDB = original
+end
 -- Only an unambiguous turn-in NPC can identify otherwise identical titles.
 fields[890] = {finishedBy = {{3453}, {}}}
 fields[892] = {finishedBy = {{3391}}}

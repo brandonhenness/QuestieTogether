@@ -273,7 +273,8 @@ do
     modules.QuestieLib = {
         GetEffectiveQuestLevel = function(i) return levels[i] end,
         GetColoredQuestName = function(_, i, level)
-            local tag = level and ("[" .. levels[i] .. (i == blame and "] " or "D] ")) or ""
+            local dungeon = i == rot or i == blood
+            local tag = level and ("[" .. levels[i] .. (dungeon and "D] " or "] ")) or ""
             return (i == rot and "|cFFFF8040" or "|cFFFFFF00") .. tag .. questNames[i] .. "|r"
         end,
         GetLoadedQuestObjectives = function(i)
@@ -360,6 +361,67 @@ do
     show()
     assert(lines():find("Agamaggan's Blood | You + 2 teammates", 1, true))
     assert(lines():find("Rot and Regret | 2 teammates", 1, true) and not lines():find("Rowan"))
+
+    -- The path through Forlorn Gardens has side branches without a
+    -- unique forward link. The hovered quest selects the correct route.
+    local terms, necklace = 93606, 93609
+    local route = {
+        {92914, "Strange Pylons", 43}, {96010, "Fragments of the Pylons", 41},
+        {96018, "Powering the Pylons", 43}, {93016, "A Brief History Lesson", 43},
+        {93394, "Meeting the Magister", 43}, {93341, "Forlorn Gardens", 43},
+        {93594, "Word of the Woods", 43}, {rot, questNames[rot], 49},
+        {blame, questNames[blame], 45}, {blood, questNames[blood], 45},
+        {terms, "Not on Squealing Terms", 45}, {necklace, "Forlorn Necklace", 45},
+    }
+    local successors = {}
+    for i, step in ipairs(route) do
+        local key = step[1]
+        questNames[key], levels[key] = step[2], step[3]
+        if i > 1 then parents[key] = {route[i - 1][1]} end
+        if i ~= 5 and i ~= 6 and route[i + 1] then successors[key] = route[i + 1][1] end
+    end
+    modules.QuestieDB.GetNextQuestInChain = function(i) return successors[i] or 0 end
+    C_QuestLog.IsOnQuest = function(i) return i == terms end
+    ns.members = {}
+    onStep(1, "Me", terms)
+    onStep(2, "Zsin Derella", rot)
+    local active = show()
+    local short = lines()
+    assert(short:find("7 earlier steps\n   8. [49D] Rot and Regret | Zsin Derella", 1, true), short)
+    assert(short:find("11. [45] Not on Squealing Terms | You\n   12. [45] Forlorn Necklace\n", 1, true), short)
+    assert(not short:find("Strange Pylons") and short:find("Shift for full chain", 1, true))
+    assert(not ns.byID[necklace] and #ns.rows == 2 and #active.chain.steps == 3 and active.nextID == terms)
+    shift = true
+    ns:TooltipModifierChanged()
+    local full = lines()
+    local position = 1
+    for i, step in ipairs(route) do
+        local tag = (step[1] == rot or step[1] == blood) and "D" or ""
+        local label = "   " .. i .. ". [" .. step[3] .. tag .. "] " .. step[2]
+        local first, last = full:find(label, position, true)
+        assert(first and not full:find(label, last + 1, true), full)
+        position = last + 1
+    end
+    assert(not full:find("earlier steps") and full:find("Party average 46", 1, true))
+    assert(#active.chain.steps == 3 and #ns.rows == 2 and not ns.byID[92914])
+    shift = false
+    ns:TooltipModifierChanged()
+    assert(lines() == short)
+
+    -- Changes of party position only move names, never the step numbers.
+    onStep(1, "Me", blood)
+    C_QuestLog.IsOnQuest = function(i) return i == blood end
+    show()
+    assert(lines():find("10. [45D] Agamaggan's Blood | You\n   11. [45] Not on Squealing Terms\n   12. [45] Forlorn Necklace", 1, true))
+    onStep(3, "Rowan", 93341)
+    show()
+    assert(lines():find("5 earlier steps\n   6. [43] Forlorn Gardens | Rowan", 1, true), lines())
+    assert(lines():find("8. [49D] Rot and Regret | Zsin Derella", 1, true))
+
+    -- The full-chain hint is independent of ranking details.
+    ns.byID[rot].order = nil
+    ns:ShowTooltip(frame, ns.byID[rot])
+    assert(lines():find("Shift for full chain", 1, true))
     map:SetOwner({})
     map:SetText("Another tooltip")
     shift = true

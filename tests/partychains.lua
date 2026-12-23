@@ -98,6 +98,28 @@ assert(not me.byID[890].retained)
 friend.flags[888] = true
 tick(5)
 check(890, 3)
+-- An additional follow-up is just context. Only the confirmed hand-in
+-- gets credit and neither the history nor the future expands sync scope.
+do
+    local db = {
+        GetNextQuestInChain = function(id) if id == 888 then return 999 end end,
+        QueryQuestSingle = function(id, key)
+            if key == "name" then return id == 999 and "A later quest" or labels[id] end
+        end,
+    }
+    local saved = me.Module
+    function me:Module(key) if key == "QuestieDB" then return db end end
+    parents[999] = {888}
+    local tip = {lines = {}}
+    function tip:AddLine(text) self.lines[#self.lines + 1] = text end
+    me.AddPartySummary(tip, me.byID[890])
+    local text = table.concat(tip.lines, "\n")
+    assert(text:find("1 earlier step", 1, true) and text:find("A later quest", 1, true))
+    assert(text:find("Mira turned in Stolen Booty.", 1, true) and not text:find("finished this chain"))
+    assert(not me.PartyChains:Expected("Mira-Home", 999) and not me.byID[999])
+    assert(#me.byID[890].chain.steps == 3)
+    me.Module, parents[999] = saved, nil
+end
 me.settings.keepFinishedChains = false
 me:build()
 assert(not me.byID[890].retained and not me.PartyFocus:ShouldGroup(me.byID[890]))
