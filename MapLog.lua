@@ -6,7 +6,7 @@ ns.MapLog = MapLog
 -- ordinary layout child scrolls and clips like the other headers. It owns no
 -- Blizzard quest IDs, watches, title buttons, POIs or selected quest state.
 local section, watched, updating, queued, deferred
-local HEADER, ROW, FOOTER, PAGE = 22, 36, 22, 3
+local HEADER, ROW = 22, 36
 local SOURCE = "QuestieTogetherMapLog"
 
 local function locked()
@@ -90,29 +90,12 @@ local function newRow(parent, i)
     return b
 end
 
-local function turnButton(parent, direction)
-    local b = CreateFrame("Button", nil, parent)
-    local base = "Interface\\Buttons\\UI-SpellbookIcon-" .. (direction < 0 and "Prev" or "Next") .. "Page-"
-    b:SetNormalTexture(base .. "Up")
-    b:SetPushedTexture(base .. "Down")
-    b:SetDisabledTexture(base .. "Disabled")
-    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-    b:SetSize(FOOTER, FOOTER)
-    b:SetPoint("BOTTOM", parent, "BOTTOM", direction * 42, 0)
-    b:SetScript("OnClick", function()
-        if locked() or parent ~= section or not parent:IsVisible() then return end
-        parent.page = parent.page + direction
-        MapLog:Refresh()
-    end)
-    return b
-end
-
 local function create(contents)
     local f = CreateFrame("Frame", nil, contents)
     f:Hide()
     -- Blizzard assigns positive indices each draw. Leave that sequence alone.
     f.layoutIndex, f.leftPadding, f.topPadding, f.bottomPadding = -16001, 9, 3, 4
-    f.items, f.page = {}, 1
+    f.items, f.visible = {}, 0
     -- QuestLogHeaderTemplate uses this same visual with a quest-log click
     -- handler. Here the +/- operates only on this section.
     f.header = CreateFrame("Button", nil, f, "ListHeaderVisualTemplate,ListHeaderCodeTemplate")
@@ -121,25 +104,42 @@ local function create(contents)
     f.header:SetHeight(HEADER)
     f.header:SetClickHandler(function()
         if locked() or f ~= section or not f:IsVisible() then return end
-        if f.compact then ns:Open(nil, f.header) return end
         f.collapsed = not f.collapsed
         MapLog:Refresh()
     end)
-    for i = 1, PAGE do f.items[i] = newRow(f, i) end
-    f.back, f.next = turnButton(f, -1), turnButton(f, 1)
-    f.counter = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    f.counter:SetPoint("BOTTOM", f, "BOTTOM", 0, 5)
     return f
 end
 
-local function hide()
-    if not section or not section:IsShown() then return end
-    section:Hide()
-    for _, b in ipairs(section.items) do
-        b.id, b.session = nil, nil
-        if ns.PinButton then ns.PinButton:Detach(b) end
-        leave(b)
+-- Blizzard's empty-log caption is fixed to the viewport, outside Contents.
+-- Leave its shown state to Blizzard and restore its opacity when uncovered.
+local function coverCaption(f, caption)
+    if caption == f.caption then return end
+    if f.caption and f.caption:GetAlpha() == 0 then f.caption:SetAlpha(f.captionAlpha) end
+    f.caption = caption
+    if caption then
+        f.captionAlpha = caption:GetAlpha()
+        caption:SetAlpha(0)
     end
+end
+
+local function setRowCount(f, visible)
+    for i = #f.items + 1, visible do f.items[i] = newRow(f, i) end
+    for i = visible + 1, f.visible do
+        local b = f.items[i]
+        leave(b)
+        b.id, b.session, b.mine = nil, nil, nil
+        if ns.PinButton then ns.PinButton:Detach(b) end
+        b:Hide()
+    end
+    f.visible = visible
+end
+
+local function hide()
+    if not section then return end
+    coverCaption(section, nil)
+    if not section:IsShown() then return end
+    section:Hide()
+    setRowCount(section, 0)
     local contents = section:GetParent()
     if contents:IsVisible() then
         if locked() then deferred = contents else contents:Layout() end
@@ -169,63 +169,36 @@ end
 
 local function populate(f, rows, scroll, width)
     if ns.session ~= f.session then
-        f.session, f.collapsed, f.page, f.pins = ns.session, false, 1, ns.pins
+        f.session, f.collapsed = ns.session, false
     end
-    -- The empty-log caption sits 50px above center on this client. Keep
-    -- this section above it even when OpenMap shrinks the window.
-    local room = scroll:GetHeight() / 2
-    if scroll.EmptyText and scroll.EmptyText:IsShown() then room = room - 74 end
-    local capacity = math.min(PAGE, math.floor((room - HEADER - FOOTER) / ROW))
-    -- Reveal a new visible pin even when there are more pins than slots.
-    -- Ordinary progress updates and unpins leave the current page alone.
-    if f.pins ~= ns.pins then
-        for i, row in ipairs(rows) do
-            if ns.PartyFocus:IsPinned(row.id) and not (f.pins and f.pins[row.id]) then
-                f.page = math.ceil(i / math.max(capacity, 1))
-                break
-            end
-        end
-        f.pins = ns.pins
-    end
-    f.compact = capacity < 1
-    local collapsed = f.collapsed or f.compact
-    local pages = math.ceil(#rows / math.max(capacity, 1))
-    f.page = math.max(1, math.min(f.page, pages))
-    local first = (f.page - 1) * capacity
-    local visible = collapsed and 0 or math.min(capacity, #rows - first)
-    local paged = not collapsed and pages > 1
-    local height = HEADER + visible * ROW + (paged and FOOTER or 0)
+    -- The stock log and OpenMap scroll the entire layout, including the
+    -- zone headers below us. Only grow the button pool as rows are needed.
+    local visible = f.collapsed and 0 or #rows
+    local height = HEADER + visible * ROW
     local changed = not f:IsShown() or f:GetHeight() ~= height or f:GetWidth() ~= width
     f:SetSize(width, height)
     f.header:SetHeaderText(ns.preview and "Party quests (Preview)" or ("Party quests (" .. #rows .. ")"))
-    f.header:UpdateCollapsedState(collapsed)
+    f.header:UpdateCollapsedState(f.collapsed)
     f.header.tooltipText = ns.preview and "Sample quests" or
         "Compare party progress or ask for a quest. Use the original entry under its zone to track it."
-    f.counter:SetText(f.page .. " / " .. pages)
-    f.counter:SetShown(paged)
-    f.back:SetShown(paged)
-    f.next:SetShown(paged)
-    f.back:SetEnabled(f.page > 1)
-    f.next:SetEnabled(f.page < pages)
-    for i, b in ipairs(f.items) do
-        local row = i <= visible and rows[first + i]
-        if not row or row.id ~= b.id or row.mine ~= b.mine or b.session ~= ns.session then leave(b) end
-        if row then
-            b.id, b.session, b.mine = row.id, ns.session, row.mine
-            b.title:SetText(ns:QuestTitle(row))
-            local detail = ns:PartyText(row)
-            if not detail and row.mine and row.shared and ns.settings.inline and row.main and row.main.count then
-                detail = "Party progress " .. row.main.count
-            end
-            b.detail:SetText(detail or row.reason)
-            if ns.PinButton then ns.PinButton:Attach(b, row, b, "TOPLEFT", "TOPLEFT", 1, -2, 16) end
-            b:Show()
-            if GameTooltip and GameTooltip:GetOwner() == b then tooltip(b, row) end
-        else
-            b.id, b.session = nil, nil
-            if ns.PinButton then ns.PinButton:Detach(b) end
-            b:Hide()
+    -- EmptyText is centered 50px above the middle of the log. Blizzard
+    -- can show it after this refresh when the last personal quest goes away.
+    local overlaps = visible > 0 and height > scroll:GetHeight() / 2 - 74
+    coverCaption(f, overlaps and scroll.EmptyText or nil)
+    setRowCount(f, visible)
+    for i = 1, visible do
+        local b, row = f.items[i], rows[i]
+        if row.id ~= b.id or row.mine ~= b.mine or b.session ~= ns.session then leave(b) end
+        b.id, b.session, b.mine = row.id, ns.session, row.mine
+        b.title:SetText(ns:QuestTitle(row))
+        local detail = ns:PartyText(row)
+        if not detail and row.mine and row.shared and ns.settings.inline and row.main and row.main.count then
+            detail = "Party progress " .. row.main.count
         end
+        b.detail:SetText(detail or row.reason)
+        if ns.PinButton then ns.PinButton:Attach(b, row, b, "TOPLEFT", "TOPLEFT", 1, -2, 16) end
+        b:Show()
+        if GameTooltip and GameTooltip:GetOwner() == b then tooltip(b, row) end
     end
     f:Show()
     if changed then scroll.Contents:Layout() end

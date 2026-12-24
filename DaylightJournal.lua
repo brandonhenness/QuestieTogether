@@ -30,29 +30,29 @@ local function eligible()
     return ids
 end
 
+-- Daylight filters the cached journal on each keystroke without a new Read.
+-- Hide the summary during search so results appear only in their own zones.
+local NO_QUESTS = {}
+local partyView = {
+    __index = function(group, key)
+        if key == "quests" then return host.S.query == "" and group.members or NO_QUESTS end
+    end,
+}
+
 local function read(original, ...)
     local data = original(...)
     grouped, inLog = eligible(), {}
-    local party, zones = {name = PARTY, quests = {}}, {}
+    local members = {}
     for _, zone in ipairs(data.groups) do
-        local rest = {}
         for _, q in ipairs(zone.quests) do
             inLog[q.id] = true
-            local list = grouped[q.id] and party.quests or rest
-            list[#list + 1] = q
-        end
-        if #rest == #zone.quests then
-            zones[#zones + 1] = zone
-        elseif #rest > 0 then
-            local g = {}
-            for k, v in pairs(zone) do g[k] = v end
-            g.quests = rest
-            zones[#zones + 1] = g
+            if grouped[q.id] then members[#members + 1] = q end
         end
     end
-    if #party.quests > 0 then
-        table.insert(zones, 1, party)
-        data.groups = zones
+    -- Share quest objects with the original zones so watches and zone
+    -- actions stay in sync, even when every quest in a zone qualifies.
+    if #members > 0 then
+        table.insert(data.groups, 1, setmetatable({name = PARTY, members = members}, partyView))
     end
     return data
 end
@@ -92,13 +92,27 @@ local function clearPins()
     end
 end
 
-local function partyID(b)
-    return b.qtgID or (b.quest and grouped and grouped[b.quest.id] and b.quest.id)
+-- Daylight uses stack keys to animate folds. Give the summary its own
+-- keys and leave the native quest keys and controls in the zones alone.
+local function indexSummary(s)
+    local pieces = s.pieces
+    if not pieces[1] or pieces[1].zone ~= PARTY then return 1 end
+    local at = 2
+    while pieces[at] and pieces[at].quest do
+        pieces[at].stackKey = "qtg:" .. pieces[at].quest.id
+        at = at + 1
+    end
+    return at
 end
 
-local function showPins(s)
+local function partyID(b)
+    return b.qtgID or (b.quest and b.quest.id)
+end
+
+local function showPins(s, last)
     if not ns.PinButton then return end
-    for _, b in ipairs(s.pieces) do
+    for i = 2, last do
+        local b = s.pieces[i]
         local id = partyID(b)
         local row = id and ns.byID[id]
         if row and (b.qtgID or b.prog) then
@@ -120,10 +134,10 @@ end
 
 -- Move pinned entries in tracker order. The remaining entries retain
 -- Daylight's order. Both kinds of quest have zero gap inside this section.
-local function promotePins(s, pins)
+local function promotePins(s, pins, last)
     if not pins[1] then return end
     local pieces, found, rest = s.pieces, {}, {}
-    for i = 2, #pieces do
+    for i = 2, last do
         local id = partyID(pieces[i])
         if not id then break end
         if ns.PartyFocus:IsPinned(id) then found[id] = pieces[i]
@@ -210,25 +224,20 @@ end
 -- Daylight's Stack appends pieces. Insert peer-only buttons after the
 -- accepted party rows, ahead of the first ordinary zone. Move the tail as
 -- a unit, including its saved offsets used by Reveal and controller focus.
-local function insertPeers(s, rows)
+local function insertPeers(s, rows, at)
     local pieces = s.pieces
     local first = pieces[1]
     local header = first and first.zone == PARTY and first
     if header and header.chevAt and header.chevAt ~= 0 then
         local count = tonumber(header.count:GetText()) or 0
         header.count:SetText(tostring(count + #rows))
-        return
+        return at - 1
     end
 
     local empty = DaylightUI.L and DaylightUI.L["No quests yet."]
     if empty and #pieces == 1 and first.stackKey == "text:" .. empty then
         s:Begin()
         pieces = s.pieces
-    end
-    local at = 1
-    if header then
-        at = 2
-        while pieces[at] and pieces[at].quest do at = at + 1 end
     end
     local tail, height = {}, s.y
     for i = at, #pieces do
@@ -246,6 +255,7 @@ local function insertPeers(s, rows)
         buttons[i] = b
         paint(b, row)
     end
+    local last = #pieces
     if tail[1] then
         local shift = s.y + 8 - tail[1].stackY -- Daylight's gap between journal zones
         for _, b in ipairs(tail) do
@@ -257,6 +267,7 @@ local function insertPeers(s, rows)
         s.y = height + shift
     end
     s:End()
+    return last
 end
 
 local function fill(original, lift)
@@ -265,14 +276,15 @@ local function fill(original, lift)
     clearPins()
     original(lift)
     displayed, buttons = nil, nil
-    if not keep or stack() ~= s or not (s.Section and s.Piece and s.End and s.ScrollTo)
-        or locked() then return end
+    if not keep or stack() ~= s or not (s.Section and s.Piece and s.End and s.ScrollTo) then return end
+    local at = indexSummary(s)
+    if locked() then return end
     local rows, pins = collect()
     displayed, session, displayedPins = {}, ns.session, pins
     for i, row in ipairs(rows) do displayed[i] = row.id end
-    if #rows > 0 then insertPeers(s, rows) end
-    promotePins(s, pins)
-    showPins(s)
+    local last = #rows > 0 and insertPeers(s, rows, at) or at - 1
+    promotePins(s, pins, last)
+    showPins(s, last)
     s:ScrollTo(keep)
 end
 

@@ -36,7 +36,7 @@ local options = {
     {"enabled", "Enable Party Quests", "All Questie Together settings apply to every character on this WoW account.\n\nExchange active quest IDs and objective counts with your party. Turning this off also stops alerts and automatic sharing."},
     {"partySection", "Group Shared Quests at the Top",
         "Include local quests even when you're the only one who has them. Teammates' quests also appear here, including ones you've already turned in. The quest log includes untracked quests.\n\n" ..
-        "WoW or Questie can identify shared quests even when only you use Questie Together. Turn this off to group quests by zone again. Party progress and next-quest suggestions have separate settings."},
+        "WoW or Questie can identify shared quests even when only you use Questie Together. Turn this off to group tracked quests by zone again. The map log always keeps your zone lists. Party progress and next-quest suggestions have separate settings."},
     {"keepFinishedChains", "Keep Finished Party Chains",
         "If a teammate finishes a chain while you're catching up, keep your remaining steps in Party quests for this group."},
     {"localPartyQuests", "Only Show Local Party Quests",

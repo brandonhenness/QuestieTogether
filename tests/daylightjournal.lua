@@ -56,7 +56,7 @@ local quests = {{id = 1, watched = true}, {id = 2}}
 local data, reads, folded = nil, 0, {}
 function host.Read()
     reads = reads + 1
-    return {count = #quests, max = 40, groups = #quests > 0 and {{name = "The woods", quests = quests}} or {}}
+    return {count = #quests, max = 40, groups = #quests > 0 and {{name = "Ashenvale", quests = quests}} or {}}
 end
 function host.Refresh()
     data = host.Read()
@@ -67,14 +67,16 @@ function host.FillList()
     local keep = stack:Scrolled()
     stack:Begin()
     for _, g in ipairs(data.groups) do
-        local z = stack:Piece("zone", nil, 26, 8, "zone:" .. g.name)
-        z.zone, z.chevAt, z.count = g.name, folded[g.name] and 1 or 0, text()
-        if folded[g.name] then
-            z.count:SetText(tostring(#g.quests))
-        else
-            for _, q in ipairs(g.quests) do
-                local b = stack:Piece("quest", nil, 40, 0, "quest:" .. q.id)
-                b.quest, b.prog = q, text()
+        if #g.quests > 0 then
+            local z = stack:Piece("zone", nil, 26, 8, "zone:" .. g.name)
+            z.zone, z.chevAt, z.count = g.name, folded[g.name] and 1 or 0, text()
+            if folded[g.name] then
+                z.count:SetText(tostring(#g.quests))
+            else
+                for _, q in ipairs(g.quests) do
+                    local b = stack:Piece("quest", nil, 40, 0, "quest:" .. q.id)
+                    b.quest, b.prog = q, text()
+                end
             end
         end
     end
@@ -135,12 +137,13 @@ local prior = {id = 3, title = "Kindling", hint = "Mira needs 2 more", players =
 local unknown = {id = 4, title = "The Beacon", previewHidden = true, players = {{state = "Unknown"}}}
 ns.rows, ns.byID = {mine, prior, unknown}, {[1] = mine, [3] = prior, [4] = unknown}
 journal:Refresh()
-local regular = "zone:The woods,quest:1,quest:2"
-local party = "zone:Party quests,quest:1,qtg:3,zone:The woods,quest:2"
+local regular = "zone:Ashenvale,quest:1,quest:2"
+local party = "zone:Party quests,qtg:1,qtg:3," .. regular
 expect(party)
 assert(journal:Visible() and stack.offset == 94)
 local original = stack.pieces[2]
 assert(original.quest == quests[1] and original.quest.watched and #quests == 2)
+assert(original.quest == stack.pieces[5].quest and data.groups[2].quests == quests)
 local button = stack.pieces[3]
 assert(original.pin == 1 and button.pin == 3 and not stack.pieces[5].pin)
 assert(original.prog.offset == -23 and button.title.offset == -23)
@@ -179,7 +182,7 @@ host.S.query = "K"
 host.FillList(false)
 assert(not original.pin and not button.pin and original.prog.offset == -6)
 journal:Refresh()
-expect("zone:Party quests,quest:1,zone:The woods,quest:2")
+expect(regular)
 assert(fills == 2)
 host.S.query, host.S.page = "", "quest"
 mine.outOfArea = true
@@ -196,7 +199,7 @@ expect(party)
 local offset, height = stack.offset, stack.height
 ns.pins = {[3] = true}
 journal:Refresh()
-expect("zone:Party quests,qtg:3,quest:1,zone:The woods,quest:2")
+expect("zone:Party quests,qtg:3,qtg:1," .. regular)
 assert(stack.pieces[2].pinned and not stack.pieces[3].pinned)
 assert(stack.pieces[2].stackY == 26 and stack.pieces[3].stackY == 60)
 assert(stack.offset == offset and stack.height == height)
@@ -208,7 +211,7 @@ expect(party)
 assert(stack.pieces[2].pinned and stack.pieces[3].pinned)
 ns.rows = {prior, mine, unknown}
 journal:Refresh()
-expect("zone:Party quests,qtg:3,quest:1,zone:The woods,quest:2")
+expect("zone:Party quests,qtg:3,qtg:1," .. regular)
 assert(stack.pieces[2].pinned and stack.pieces[3].pinned and stack.offset == offset)
 local unchanged = fills
 journal:Refresh()
@@ -224,12 +227,12 @@ assert(not stack.pieces[2].pinned and not stack.pieces[3].pinned)
 
 -- Separate zone folds and local filters. Folded peers don't cause a refill
 -- every time new objective counts arrive.
-folded["The woods"] = true
+folded["Ashenvale"] = true
 host.FillList()
-expect("zone:Party quests,quest:1,qtg:3,zone:The woods")
+expect("zone:Party quests,qtg:1,qtg:3,zone:Ashenvale")
 folded["Party quests"] = true
 host.FillList()
-expect("zone:Party quests,zone:The woods")
+expect("zone:Party quests,zone:Ashenvale")
 local before = fills
 journal:Refresh()
 assert(stack.pieces[1].count.value == "2" and fills == before)
@@ -238,7 +241,7 @@ journal:Refresh()
 assert(stack.pieces[1].count.value == "1")
 folded = {}
 host.FillList()
-expect("zone:Party quests,quest:1,zone:The woods,quest:2")
+expect("zone:Party quests,qtg:1," .. regular)
 ns.settings.partySection = false
 journal:Refresh()
 expect(regular)
@@ -246,13 +249,32 @@ ns.settings.partySection, prior.outOfArea = true, nil
 journal:Refresh()
 expect(party)
 
+-- In Ashenvale even a personal untracked quest can qualify. The entire
+-- zone should remain usable when every local quest is in the summary.
+local solo = {id = 2, mine = true, localQuest = true}
+ns.rows[4], ns.byID[2] = solo, solo
+journal:Refresh()
+expect("zone:Party quests,qtg:1,qtg:2,qtg:3," .. regular)
+assert(stack.pieces[3].quest == stack.pieces[7].quest and not stack.pieces[7].pin)
+folded["Party quests"] = true
+host.FillList()
+expect("zone:Party quests," .. regular)
+assert(stack.pieces[1].count.value == "3" and not stack.pieces[3].pin)
+folded = {}
+ns.settings.partySection = false
+journal:Refresh()
+expect("section:Party quests,qtg:3," .. regular)
+ns.rows[4], ns.byID[2], ns.settings.partySection = nil, nil, true
+journal:Refresh()
+expect(party)
+
 -- A new acceptance in the game's log wins even before QT sees it.
 quests[3] = {id = 3}
 host.Refresh()
-expect("zone:Party quests,quest:1,zone:The woods,quest:2,quest:3")
+expect("zone:Party quests,qtg:1," .. regular .. ",quest:3")
 prior.mine, prior.shared = true, true
 journal:Refresh()
-expect("zone:Party quests,quest:1,quest:3,zone:The woods,quest:2")
+expect("zone:Party quests,qtg:1,qtg:3," .. regular .. ",quest:3")
 prior.mine, prior.shared, quests[3] = nil, nil, nil
 journal:Refresh()
 expect(party)

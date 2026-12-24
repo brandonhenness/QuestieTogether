@@ -38,7 +38,8 @@ local function frame(parent)
     function f:SetSize(w, h) assert(not combat) self.width, self.height = w, h end
     function f:SetText(s) self.text = s end
     function f:GetText() return self.text or "" end
-    function f:SetEnabled(on) self.enabled = on end
+    function f:GetAlpha() return self.alpha or 1 end
+    function f:SetAlpha(alpha) self.alpha = alpha end
     function f:CreateFontString() return frame(self) end
     function f:CreateTexture()
         return {SetAllPoints = noop, SetTexture = function(self, value) self.file = value end,
@@ -46,7 +47,6 @@ local function frame(parent)
     end
     f.ClearAllPoints = noop
     f.SetWordWrap, f.SetPoint, f.SetTextColor, f.SetJustifyH = noop, noop, noop, noop
-    f.SetNormalTexture, f.SetPushedTexture, f.SetDisabledTexture, f.SetHighlightTexture = noop, noop, noop, noop
     f.RegisterEvent, f.RegisterForClicks, f.SetHighlightAtlas = noop, noop, noop
     return f
 end
@@ -109,6 +109,7 @@ QuestScrollFrame = scroll
 local contents = frame(scroll)
 scroll.Contents, scroll.SearchBox = contents, frame(scroll)
 scroll.EmptyText, scroll.NoSearchResultsText = frame(scroll), frame(scroll)
+scroll.EmptyText:SetAlpha(.8)
 scroll.EmptyText:Hide()
 scroll.NoSearchResultsText:Hide()
 local personal = frame(contents)
@@ -139,12 +140,14 @@ refresh()
 assert(block.header.text == "Party quests (6)" and block.items[1].id == 4)
 ns.byID[3].outOfArea = nil
 refresh()
-assert(block.items[1].detail.text == "Party total 12/18" and block.counter.text == "1 / 3")
-assert(not block.back.enabled and block.next.enabled and block.items[3].id == 5)
+assert(block.items[1].detail.text == "Party total 12/18")
+assert(not block.back and not block.next and not block.counter)
+assert(block.height == 22 + 7 * 36 and #block.items == 7)
+for i = 1, 7 do assert(block.items[i].id == i + 2 and block.items[i]:IsVisible()) end
 -- A Daylight journal replaces the visible Blizzard list when enabled.
 ns.DaylightJournal = {Visible = function() return true end}
 refresh()
-assert(not block.shown and personal.y == 0)
+assert(not block.shown and personal.y == 0 and scroll.EmptyText:GetAlpha() == .8)
 ns.DaylightJournal = nil
 refresh()
 assert(block.shown)
@@ -210,17 +213,39 @@ assert(not lit and not tip.owner and b.id == 4 and block.header.text == "Party q
 third.mine, third.shared, third.players[1].state = false, false, "Not in log"
 refresh()
 assert(b.id == 3 and block.header.text == "Party quests (7)")
+-- Grow past the viewport. The map scrolls this one section and its
+-- original zone entries together. Keep using the same buttons as it shrinks.
+for id = 10, 42 do add(id, false) end
+refresh()
+assert(block.height == 22 + 40 * 36 and #block.items == 40)
+assert(personal.y == block.height + 7 and contents.height == personal.y + personal.height)
+assert(personal.y > scroll.height)
+local last = block.items[40]
+assert(last.id == 42 and last:IsVisible())
+last.scripts.OnEnter(last)
+assert(lit == 42 and tip.owner == last)
+local oldLayouts = layouts
+ns.byID[42].summary = "Party total 17/18"
+refresh()
+assert(last.detail.text == "Party total 17/18" and layouts == oldLayouts)
 pin.scripts.OnMouseDown(pin, "LeftButton")
-block.next.scripts.OnClick()
-assert(not lit and not tip.owner and b.id == 6 and block.back.enabled)
+ns.byID[3].outOfArea = true
+refresh()
+assert(not lit and not tip.owner and b.id == 4 and not last.shown and not last.id and not last.children[3].id)
 pin.scripts.OnClick(pin, "LeftButton")
-assert(not next(ns.pins), "A page change must not pin a recycled quest")
-block.next.scripts.OnClick()
-assert(b.id == 9 and not block.items[2].shown and not block.next.enabled)
+assert(not next(ns.pins), "A filter change must not pin a recycled quest")
+ns.byID[3].outOfArea = nil
+refresh()
+assert(block.items[40] == last and last.id == 42)
 block.header.click()
-assert(block.header.collapsed and not b.shown and not block.counter.shown and personal.y < 32)
+refresh()
+assert(block.header.collapsed and block.height == 22 and personal.y < 32)
+for _, button in ipairs(block.items) do assert(not button.shown and not button.id and not button.children[3].id) end
 block.header.click()
-assert(b.shown and b.id == 9)
+assert(b.shown and b.id == 3 and last.id == 42 and block.items[40] == last)
+for id = 42, 10, -1 do ns.byID[id] = nil; table.remove(ns.rows) end
+refresh()
+assert(block.height == 22 + 7 * 36 and not block.items[8].shown and not last.shown)
 local function titleHover(id)
     tip.lines, tip.owner = {"Native"}, personal
     handlers["QuestMapLogTitleButton.OnEnter"](personal, id)
@@ -253,7 +278,7 @@ ns.settings.inline = true
 scroll.SearchBox:SetText("search")
 scroll.SearchBox.scripts.OnTextChanged()
 drain()
-assert(not block.shown and personal.y == 0)
+assert(not block.shown and personal.y == 0 and scroll.EmptyText:GetAlpha() == .8)
 scroll.SearchBox:SetText("")
 scroll:Hide()
 refresh()
@@ -262,10 +287,23 @@ scroll:Show()
 drain()
 assert(block.shown)
 scroll.EmptyText:Show()
+assert(scroll.EmptyText:GetAlpha() == 0)
 scroll.height = 300
 scroll.scripts.OnSizeChanged()
 drain()
-assert(block.height < 100 and not block.items[2].shown)
+assert(block.height == 22 + 7 * 36 and block.items[7].id == 9 and block.items[7]:IsVisible())
+assert(scroll.EmptyText:IsShown() and scroll.EmptyText:GetAlpha() == 0)
+block.header.click()
+assert(scroll.EmptyText:GetAlpha() == .8 and block.header.collapsed)
+block.header.click()
+assert(scroll.EmptyText:GetAlpha() == 0)
+scroll.height = 800
+scroll.scripts.OnSizeChanged()
+drain()
+assert(scroll.EmptyText:GetAlpha() == .8 and block.items[7].id == 9)
+scroll.height = 300
+scroll.scripts.OnSizeChanged()
+drain()
 ns.session, ns.preview, ns.active, ns.open = {}, true, false, nil
 b.scripts.OnClick(b)
 pin.scripts.OnClick(pin)
@@ -281,7 +319,7 @@ assert(#tip.lines == 1)
 combat = true
 ns.rows, ns.byID, ns.preview = {}, {}, false
 refresh()
-assert(not block.shown and not b.id)
+assert(not block.shown and not b.id and scroll.EmptyText:GetAlpha() == .8)
 combat = false
 events.scripts.OnEvent(events, "PLAYER_REGEN_ENABLED")
 drain()
@@ -327,51 +365,40 @@ end
 missing, absent = 37, false
 compare()
 assert(not me.complete and block.shown and block.header.text == "Party quests (7)")
-block.next.scripts.OnClick()
-block.next.scripts.OnClick()
-block.next.scripts.OnClick()
-assert(b.id == 81)
--- Pinning the last peer row reveals it on page one. Don't force page
--- one again as the user browses other pages during regular refreshes.
-pin.scripts.OnClick(pin)
+-- Pin the last peer in the continuous list. Local and remote pins sort
+-- at the top without rebuilding the layout or hiding the remaining rows.
+local peerPin = block.items[7].children[3]
+assert(block.items[7].id == 81 and peerPin.id == 81 and peerPin:IsVisible())
+oldLayouts = layouts
+peerPin.scripts.OnClick(peerPin)
 assert(ns.pins[81])
 compare()
-assert(b.id == 81 and not block.back.enabled and block.items[2].id == 1)
+assert(b.id == 81 and pin.icon.left == .5 and block.items[2].id == 1)
 other.scripts.OnClick(other)
 compare()
 assert(ns.pins[1] and ns.pins[81] and b.id == 1 and block.items[2].id == 81)
 assert(pin.icon.left == .5 and other.icon.left == .5)
-block.next.scripts.OnClick()
-assert(b.id == 2)
-pin.scripts.OnClick(pin)
+local thirdPin = block.items[3].children[3]
+assert(thirdPin.id == 2)
+thirdPin.scripts.OnClick(thirdPin)
 compare()
-assert(b.id == 1 and block.items[2].id == 2 and not block.back.enabled)
-block.next.scripts.OnClick()
+assert(b.id == 1 and block.items[2].id == 2 and block.items[3].id == 81)
+assert(thirdPin.icon.left == .5 and block.items[4].children[3].icon.left == 0)
+thirdPin.scripts.OnClick(thirdPin)
 compare()
-assert(b.id == 81 and block.back.enabled and pin.icon.left == .5 and other.icon.left == 0)
--- The third pin cannot fit on page one. A new remote selection should
--- reveal page two, without moving the page on unrelated refreshes.
-pin.scripts.OnClick(pin)
-compare()
-assert(b.id == 3 and block.back.enabled)
-block.back.scripts.OnClick()
+assert(block.items[3].id == 3 and block.items[7].id == 81)
 ns.pins = {[1] = true, [2] = true, [81] = true}
 compare()
-assert(b.id == 81 and block.back.enabled and pin.icon.left == .5)
-block.back.scripts.OnClick()
+assert(block.items[3].id == 81 and thirdPin.icon.left == .5)
 other.scripts.OnClick(other)
 compare()
 pin.scripts.OnClick(pin)
 compare()
 assert(b.id == 81 and ns.pins[81] and not ns.pins[1] and not ns.pins[2])
-block.next.scripts.OnClick()
-compare()
-assert(b.id ~= 81 and block.back.enabled)
-block.back.scripts.OnClick()
-assert(b.id == 81)
 pin.scripts.OnClick(pin)
 assert(not next(ns.pins))
 compare()
+assert(block.items[7].id == 81 and layouts == oldLayouts)
 for _, value in ipairs({true, "restricted"}) do
     absent = value
     compare()
@@ -416,4 +443,4 @@ assert(ns.open == 442)
 ns.byID[442].outOfArea = true
 refresh()
 assert(not block.shown and not tip.owner and personal.y == 0)
-print("Map quest log sections, paging, search, native tooltip, hover and cleanup passed")
+print("Continuous map quest list, folds, search, native tooltip, hover and cleanup passed")

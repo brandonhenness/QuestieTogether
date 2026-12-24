@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.1.0-beta.44 · Unreleased
+## 0.1.0-beta.44 · December 24, 2026
 
 - Shared objectives now show the two-person badge over the three dots on the world map and in OpenMap. Click any badge to highlight the remaining locations for that quest. Turn-ins keep their own icon.
 - Party badges and extra map and minimap icons clear as the party finishes each objective. When only Logging Rope remains in Warsong Supplies, the other supplies no longer stay marked.
+- DaylightUI's map journal keeps every quest in its original zone, even when the entire zone also appears in **Party quests**. Search shows each match once.
+- The default map and OpenMap now show **Party quests** in one scrolling list. Click the heading to fold the list and reach your zones.
 
 ## 0.1.0-beta.43 · December 22, 2026
 

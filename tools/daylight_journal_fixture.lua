@@ -213,12 +213,12 @@ local function expect(order)
 end
 
 local regular = "zone:Elwynn Forest, quest:1, quest:2, zone:Westfall, quest:3, quest:4"
-local remaining = "zone:Elwynn Forest, quest:2, zone:Westfall, quest:4"
-local grouped = "zone:Party quests, quest:1, quest:3, qtg:5, " .. remaining
+local grouped = "zone:Party quests, qtg:1, qtg:3, qtg:5, " .. regular
 expect(regular)
 ns.DaylightJournal:Refresh()
 local pieces = expect(grouped)
 assert(pieces[1].zone == "Party quests" and pieces[2].quest.id == 1 and pieces[3].quest.id == 3)
+assert(pieces[2].quest == pieces[6].quest and pieces[3].quest == pieces[9].quest)
 assert(not pieces[4].quest and not pieces[4].zone)
 local journalMine, journalPeer = assert(pinFor(pieces[2])), assert(pinFor(pieces[4]))
 assert(journalMine.id == 1 and pinFor(pieces[3]).id == 3 and journalPeer.id == 5)
@@ -228,18 +228,18 @@ assert(ns.pins[1] and not ns.opened and host.S.page == "list")
 journalPeer:Click()
 assert(ns.pins[1] and ns.pins[5] and not ns.opened and not world.Calls("track")[1])
 ns.DaylightJournal:Refresh()
-pieces = expect("zone:Party quests, quest:1, qtg:5, quest:3, " .. remaining)
+pieces = expect("zone:Party quests, qtg:1, qtg:5, qtg:3, " .. regular)
 assert(pinFor(pieces[2]).icon:GetTexCoord() == .5 and pinFor(pieces[3]).icon:GetTexCoord() == .5)
 pinFor(pieces[2]):Click()
 ns.DaylightJournal:Refresh()
-pieces = expect("zone:Party quests, qtg:5, quest:1, quest:3, " .. remaining)
+pieces = expect("zone:Party quests, qtg:5, qtg:1, qtg:3, " .. regular)
 pinFor(pieces[4]):Click()
 assert(ns.pins[3] and ns.pins[5] and not ns.pins[1])
 ns.DaylightJournal:Refresh()
-pieces = expect("zone:Party quests, quest:3, qtg:5, quest:1, " .. remaining)
+pieces = expect("zone:Party quests, qtg:3, qtg:5, qtg:1, " .. regular)
 pinFor(pieces[3]):Click()
 ns.DaylightJournal:Refresh()
-pieces = expect("zone:Party quests, quest:3, quest:1, qtg:5, " .. remaining)
+pieces = expect("zone:Party quests, qtg:3, qtg:1, qtg:5, " .. regular)
 pinFor(pieces[2]):Click()
 assert(not next(ns.pins))
 ns.DaylightJournal:Refresh()
@@ -260,7 +260,7 @@ assert(host.S.page == "quest" and host.S.quest == 1)
 host.frame.quest.stack.pieces[1]:Click()
 pieces = expect(grouped)
 pieces[1]:Click()
-pieces = expect("zone:Party quests, " .. remaining)
+pieces = expect("zone:Party quests, " .. regular)
 assert(pieces[1].count:GetText() == "3")
 assert(not journalPeer.id and not journalMine.id, "A folded journal leaked its pins")
 pieces[1]:Click()
@@ -277,9 +277,41 @@ local own = {id = 2, mine = true, localQuest = true}
 ns.byID[2], ns.rows[#ns.rows + 1] = own, own
 ns.Daylight:Refresh(ns.rows, ns.byID)
 ns.DaylightJournal:Refresh()
-expect("zone:Party quests, quest:2, qtg:5, zone:Elwynn Forest, quest:1, zone:Westfall, quest:3, quest:4")
+expect("zone:Party quests, qtg:2, qtg:5, " .. regular)
 assert(Tr.frames["section:qtg:party"].block.count == "2" and Tr.frames["quest:2"])
 assert(not Tr.frames["qtg:2"] and not own.shared)
+
+-- Every quest in the current zone qualifies. Preserve both zone actions
+-- and native search results, including after an unchanged log refresh.
+ns.byID[1].outOfArea = false
+ns.DaylightJournal:Refresh()
+local allLocal = "zone:Party quests, qtg:1, qtg:2, qtg:5, " .. regular
+pieces = expect(allLocal)
+pieces[5]:Click()
+pieces = expect("zone:Party quests, qtg:1, qtg:2, qtg:5, zone:Elwynn Forest, zone:Westfall, quest:3, quest:4")
+assert(pieces[5].count:GetText() == "2")
+host.Refresh(false, true)
+host.S.query = "Kobold"
+host.FillList(false)
+pieces = expect("zone:Elwynn Forest, quest:1")
+assert(not pinFor(pieces[2]))
+host.S.query = ""
+host.FillList(false)
+list.stack.pieces[5]:Click()
+expect(allLocal)
+host.TrackZone("Elwynn Forest", false)
+pieces = expect(allLocal)
+local removed = world.Calls("untrack")
+assert(#removed == 2 and removed[1] == 1 and removed[2] == 2)
+assert(not pieces[2].quest.watched and not pieces[3].quest.watched)
+world.state.shift = true
+pieces[6]:Click()
+world.state.shift = nil
+pieces = expect(allLocal)
+assert(pieces[2].quest.watched and pieces[6].quest.watched)
+host.TrackZone("Elwynn Forest", true)
+pieces = expect(allLocal)
+assert(pieces[3].quest.watched and pieces[7].quest.watched)
 
 ns.active, ns.rows, ns.byID = false, {}, {}
 ns.Daylight:Hide()
