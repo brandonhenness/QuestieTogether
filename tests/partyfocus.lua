@@ -215,8 +215,8 @@ end
 extra.data.ObjectiveData.QuestieTogether, mini.data.ObjectiveData.QuestieTogether = true, true
 frames = {[7] = {native}, [8] = {other}}
 function ns.PartyPins:Frames(id) return id == 7 and {extra, mini} or {} end
-function ns.PartyPins:Goals(row, remaining)
-    assert(remaining and row == ns.byID[row.id])
+function ns.PartyPins:Goals(row)
+    assert(row == ns.byID[row.id])
     return goal
 end
 focus:Refresh()

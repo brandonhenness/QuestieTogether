@@ -66,7 +66,9 @@ If a shared quest is missing from the tracker, hover its party entry in the map 
 
 For both layers, first pick an **Objective Icon Theme** under **Questie → Icons**, enable icons and objectives, and check **Questie → General → Social Options → Show party members' tracked quest objectives**. Then check **Quest Objectives** in WoW. Choosing a Questie or pfQuest preset can turn that WoW setting off.
 
-If you finish at `8/8` and Mira still needs two kills, you can turn in the quest and still find her targets. On the world map and in OpenMap, a personal objective or turn-in keeps its spot. When the spot is free, the blue two-person badge appears centered there.
+On the world map and in OpenMap, shared objectives show the two-person badge in place of the three dots. Click any badge to turn all the badges for that quest gold. Personal quests, waypoints and turn-ins keep their usual icons.
+
+QT removes each objective's markers once nobody in the party needs it. If **Logging Rope** is the last item anyone needs for **Warsong Supplies**, only the rope stays marked. If you finish at `8/8` and Mira still needs two kills, you can turn in the quest and still find her targets.
 
 Hover the badge to see party progress and highlight the visible icons for unfinished objectives. Click to keep the quest selected. The glow follows each icon as you zoom in OpenMap. If there are no matching icons, only the centered badge lights up. Blizzard and OpenMap still draw your own quest areas.
 

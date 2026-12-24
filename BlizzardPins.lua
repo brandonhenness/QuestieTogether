@@ -25,13 +25,51 @@ local function coord(n)
     return not (issecretvalue and issecretvalue(n)) and type(n) == "number" and n >= 0 and n <= 1
 end
 
-local function working(row)
+local function working(row, goals)
     local mine = row.players[1].quest
     if not mine or mine.ready or read(C_QuestLog and C_QuestLog.IsComplete, row.id) then return false end
-    for _, o in ipairs(mine.objectives) do
-        if not o.done and (not o.need or not o.have or o.have < o.need) then return true end
+    local only
+    for i, o in ipairs(mine.objectives) do
+        if goals[i] and not o.done and (not o.need or not o.have or o.have < o.need) then
+            if only then return true end
+            only = i
+        end
     end
-    return false
+    return only ~= nil, only
+end
+
+-- GetQuestsOnMap identifies the quest, not the objective. When a slot
+-- closes, keep only camps known to belong to another unfinished slot.
+-- The next map read supplies fresh positions even without QuestieDB.
+local function updateGoals(entry, goals)
+    local previous = entry.goals
+    entry.goals = goals
+    if not previous then return end
+    local retired
+    for i, old in pairs(previous) do
+        local goal = goals[i]
+        if not goal or old.kind ~= goal.kind or old.need ~= goal.need then
+            retired = retired or {}
+            retired[i] = true
+        end
+    end
+    if retired then
+        entry.points = nil
+        for _, sites in pairs(entry.saved) do
+            for _, site in ipairs(sites) do
+                -- The map can lag a log update. Don't reassign the old
+                -- position to the remaining objective before the pin moves.
+                if not site.index or retired[site.index] then
+                    site.currentOnly = true
+                    entry.recheck = true
+                end
+            end
+        end
+    else
+        for i in pairs(goals) do
+            if not previous[i] then entry.points = nil end
+        end
+    end
 end
 
 -- Keep distinct objective sites as the native badge moves. Small coordinate
@@ -40,25 +78,52 @@ local function nearby(a, x, y)
     return math.abs(a.x - x) < .018 and math.abs(a.y - y) < .027
 end
 
-local function noteNative(native, id, mapID, x, y, complete, displayOnly)
+local function noteNative(native, id, mapID, x, y, complete, pin)
     if not id or not mapID then return end
     local entry = entries[id]
-    local sites = native[mapID] or {active = {}}
+    local sites = native[mapID] or {active = {}, current = {}}
     native[mapID] = sites
     local active = entry and entry.mine and not complete
     if active then sites.active[id] = true end
     if not coord(x) or not coord(y) then return end
-    sites[#sites + 1] = {x = x, y = y, id = id}
-    if not active or displayOnly then return end
+    sites[#sites + 1] = {x = x, y = y, id = id, active = active, pin = pin}
+    if not active then return end
     local saved = entry.saved[mapID] or {}
     entry.saved[mapID] = saved
     for _, site in ipairs(saved) do
         if nearby(site, x, y) then
             site.x, site.y = x, y
+            sites.current[site] = true
             return
         end
     end
-    if #saved < 32 then saved[#saved + 1] = {x = x, y = y} end
+    if #saved < 32 then
+        local site = {x = x, y = y, index = entry.only}
+        saved[#saved + 1] = site
+        sites.current[site] = true
+    end
+end
+
+local function prune(entry, native)
+    for zone, saved in pairs(entry.saved) do
+        local sites = native[zone]
+        for i = #saved, 1, -1 do
+            local site = saved[i]
+            if sites and sites.current[site] then
+                site.last = entry.only
+            else
+                -- A delayed map move can leave an old site under a new
+                -- count. Only commit that last slot if it stayed here
+                -- through our hand-in and a teammate still needs it.
+                if not entry.mine and site.last and entry.goals[site.last] then
+                    site.index, site.currentOnly = site.last, nil
+                end
+                site.last = nil
+                if site.currentOnly and not entry.recheck then table.remove(saved, i) end
+            end
+        end
+        if not saved[1] then entry.saved[zone] = nil end
+    end
 end
 
 local function remember(mapID, native)
@@ -73,23 +138,38 @@ local function remember(mapID, native)
 end
 
 local empty = {}
--- Let a personal objective or hand-in own its spot. When the game moves
--- the pin away, the original objective can reappear at its exact location.
-local function covered(sites, id, pos)
-    if not sites then return false end
-    local located
+-- Paint our own button over a shared in-progress pin. Leave the original
+-- alone so the game can move it, change it to a turn-in or recycle it.
+local function placement(sites, entry, pos)
+    if pos.currentOnly and not (sites and sites.current[pos]) then return end
+    if not sites then return pos end
+    local located, occupied, overlay
     for _, other in ipairs(sites) do
-        if other.id == id then
-            if nearby(other, pos.x, pos.y) then return true end
+        if other.id == entry.id then
+            if nearby(other, pos.x, pos.y) then
+                if not (entry.shared and other.active) then return end
+                occupied = true
+                if other.pin then overlay = other end
+            elseif other.display and nearby(other.display, pos.x, pos.y) then
+                return
+            end
             located = true
-        elseif math.abs(other.x - pos.x) < .001 and math.abs(other.y - pos.y) < .001 then
-            return true
         end
     end
-    return sites.active[id] and not located
+    if occupied and sites.enumerated and not overlay then return end
+    if sites.active[entry.id] and not located then return end
+    if overlay then pos = overlay.display or overlay end
+    for _, other in ipairs(sites) do
+        local point = other.display or other
+        if other.id ~= entry.id and math.abs(point.x - pos.x) < .001 and math.abs(point.y - pos.y) < .001 then
+            return
+        end
+    end
+    return pos, overlay and overlay.pin
 end
 
--- Only the first known location on each map is needed for a missing badge.
+-- Keep one fallback per map. An indexed spawn can also confirm that an
+-- older camp still has work, even if the current pin is somewhere else.
 local function locations(entry)
     local now = GetTime()
     if entry.points and now < entry.expires then return entry.points end
@@ -99,12 +179,21 @@ local function locations(entry)
         if goal then
             local list = read(ns.PartyPins.Locations, ns.PartyPins, entry.id, index, goal)
             for _, p in ipairs(list or {}) do
-                if p.map and not points[p.map] and coord(p[1] / 100) and coord(p[2] / 100) then
-                    points[p.map] = {x = p[1] / 100, y = p[2] / 100}
+                local x, y = p[1] / 100, p[2] / 100
+                if p.map and coord(x) and coord(y) then
+                    points[p.map] = points[p.map] or {x = x, y = y}
+                    if entry.recheck then
+                        for _, site in ipairs(entry.saved[p.map] or empty) do
+                            if site.currentOnly and nearby(site, x, y) then
+                                site.index, site.currentOnly = index, nil
+                            end
+                        end
+                    end
                 end
             end
         end
     end
+    entry.recheck = nil
     entry.points, entry.expires = points, now + (next(points) and 15 or 5)
     return points
 end
@@ -203,8 +292,6 @@ local function acquire(s, canvas, x, y, key)
             b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             b:SetScript("OnClick", click)
         end
-        -- Above Questie's overlapping objective art, below its finishers.
-        b:SetFrameLevel(math.max(2021, canvas:GetFrameLevel() + 3))
     end
     b:SetScript("OnEnter", enter)
     b:SetScript("OnLeave", leave)
@@ -260,18 +347,45 @@ local function pinPosition(pin)
     end
 end
 
+-- Blizzard can spread overlapping pins apart. Follow the displayed
+-- position, but remember only the underlying objective, never a waypoint.
+local function matchPin(native, mapID, pin)
+    local id = read(pin.GetQuestID, pin) or pin.questID
+    local x, y = pinPosition(pin)
+    local sites = native[mapID]
+    if not (sites and sites.active[id]) then
+        return noteNative(native, id, mapID, x, y, true, pin)
+    end
+    local progress = POIButtonUtil and POIButtonUtil.Style and POIButtonUtil.Style.QuestInProgress
+    local style = read(pin.GetStyle, pin)
+    local match, distance
+    if not progress or not style or style == progress then
+        for _, site in ipairs(sites) do
+            if site.id == id and site.active and not site.pin
+                and (not x or nearby(site, x, y) or (progress and style == progress)) then
+                local d = x and ((site.x - x)^2 + (site.y - y)^2) or 0
+                if not distance or d < distance then match, distance = site, d end
+            end
+        end
+    end
+    if match then
+        match.pin = pin
+        if x then match.display = {x = x, y = y} end
+    else
+        noteNative(native, id, mapID, x, y, true, pin)
+    end
+end
+
 local function paint(map, mapID, native)
     local canvas = map.GetCanvas and map:GetCanvas()
     if not (canvas and mapID) then clear() return end
     local s, zoneOnly = stitched()
     if s and s.WorldPinsHidden and s.WorldPinsHidden("quests") then clear() return end
     if map.EnumeratePinsByTemplate then
+        if native[mapID] then native[mapID].enumerated = true end
         for pin in map:EnumeratePinsByTemplate("QuestPinTemplate") do
             if not pin.IsShown or pin:IsShown() then
-                -- A displayed waypoint can differ from the quest site.
-                -- Use it for overlap checks only.
-                local x, y = pinPosition(pin)
-                noteNative(native, read(pin.GetQuestID, pin) or pin.questID, mapID, x, y, nil, true)
+                matchPin(native, mapID, pin)
             end
         end
     end
@@ -287,7 +401,7 @@ local function paint(map, mapID, native)
                         x, y = (pin.u - left) / (right - left), (pin.v - top) / (bottom - top)
                     end
                 end
-                noteNative(native, d.id, d.map, x, y, d.complete)
+                noteNative(native, d.id, d.map, x, y, d.complete, pin)
             end
         end
     end
@@ -297,9 +411,10 @@ local function paint(map, mapID, native)
     local keep = {}
     local function show(entry, zone, pos, slot)
         if (not s or zoneOnly) and zone ~= mapID then return end
-        local prefix = entry.id .. ":" .. zone
-        if covered(native[zone], entry.id, pos) then return end
-        local key = prefix .. ":" .. slot
+        local pin
+        pos, pin = placement(native[zone], entry, pos)
+        if not pos then return end
+        local key = entry.id .. ":" .. zone .. ":" .. slot
         local x, y = project(s, zone, pos.x, pos.y)
         if not x then return end
         local b = shown[key]
@@ -313,8 +428,19 @@ local function paint(map, mapID, native)
             b.qtgID, b.qtgMap, b.qtgX, b.qtgY = entry.id, zone, pos.x, pos.y
             shown[key] = b
         end
-        -- OpenMap owns the anchor in stitched views.
-        if not s then
+        -- A focused Blizzard pin can be above OpenMap's entire icon layer.
+        -- Only lift our button for as long as it covers that pin.
+        local base = s and stitchSet.frame and stitchSet.frame:GetFrameLevel()
+            or math.max(2021, canvas:GetFrameLevel() + 3)
+        local level = math.max(base, (pin and read(pin.GetFrameLevel, pin) or 0) + 1)
+        if not b.GetFrameLevel or b:GetFrameLevel() ~= level then b:SetFrameLevel(level) end
+        -- OpenMap owns the anchor. Its quest pins stay full size even
+        -- when the user scales down its other icons.
+        if s then
+            local scale = s.iconScale or 1
+            if pin then scale = math.max(scale, 1) end
+            if b.GetScale and b:GetScale() ~= scale then b:SetScale(scale) end
+        else
             local scale = (map.GetGlobalPinScale and map:GetGlobalPinScale() or 1)
                 / math.max(.01, map.GetCanvasScale and map:GetCanvasScale() or 1)
             local w, h = canvas:GetWidth(), canvas:GetHeight()
@@ -335,11 +461,8 @@ local function paint(map, mapID, native)
     -- over frames and leave existing badges in place during a cache refresh.
     local budget, now = 4, GetTime()
     for _, entry in pairs(entries) do
-        for zone, sites in pairs(entry.saved) do
-            for i, pos in ipairs(sites) do show(entry, zone, pos, i) end
-        end
         local here = native[mapID]
-        if (s and not zoneOnly) or (not entry.saved[mapID] and not (here and here.active[entry.id])) then
+        if entry.recheck or (s and not zoneOnly) or (not entry.saved[mapID] and not (here and here.active[entry.id])) then
             if not entry.points or now >= entry.expires then
                 if budget > 0 then
                     locations(entry)
@@ -348,10 +471,14 @@ local function paint(map, mapID, native)
                     continuePaint()
                 end
             end
-            for zone, point in pairs(entry.points or empty) do
-                local sites = native[zone]
-                if not entry.saved[zone] and not (sites and sites.active[entry.id]) then show(entry, zone, point, 1) end
-            end
+        end
+        prune(entry, native)
+        for zone, sites in pairs(entry.saved) do
+            for i, pos in ipairs(sites) do show(entry, zone, pos, i) end
+        end
+        for zone, point in pairs(entry.points or empty) do
+            local sites = native[zone]
+            if not entry.saved[zone] and not (sites and sites.active[entry.id]) then show(entry, zone, point, 1) end
         end
     end
     for key, b in pairs(shown) do if not keep[key] then remove(key, b) end end
@@ -369,17 +496,12 @@ local function refresh()
     end
     local current, native, personal = {}, {}, false
     for _, row in ipairs(ns.rows) do
-        local goals = ns.PartyPins:Goals(row, true)
+        local goals = ns.PartyPins:Goals(row)
         if next(goals) then
             local entry = entries[row.id] or {id = row.id, saved = {}}
-            for index in pairs(entry.goals or empty) do
-                if not goals[index] then entry.points = nil end
-            end
-            for index, goal in pairs(goals) do
-                local old = entry.goals and entry.goals[index]
-                if not old or old.kind ~= goal.kind or old.need ~= goal.need then entry.points = nil end
-            end
-            entry.goals, entry.mine = goals, working(row)
+            updateGoals(entry, goals)
+            entry.mine, entry.only = working(row, goals)
+            entry.shared = row.shared
             personal = personal or row.mine
             current[row.id] = entry
         end
@@ -391,7 +513,11 @@ local function refresh()
     local mapID = open and map:GetMapID()
     local here = read(C_Map and C_Map.GetBestMapForUnit, "player")
     if personal and here and here ~= mapID then remember(here, native) end
-    if not open then clear() return end
+    if not open then
+        for _, entry in pairs(entries) do prune(entry, native) end
+        clear()
+        return
+    end
     remember(mapID, native)
     paint(map, mapID, native)
 end

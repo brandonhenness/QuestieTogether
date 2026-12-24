@@ -121,21 +121,21 @@ local function visible(player, member, id)
     return not snapshot or snapshot[id] == true
 end
 
--- Store only objective identities while this group has confirmed work on
--- the quest. Ready holders can lose their objective rows before hand-in.
-local history, session = {}, nil
+-- Keep the last local holder eligible when others hand in, but never carry
+-- objective slots forward from an older report.
+local shared, session = {}, nil
 
 local function unfinished(obj)
-    return not obj.retained and not obj.done and (not obj.need or (obj.have and obj.have < obj.need))
+    return not obj.done and (not obj.need or (obj.have and obj.have < obj.need))
 end
 
--- Both marker layers use the same quest lifetime. A full counter can close
--- an objective even when no ready flag is available from a Questie peer.
+-- Both marker layers show just the objectives someone still needs. A full
+-- counter closes a slot even without a ready flag from a Questie peer.
 -- Unknown membership alone cannot open a quest or keep it alive.
-function Pins:Goals(row, unfinishedOnly)
+function Pins:Goals(row)
     if not row or not ns.active or ns.preview then return {} end
-    local prior = session == ns.session and history[row.id]
-    if row.mine and not row.shared and not (prior and prior.shared) then return {} end
+    local prior = session == ns.session and shared[row.id]
+    if row.mine and not row.shared and not prior then return {} end
     local slots, conflicts, work = {}, {}, {}
     local teammate
     for i, player in ipairs(row.players) do
@@ -161,18 +161,9 @@ function Pins:Goals(row, unfinishedOnly)
     end
     -- Preserve the last local holder after the others turn in. A hidden
     -- remote report still in the party log must not bypass visibility.
-    if not teammate and (row.shared or not (row.mine and prior and prior.shared)) then return {} end
-    for index in pairs(conflicts) do slots[index], work[index] = nil, nil end
-    -- Highlight only confirmed remaining work. Completed and retained
-    -- slots still belong to the full set used by Questie's icon layer.
-    if unfinishedOnly then return work end
-    if not next(work) then return {} end
-    if prior and not next(conflicts) then
-        for index, old in pairs(prior.slots) do
-            if not slots[index] then slots[index] = old end
-        end
-    end
-    return slots
+    if not teammate and (row.shared or not (row.mine and prior)) then return {} end
+    for index in pairs(conflicts) do work[index] = nil end
+    return work
 end
 
 -- Record sharing even if the Questie icon theme is off. Both layers may
@@ -183,16 +174,12 @@ local function remember()
         for _, row in ipairs(ns.rows) do
             local slots = Pins:Goals(row)
             if next(slots) then
-                local saved = {shared = row.mine, slots = {}, last = 0}
-                for i, goal in pairs(slots) do
-                    saved.slots[i] = {kind = goal.kind, need = goal.need, retained = true}
-                    saved.last = math.max(saved.last, i)
-                end
-                current[row.id], goals[row.id] = saved, slots
+                if row.mine then current[row.id] = true end
+                goals[row.id] = slots
             end
         end
     end
-    history, session = current, ns.session
+    shared, session = current, ns.session
     return goals
 end
 
@@ -816,37 +803,35 @@ function Pins:Refresh(audit)
     observe()
     local char = Questie.db.char or {}
     local objectives = char.TrackerHiddenObjectives or {}
-    local current, list, completed, changed = {}, {}, {}, false
+    local current, list, changed = {}, {}, false
     for _, row in ipairs(ns.rows) do
         local slots = goals[row.id]
         if slots and allowed(profile, char, row.id) then
             local mine = row.players[1].quest
-            for i = 1, history[row.id].last do
+            -- Unfinished slots can be sparse. Keep their original indices
+            -- and quest-log order when applying the party icon limit.
+            for i = 1, #row.objectives do
                 local goal = not objectives[row.id .. " " .. i] and slots[i]
                 if goal then
                     local old = active[row.id] and active[row.id][i]
                     local localGoal = mine and not mine.ready and mine.objectives[i]
                     local personal = localGoal and unfinished(localGoal) or false
-                    local done = not unfinished(goal)
                     if not old or old.kind ~= goal.kind or old.need ~= goal.need then
                         old = {id = row.id, index = i, need = goal.need, kind = goal.kind, pins = {}}
                         changed = true
-                    elseif old.personal ~= personal or old.done ~= done or old.mine ~= row.mine then
+                    elseif old.personal ~= personal or old.mine ~= row.mine then
                         -- Questie may have just retired its markers, without
                         -- any change to the identity of our objective.
                         changed, audit = true, true
                     end
-                    old.personal, old.done, old.mine = personal, done, row.mine
+                    old.personal, old.mine = personal, row.mine
                     current[row.id] = current[row.id] or {}
                     current[row.id][i] = old
-                    local target = done and completed or list
-                    target[#target + 1] = old
+                    list[#list + 1] = old
                 end
             end
         end
     end
-    -- Spend a tight marker budget on unfinished objectives first.
-    for _, entry in ipairs(completed) do list[#list + 1] = entry end
     for _, entry in ipairs(ordered) do
         if not current[entry.id] or current[entry.id][entry.index] ~= entry then
             release(entry)

@@ -308,7 +308,7 @@ local function check(frames)
         if not pin.miniMapIcon then pin:SetPoint("CENTER", worldMap) end
         pin:Show()
     end
-    local goals = ns.PartyPins:Goals(ns.byID[quest.Id], true)
+    local goals = ns.PartyPins:Goals(ns.byID[quest.Id])
     local icons = ns.PartyPins:WorldIcons(quest.Id, 1413, goals)
     ns.PartyFocus:MapHighlight(quest.Id, 1413, goals)
     checkMinis(frames)

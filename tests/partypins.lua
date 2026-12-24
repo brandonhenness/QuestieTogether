@@ -478,8 +478,8 @@ tick()
 markers(6, 0)
 profile.enableMiniMapIcons, profile.partyObjectiveFilterDistance, modules.QuestieLib = true, nil, nil
 
--- A quest with two different objectives stays mapped as a unit. A native
--- kill marker can disappear while the only remaining work is collecting.
+-- A native kill marker disappears while the only remaining work is
+-- collecting. QT must not restore a kill that everyone has finished.
 local function errands(kills, drops)
     return {title = "Errands", objectives = {
         {kind = "monster", have = kills, need = 3, done = kills >= 3},
@@ -496,29 +496,26 @@ assert(count(11, 1) == 2 and count(11, 2) == 2)
 personal.data, radar.data = nil, nil
 me.quests[11], ally.quests[11] = {ready = true, objectives = {}}, errands(3, 1)
 refresh()
-assert(#ns.PartyPins:Frames(11) == 4, "an objective vanished before the party was done")
+assert(count(11, 1) == 0 and count(11, 2) == 2, "a finished kill returned when Questie removed its marker")
 profile.partyIconLimit = 1
 audit()
 assert(count(11, 1) == 0 and count(11, 2) == 2, "completed objectives crowded out outstanding work")
 profile.partyIconLimit = 500
 me.quests, me.turnedIn = {}, {[11] = true}
 refresh()
-assert(not ns.byID[11].mine and count(11) == 4, "local hand-in dropped the party objectives")
+assert(not ns.byID[11].mine and count(11) == 2 and count(11, 2) == 2, "local hand-in changed the remaining target")
 ally.quests[11] = errands(3, 2)
 refresh()
 assert(count(11) == 0, "a missing unrelated log held a completed quest open")
 
--- A shortened report can lose a completed slot while another still needs
--- credit. Preserve its identity without making up progress or renumbering.
+-- A shortened report must not revive a completed slot.
 ally.quests[11] = errands(1, 2)
 refresh()
-assert(count(11) == 4)
+assert(count(11, 1) == 2 and count(11, 2) == 0)
 ally.quests[11].objectives[2] = nil
 refresh()
 local goals = ns.PartyPins:Goals(ns.byID[11])
-assert(goals[2].retained and goals[2].kind == "item" and not goals[2].have and count(11, 2) == 2)
-local remaining = ns.PartyPins:Goals(ns.byID[11], true)
-assert(remaining[1] and not remaining[2], "A retained objective is not an active target")
+assert(goals[1] and not goals[2] and count(11, 2) == 0)
 ally.quests[11].ready = true
 refresh()
 assert(not next(ns.PartyPins:Goals(ns.byID[11])) and count(11) == 0)
@@ -533,7 +530,7 @@ assert(count(11) == 0, "unknown credit alone held markers open")
 -- switch off. No texture lookup or draw, even when one player hands in.
 me.turnedIn, third.complete = nil, true
 profile.enabled, profile.iconTheme, ns.settings.partyPins, Questie.usedIcons = false, "blizzard", false, nil
-me.quests, ally.quests = {[11] = errands(0, 2)}, {[11] = errands(1, 2)}
+me.quests, ally.quests = {[11] = errands(0, 2)}, {[11] = errands(1, 1)}
 refresh()
 goals = ns.PartyPins:Goals(ns.byID[11])
 local points = ns.PartyPins:Locations(11, 2, goals[2])
@@ -544,10 +541,11 @@ assert(ns.PartyPins:Locations(11, 2, goals[2])[1][1] == 40)
 assert(#ns.PartyPins:Locations(11, 2, goals[1]) == 0)
 ally.quests, ally.turnedIn = {}, {[11] = true}
 refresh()
-assert(not ns.byID[11].shared and ns.PartyPins:Goals(ns.byID[11])[2] and count(11) == 0)
+goals = ns.PartyPins:Goals(ns.byID[11])
+assert(not ns.byID[11].shared and goals[1] and not goals[2] and count(11) == 0)
 profile.enabled, profile.iconTheme, ns.settings.partyPins, Questie.usedIcons = true, "questie", true, {"sword"}
 refresh()
-assert(count(11) == 4, "the last local holder lost a previously shared quest")
+assert(count(11) == 2 and count(11, 1) == 2, "the last local holder should see only their unfinished objective")
 ns.session = {}
 refresh()
 assert(count(11) == 0, "a historical turn-in made a personal quest into a party quest")
@@ -559,6 +557,36 @@ ally.status, ally.quests[11].source, visibility.Kai = "questie", "questie", {[11
 refresh()
 assert(count(11) == 0, "a hidden report retained the quest")
 ally.status, visibility.Kai, me.quests = "live", nil, {}
+
+-- Four same-kind objectives at separate stops. Keep the rope for the
+-- lagging teammate, then clear it without waiting for a quest hand-in.
+do
+    fixture(15, def("item", {[3] = {{10, 25}}}), def("item", {[3] = {{30, 25}}}),
+        def("item", {[3] = {{50, 25}}}), def("item", {[3] = {{70, 25}}}))
+    local function supplies(a, rope, c, d)
+        local q = {title = "Supplies", objectives = {}}
+        for i, have in ipairs({a, rope, c, d}) do
+            q.objectives[i] = {kind = "item", have = have, need = 1}
+        end
+        return q
+    end
+    me.quests, ally.quests = {[15] = supplies(0, 0, 0, 0)}, {[15] = supplies(1, 0, 1, 1)}
+    refresh()
+    assert(count(15) == 8)
+    local before = draws
+    me.quests[15] = supplies(1, 1, 1, 1)
+    refresh(true)
+    assert(count(15) == 2 and count(15, 2) == 2, "completed stops lingered until the next icon audit")
+    drain()
+    audit()
+    assert(draws == before and count(15) == 2 and count(15, 2) == 2 and ordered(15)[1].x == 30)
+    ally.quests[15].objectives[2].done = true
+    refresh()
+    assert(count(15) == 0)
+    me.quests[15] = supplies(1, 1, 1, 0)
+    refresh()
+    assert(count(15) == 2 and count(15, 4) == 2, "losing one item should reopen just its own slot")
+end
 
 -- Restore precisely the sites Questie took away, even when it keeps part
 -- of the same objective mapped. Ignore unseen locations and invalid targets.

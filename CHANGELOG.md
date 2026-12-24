@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.44 · Unreleased
+
+- Shared objectives now show the two-person badge over the three dots on the world map and in OpenMap. Click any badge to highlight the remaining locations for that quest. Turn-ins keep their own icon.
+- Party badges and extra map and minimap icons clear as the party finishes each objective. When only Logging Rope remains in Warsong Supplies, the other supplies no longer stay marked.
+
 ## 0.1.0-beta.43 · December 22, 2026
 
 - Catch-up tooltips now count earlier quests and show known follow-ups beyond the last step your party holds. Hold **Shift** to reveal the earlier quests with their original step numbers.

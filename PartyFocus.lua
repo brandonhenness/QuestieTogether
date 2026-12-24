@@ -59,7 +59,7 @@ local function highlight()
     local target = hovered or badge
     local icons = id and not preview and iconsFor(id, target ~= nil) or {}
     if target then
-        local goals = target.goals or ns.PartyPins:Goals(ns.byID[target.id], true)
+        local goals = target.goals or ns.PartyPins:Goals(ns.byID[target.id])
         for icon, data in pairs(ns.PartyPins:WorldIcons(target.id, target.zone, goals)) do
             icons[icon] = data
         end

@@ -68,8 +68,8 @@ local options = {
     {"completionChecks", "Show Checks and Question Marks",
         "Under the sword or bag, a green check means the player finished that objective. A light gray ? means progress is unknown. Each player keeps a full slot.\n\nTurn this off to use thin lines for completed objectives and missing quests, and thick gray lines for unknown progress."},
     {"partyPins", "Show Extra Party Quest Icons",
-        "Fill in missing markers until everyone on the quest finishes it. Turning this off removes only Questie Together's additions.\n\n" ..
-        "Blue party badges follow WoW's Quest Objectives setting. Hover a badge to highlight matching world map icons. If none are visible, only the badge lights up.\n\n" ..
+        "Show markers for objectives you or a teammate still need. Turning this off removes only Questie Together's additions.\n\n" ..
+        "With WoW's Quest Objectives on, blue party badges replace the three dots on shared quests. Hover a badge to highlight matching world map icons. Click to keep them highlighted. If none are visible, only the badge lights up.\n\n" ..
         "Questie's map settings control the Questie, pfQuest or Custom icons. Enable Minimap Icons shows nearby party targets even with world map icons off. You can use either layer or both."},
     {"objectIcons", "Show Quest Object Icons",
         "Show a gold gear above a quest object you still need. WoW selects one nearby object at a time.\n\n" ..

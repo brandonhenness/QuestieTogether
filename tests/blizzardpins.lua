@@ -1,7 +1,7 @@
 -- Exercise the Blizzard layer independently of Questie's icon renderer.
 -- Native quest pins and objective settings belong to the game.
 local now, timers, writes = 0, {}, 0
-local mapID, open, poi = 1413, true, "1"
+local zone, mapID, open, poi = 1413, 1413, true, "1"
 local width, height, zoom = 1000, 600, 1
 local tracked, focused, objectiveX, sources = nil, nil, .32, true
 local turnX, turnY = .78, .14
@@ -67,10 +67,12 @@ end
 C_SuperTrack = {GetSuperTrackedQuestID = function() return tracked end, SetSuperTrackedQuestID = forbidden}
 C_Map = {GetBestMapForUnit = function(unit) assert(unit == "player"); return 1413 end}
 
-local hostX, hostY
+local hostX, hostY, hostStyle, hideHost, otherPOI
+POIButtonUtil = {Style = {QuestInProgress = 1, Waypoint = 2, QuestComplete = 3}}
 local native = readOnly({questID = id, GetQuestID = function() return id end,
     GetPosition = function() return hostX, hostY end,
-    IsShown = function() return true end, Show = forbidden, Hide = forbidden, SetPoint = forbidden})
+    GetStyle = function() return hostStyle end, GetFrameLevel = function() return 2500 end,
+    IsShown = function() return not hideHost end, Show = forbidden, Hide = forbidden, SetPoint = forbidden})
 local canvas = readOnly({GetWidth = function() return width end, GetHeight = function() return height end,
     GetSize = function() return width, height end, GetEffectiveScale = function() return zoom end,
     GetFrameLevel = function() return 2000 end, IsShown = function() return open end})
@@ -82,7 +84,7 @@ WorldMapFrame = readOnly({
     ScrollContainer = {Child = canvas}, HookScript = noop, AcquirePin = forbidden, RemovePin = forbidden,
     EnumeratePinsByTemplate = function(_, template)
         assert(template == "QuestPinTemplate")
-        local show = mapID == 1413 and (me.quests[id] or hostX) and poi == "1"
+        local show = mapID == zone and (me.quests[id] or hostX) and poi == "1"
         return function() if show then show = false; return native end end
     end,
 })
@@ -90,10 +92,10 @@ C_QuestLog = {SetMapForQuestPOIs = forbidden, AddQuestWatch = forbidden, RemoveQ
 function C_QuestLog.IsComplete(questID) return me.quests[questID] and me.quests[questID].ready end
 function C_QuestLog.GetQuestsOnMap(map)
     local q = me.quests[id]
-    if map ~= 1413 or not q then return {} end
+    if map ~= zone or not q then return {} end
     -- The quest's POI moves to its finisher when the local player is ready.
-    return {{questID = id, mapID = map, inProgress = not q.ready, numObjectives = 1,
-        x = q.ready and turnX or objectiveX, y = q.ready and turnY or .53}}
+    return {{questID = id, mapID = map, inProgress = not q.ready, numObjectives = #q.objectives,
+        x = q.ready and turnX or objectiveX, y = q.ready and turnY or .53}, otherPOI}
 end
 
 local buttons, widget = {}, {}
@@ -111,6 +113,7 @@ end
 function widget:EnableMouse(on) self.mouse = on end
 function widget:SetPoint(_, parent, _, x, y) self.anchor, self.dx, self.dy = parent, x, y end
 function widget:SetScale(scale) self.scale = scale end
+function widget:GetScale() return self.scale or 1 end
 function widget:SetSize(w, h) self.w, self.h = w, h end
 function widget:SetTexture(texture) self.texture = texture end
 function widget:SetVertexColor(r, g, b, alpha) self.r, self.g, self.b, self.alpha = r, g, b, alpha end
@@ -137,6 +140,7 @@ for _, name in ipairs({"SetAllPoints", "ClearAllPoints", "SetAlpha", "SetFrameLe
     widget[name] = noop
 end
 function widget:SetFrameLevel(level) self.level = level end
+function widget:GetFrameLevel() return self.level end
 GameTooltip = {}
 function GameTooltip:SetOwner(owner) self.owner, self.lines = owner, {} end
 function GameTooltip:GetOwner() return self.owner end
@@ -163,7 +167,7 @@ local function positioned(f, x, y)
     return f.anchor == canvas and math.abs(f.dx * scale / width - x) < .0001
         and math.abs(-f.dy * scale / height - y) < .0001
 end
-local function check(x, y, tickOnly)
+local function refresh(tickOnly)
     if not tickOnly then
         ns.rows, ns.byID = ns.Goals.Build(ns.members, {Parents = function() return {} end}, "shared")
         ns.PartyPins:Refresh()
@@ -175,10 +179,13 @@ local function check(x, y, tickOnly)
     drain()
     assert(not pins.lastError, pins.lastError)
     assert(writes == 0, "Native pins, watches and CVars must remain untouched")
+end
+local function check(x, y, tickOnly)
+    refresh(tickOnly)
     local found
     for _, b in ipairs(buttons) do
         if b:IsShown() then
-            assert(not found and b.qtgID == id and b.qtgMap == 1413, "Duplicate or stale Blizzard pin")
+            assert(not found and b.qtgID == id and b.qtgMap == zone, "Duplicate or stale Blizzard pin")
             found = b
         end
     end
@@ -194,11 +201,38 @@ local function check(x, y, tickOnly)
     return found
 end
 
-check() -- The game already shows the personal objective.
+-- One party button covers the three dots. Blizzard keeps ownership of
+-- the frame, including its position adjustments and waypoint styles.
+ally.quests[id] = nil
+check() -- An ordinary personal objective.
+ally.quests[id] = quest(1)
+local b = check(.32, .53)
+art(b, false)
+assert(b.level > native:GetFrameLevel())
+hostStyle, hostX, hostY = 1, .327, .525
+b = check(hostX, hostY, true)
+b.scripts.OnEnter(b)
+assert(GameTooltip.owner == b and table.concat(GameTooltip.lines, " "):find("Mira"))
+b.scripts.OnLeave(b)
+otherPOI = {questID = id + 1, mapID = zone, inProgress = false, x = hostX, y = hostY}
+check(nil, nil, true) -- Never cover another quest's turn-in.
+otherPOI = nil
+ally.quests[id] = nil
+check() -- Return the spot to Blizzard when the quest stops being shared.
+ally.quests[id] = quest(1)
+check(hostX, hostY)
+hostStyle = 2
+check(nil, nil, true)
+hostStyle = 3
+check(nil, nil, true)
+hideHost, hostStyle = true, 1
+check(nil, nil, true)
+hideHost, hostX, hostY, hostStyle = false, nil, nil, nil
 objectiveX = .31
-check(nil, nil, true) -- Update the remembered position without a progress event.
+check(.31, .53, true) -- Update the remembered position without a progress event.
 me.quests[id] = quest(5)
-local b = check(.31, .53) -- The turn-in is elsewhere.
+b = check(.31, .53) -- The turn-in is elsewhere.
+assert(b.level == 2021)
 assert(b.clicks == "LeftButtonUp,RightButtonUp")
 art(b, false)
 local click = b.scripts.OnClick
@@ -305,31 +339,44 @@ ns.preview = false
 check(.25, .45)
 assert(pins:Status():find("1 added by QT"))
 
--- A second camp is a separate site, even within one zone. While the
--- personal marker covers the new camp the first stays for the party.
+-- Two camps for one unfinished objective. Clicking the newly covered
+-- Blizzard marker focuses both locations, just like the first badge.
 me.quests[id], objectiveX = quest(1), .31
-check()
+check(.31, .53)
 objectiveX = .67
-check(.31, .53, true)
-me.quests[id] = quest(5)
-ns.rows, ns.byID = ns.Goals.Build(ns.members, {Parents = function() return {} end}, "shared")
-ns.PartyPins:Refresh()
-pins:Refresh()
-drain()
-local camps = {}
-for _, button in ipairs(buttons) do
-    if button:IsShown() then camps[button.qtgX] = true end
+local function camps(tickOnly)
+    refresh(tickOnly)
+    local found = {}
+    for _, button in ipairs(buttons) do
+        if button:IsShown() then
+            assert(button.qtgID == id and not found[button.qtgX])
+            found[button.qtgX] = button
+        end
+    end
+    return found
 end
-assert(camps[.31] and camps[.67] and not camps[.78] and pins:Status():find("2 added by QT"))
+local sites = camps(true)
+assert(sites[.31] and sites[.67] and pins:Status():find("2 added by QT"))
+click(sites[.67], "LeftButton")
+art(sites[.31], true)
+art(sites[.67], true)
+click(sites[.31], "LeftButton")
+art(sites[.67], false)
+me.quests[id] = quest(5)
+sites = camps()
+assert(sites[.31] and sites[.67] and not sites[.78] and pins:Status():find("2 added by QT"))
 ally.quests[id] = quest(5)
 check()
 ally.quests[id], me.quests[id] = quest(1), nil
 check(.25, .45)
 
 -- OpenMap keeps a continent visible even when another zone is under the cursor.
-local private, stitch = {pins = {}}, {artTop = 80}
+local private, stitch = {pins = {}, frame = {GetFrameLevel = function() return 107 end}}, {artTop = 80}
 local occupied
-local host = readOnly({data = readOnly({id = id, map = 1413}), IsShown = native.IsShown, Hide = forbidden})
+local hostData = {id = id, map = 1413, complete = false}
+local hostProps = {data = readOnly(hostData), IsShown = native.IsShown, Hide = forbidden,
+    GetFrameLevel = function() return 105 end}
+local host = readOnly(hostProps)
 local handIn = readOnly({data = readOnly({id = id, map = 1413, complete = true}),
     IsShown = function() return occupied end, u = .225, v = .47, Hide = forbidden})
 function stitch.IsBuilt() return true end
@@ -374,16 +421,16 @@ tracked = nil
 check(.25, .45, true)
 art(b, false)
 b:OnClick("MiddleButton")
-assert(clicks == 4 and menus == 1)
+assert(clicks == 6 and menus == 1)
 shift = true
 b:OnClick()
 shift = false
-assert(clicks == 4 and menus == 2)
+assert(clicks == 6 and menus == 2)
 b:OnClick() -- OpenMap's map and controller both omit the button name.
-assert(clicks == 5 and focused == id)
+assert(clicks == 7 and focused == id)
 art(b, true)
 b:OnClick()
-assert(clicks == 6 and not focused)
+assert(clicks == 8 and not focused)
 art(b, false)
 occupied = true
 check(nil, nil, true)
@@ -396,7 +443,7 @@ hidden = true
 check(nil, nil, true)
 assert(#private.pins == 0)
 b:OnClick()
-assert(clicks == 6 and menus == 2, "A recycled OpenMap button dispatched an action")
+assert(clicks == 8 and menus == 2, "A recycled OpenMap button dispatched an action")
 hidden, view = false, "controller"
 assert(check(.25, .45, true) == private.pins[1])
 view = "combat"
@@ -409,8 +456,15 @@ options.allQuests = true
 me.quests[id], C_Map = quest(1), nil
 check() -- The host alone supplies a matching personal marker.
 assert(#private.pins == 0)
+hostProps.u, hostProps.v, stitch.iconScale = .225, .47, .6
+b = check(.25, .45, true)
+assert(private.pins[1] == b and b.level > host:GetFrameLevel() and b:GetScale() == 1)
+art(b, true)
+hostData.complete = true
+check(nil, nil, true)
+hostProps.u, hostProps.v = nil, nil
 me.quests[id] = quest(5)
-check(.25, .45)
+assert(check(.25, .45):GetScale() == .6)
 ns.active = false
 check()
 assert(#private.pins == 0)
@@ -513,4 +567,88 @@ check(nil, nil, true)
 assert(not first.questLogHovered)
 ns.active = false
 check()
-print("Blizzard pins, native priority, OpenMap zoom, themed objective highlights and cleanup passed")
+
+-- Warsong Supplies. Three stops have been visited, and the active
+-- three-dot POI is now the rope. Its first DB spawn is in another camp.
+id, zone, mapID, open, ns.active, ns.session = 6571, 1440, 1440, true, true, {}
+local function supplies(a, b, c, rope)
+    local q = {title = "Warsong Supplies", objectives = {}}
+    for i, have in ipairs({a, b, c, rope}) do
+        q.objectives[i] = {kind = "item", have = have, need = 1, done = have == 1}
+    end
+    return q
+end
+local function supplyIcon(i)
+    local f = icon()
+    f.UiMapID, f.data.ObjectiveIndex, f.data.ObjectiveData.Index = zone, i, i
+    return f
+end
+hostIcons, extraIcons = {supplyIcon(1), supplyIcon(2), supplyIcon(3), supplyIcon(4)}, {}
+function ns.PartyPins:Locations(questID, index)
+    assert(questID == id)
+    if index == 4 then return {{40.41, 32.15, map = zone}} end
+    return {{index == 3 and 67 or 73, 53, map = zone}}
+end
+me.quests, ally.quests = {[id] = supplies(0, 0, 0, 0)}, {[id] = supplies(0, 0, 0, 0)}
+hostStyle, objectiveX = 1, .73
+check(.73, .53)
+for _, x in ipairs({.67, .79, .54}) do
+    objectiveX = x
+    sites = camps(true)
+end
+assert(sites[.73] and sites[.67] and sites[.79] and sites[.54])
+click(sites[.54], "LeftButton")
+for _, button in pairs(sites) do art(button, true) end
+for _, f in ipairs(hostIcons) do assert(f.questLogHovered) end
+me.quests[id] = supplies(1, 1, 1, 0)
+sites = camps()
+assert(sites[.73] and sites[.67] and sites[.79] and sites[.54], "Mira still needs the other supplies")
+ally.quests[id] = supplies(1, 1, 0, 0)
+sites = camps()
+assert(sites[.67] and sites[.54] and not sites[.73], "Keep the known oil camp while Mira needs oil")
+ally.quests[id] = supplies(1, 1, 1, 0)
+b = check(.54, .53)
+art(b, true)
+for i, f in ipairs(hostIcons) do
+    assert((not not f.questLogHovered) == (i == 4), "Only the rope should glow")
+end
+me.quests[id].ready, me.quests[id].objectives = true, {}
+check(.54, .53) -- Still needed by Mira after the player's turn-in becomes available.
+ally.quests[id] = supplies(1, 1, 1, 1)
+check()
+assert(not hostIcons[4].questLogHovered)
+
+-- Progress can arrive before the map moves. The old POI must not
+-- become another remembered rope camp during the intervening refresh.
+for _, together in ipairs({true, false}) do
+    ns.session, objectiveX = {}, .67
+    me.quests[id], ally.quests[id] = supplies(1, 1, 0, 0), supplies(1, 1, 0, 0)
+    check(.67, .53)
+    me.quests[id] = supplies(1, 1, 1, 0)
+    if together then ally.quests[id] = supplies(1, 1, 1, 0) end
+    refresh()
+    objectiveX, hostX, hostY = .54, .67, .53
+    check(.67, .53, true) -- The displayed pin is one redraw behind.
+    hostX, hostY = nil, nil
+    if not together then
+        sites = camps(true)
+        assert(sites[.67] and sites[.54])
+        ally.quests[id] = supplies(1, 1, 1, 0)
+    end
+    check(.54, .53)
+end
+-- The POI can also stay in the same camp as both players advance.
+ns.session, me.quests[id], ally.quests[id] = {}, supplies(1, 1, 0, 0), supplies(1, 1, 0, 0)
+check(.54, .53)
+me.quests[id], ally.quests[id] = supplies(1, 1, 1, 0), supplies(1, 1, 1, 0)
+check(.54, .53)
+me.quests[id].ready = true
+check(.54, .53)
+-- Without a live POI the fallback must move to the remaining slot too.
+ns.session, me.quests, ally.quests[id] = {}, {}, supplies(0, 0, 0, 0)
+check(.73, .53)
+ally.quests[id] = supplies(1, 1, 1, 0)
+check(.4041, .3215)
+ally.quests[id] = supplies(1, 1, 1, 1)
+check()
+print("Blizzard party badges, per-objective cleanup, OpenMap zoom and themed highlights passed")
