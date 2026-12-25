@@ -67,7 +67,7 @@ end
 C_SuperTrack = {GetSuperTrackedQuestID = function() return tracked end, SetSuperTrackedQuestID = forbidden}
 C_Map = {GetBestMapForUnit = function(unit) assert(unit == "player"); return 1413 end}
 
-local hostX, hostY, hostStyle, hideHost, otherPOI
+local hostX, hostY, hostStyle, hideHost, otherPOI, secondPin
 POIButtonUtil = {Style = {QuestInProgress = 1, Waypoint = 2, QuestComplete = 3}}
 local native = readOnly({questID = id, GetQuestID = function() return id end,
     GetPosition = function() return hostX, hostY end,
@@ -85,7 +85,11 @@ WorldMapFrame = readOnly({
     EnumeratePinsByTemplate = function(_, template)
         assert(template == "QuestPinTemplate")
         local show = mapID == zone and (me.quests[id] or hostX) and poi == "1"
-        return function() if show then show = false; return native end end
+        local extra = show and secondPin
+        return function()
+            if show then show = false; return native end
+            if extra then extra = false; return secondPin end
+        end
     end,
 })
 C_QuestLog = {SetMapForQuestPOIs = forbidden, AddQuestWatch = forbidden, RemoveQuestWatch = forbidden}
@@ -812,4 +816,69 @@ assert(sites[.52] and sites[.62])
 ally.quests[id] = nil
 sites = camps()
 assert(sites[.52] and sites[.62] and pins:CanMark(ns.byID[id]))
+
+-- Elixir of Pain (501) has Mountain Lion Blood sources in both Hillsbrad
+-- and Alterac. The visible quest pin can disagree with the zone lookup.
+do
+    id, zone, mapID, ns.session = 501, 1424, 1424, {}
+    tracked, focused, hostStyle, hostX, hostY = id, nil, 1, .49, .14
+    hostIcons, extraIcons = {}, {}
+    local function blood()
+        return {title = "Elixir of Pain", objectives = {
+            {kind = "item", label = "Mountain Lion Blood", have = 2, need = 10}}}
+    end
+    me.quests, ally.quests = {[id] = blood()}, {[id] = blood()}
+    local raw = {questID = id, mapID = 1416, x = .42, y = .76, inProgress = true}
+    local records = {raw}
+    function C_QuestLog.GetQuestsOnMap(map) return map == zone and records or {} end
+    function ns.PartyPins:Locations() return {{61, 35, map = zone}} end
+    refresh()
+    assert(ns.byID[id].objectives[1].count == "4/20" and pins:CanMark(ns.byID[id]))
+    local selected = check(hostX, hostY, true)
+    art(selected, true)
+    assert(selected.level > native:GetFrameLevel())
+    records = {}
+    art(check(hostX, hostY, true), true)
+    OpenMap, hideHost = stitchedMap, false
+    function stitch.GetPinSet() return {pins = {}} end
+    local stitched = check(hostX, hostY, true)
+    assert(stitched.qtgStitch and stitched.level > native:GetFrameLevel())
+    art(stitched, true)
+    OpenMap = nil
+    raw.mapID, raw.x, raw.y, raw.inProgress = zone, hostX, hostY, false
+    records = {raw}
+    check(hostX, hostY, true)
+    hostStyle = 3
+    check(.61, .35, true) -- Only the distant fallback. The turn-in keeps its spot.
+    hostStyle, raw.inProgress = 1, true
+    local secondStyle, secondX = 2, .50
+    secondPin = readOnly({questID = id, GetPosition = function() return secondX, hostY end,
+        Display = readOnly({GetFrameLevel = function() return 2681 end}),
+        GetStyle = function() return secondStyle end, GetFrameLevel = function() return 2680 end})
+    check(hostX, hostY, true) -- A nearby waypoint is a separate pin.
+    secondStyle = 1
+    sites = camps(true)
+    assert(sites[hostX] and sites[secondX] and sites[secondX].level > 2681)
+    art(sites[hostX], true)
+    art(sites[secondX], true)
+    records[2] = {questID = id, mapID = zone, x = secondX, y = hostY, inProgress = true}
+    sites = camps(true)
+    assert(sites[hostX] and sites[secondX], "Only remembered camps may merge nearby positions")
+    secondX = hostX
+    assert(check(hostX, hostY, true).level > 2681) -- One badge above both pins.
+    secondStyle = 2
+    check(nil, nil, true) -- Never cover a waypoint at the exact position.
+    secondPin, records, ns.session, hostStyle = nil, {}, {}, 2
+    assert(check(.61, .35).level == 2021) -- No progress pin to cover.
+    hostStyle = nil
+    check(.61, .35, true) -- A position alone cannot identify an active objective.
+    hostStyle = 1
+    check(hostX, hostY, true)
+    hideHost = true
+    check(.61, .35, true) -- Do not remember the displaced position from a live pin.
+    hideHost = false
+    check(hostX, hostY, true)
+    me.quests[id].ready, ally.quests[id].ready = true, true
+    check()
+end
 print("Blizzard party badges, per-objective cleanup, OpenMap zoom and themed highlights passed")

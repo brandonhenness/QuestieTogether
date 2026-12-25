@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-beta.46 · December 24, 2026
+
+- Party badges now follow the visible three-dot objective even when the map reports a different zone or hasn't caught up yet. This fixes missing badges on quests such as **Elixir of Pain**. Nearby objectives keep separate badges, and waypoints and turn-ins keep their own icons.
+
 ## 0.1.0-beta.45 · December 24, 2026
 
 - In the default map log and OpenMap, click the badge on the left of a party quest to focus it. Use the checkbox on the right to track a quest you've accepted. The pin now sits beside the progress line.
