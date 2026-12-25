@@ -6,6 +6,23 @@ assert(loadfile("Daylight.lua"))("QuestieTogether", ns)
 assert(not ns.Daylight:Selected())
 ns.Daylight:Hide()
 local state = {enabled = true, selected = true, queue = 0, calls = 0}
+function InCombatLockdown() return state.locked end
+local function noop() end
+function CreateFrame(kind, _, parent)
+    local f = {kind = kind, shown = true, SetSize = noop, SetPoint = noop, RegisterForClicks = noop}
+    function f:GetParent() return parent end
+    function f:SetScript(event, fn) self[event] = fn end
+    function f:CreateTexture() return {SetAllPoints = noop} end
+    function f:Show() self.shown = true end
+    function f:Hide() self.shown = false end
+    function f:IsVisible() return self.shown end
+    function f:SetAlpha(alpha) self.alpha = alpha end
+    return f
+end
+ns.BlizzardPins = {}
+function ns.BlizzardPins:StyleBadge(b, focused, row)
+    b.icon.gold, b.icon.row = focused, row
+end
 local n = {Rows = {}, Clicks = {}, Tracker = {
     built = true, Wanted = function() return state.selected end,
     Queue = function(animate, ifChanged)
@@ -23,7 +40,10 @@ function ns.PinButton:Detach(host) host.pin = nil end
 function n.Rows.Paint(f, b)
     f.block = b
     f.lines = {title = {label = {SetWidth = function(_, width) f.room = width end}}}
+    f.ring = f.ring or CreateFrame("Texture")
+    f.ring.shown = b.quest.state == "active"
 end
+function n.Rows.Dim(f, alpha) f.dim = alpha end
 function n.Rows.Free(f) f.block = nil end
 function n.Clicks.Attach(frame) frame.original = true end
 function n.Clicks.QuestTip(quest) GameTooltip.quest = quest end
@@ -138,6 +158,7 @@ local missed = {id = 12, title = "The flock", mine = true, main = {index = 1}, m
 local earlier = {id = 13, title = "Gather kindling", mine = false, players = {{state = "Not in log"}}}
 local rows = {sample, missed, earlier}
 local map = {[11] = sample, [12] = missed, [13] = earlier}
+ns.byID, ns.session = map, {}
 function ns:CatchupText(row)
     if self.settings.inline and row.retained then return "|cFFC0C0C0" .. row.chainNote .. "|r" end
     if self.settings.focus and row.catchup then return "|cFFFFFF00Required for Stolen Booty|r" end
@@ -159,6 +180,7 @@ function ns:SampleText(row)
     return self:PartyText(row, nil)
 end
 function ns:QueueLayout() state.requests = (state.requests or 0) + 1 end
+function ns:RequestRefresh() state.refreshes = (state.refreshes or 0) + 1 end
 function ns:Open(id, frame) state.opened, state.anchor = id, frame end
 function ns:ShowTooltip(_, row) state.hover = row end
 local obj = {kind = "count", index = 1, text = "Meat", have = 4, need = 6}
@@ -347,6 +369,16 @@ dui:Refresh({sample, hidden, missed, earlier}, map)
 list = build()
 assert(#list == 6 and list[2].lines[1].text:find("Preview") and list[3].qtgID == missed.id)
 assert(list[2].qtgRoom and list[3].qtgRoom and not list[5].qtgRoom)
+local synthetic = {}
+n.Rows.Paint(synthetic, list[2])
+local peerBadge = synthetic.qtgBadge
+assert(peerBadge.kind == "Button" and peerBadge.id == 11 and not peerBadge.icon.gold)
+peerBadge:OnClick("LeftButton")
+assert(ns.PartyFocus:FocusedID() == 11 and build()[2].qtgFocused)
+peerBadge:OnClick("LeftButton")
+assert(not ns.PartyFocus:FocusedID() and state.refreshes == 2)
+n.Rows.Free(synthetic)
+assert(not peerBadge.shown and not peerBadge.id and not synthetic.pin)
 assert(not difficultyID and list[2].quest.diff[2] == .75 and not list[2].quest.id)
 assert(list[2].lines[2].text == "6/6 Meat\nParty total 12/18" and list[2].lines[2].h == 28)
 assert(list[5].lines[2].obj.text == "Meat" and not state.menu.show({questID = 11}))
@@ -374,6 +406,31 @@ assert(#zones.groups[1].quests == 2 and #zones.groups[2].quests == 1)
 local pooled = {}
 n.Rows.Paint(pooled, list[4])
 assert(pooled.pin == 11 and pooled.room == options.width - n.Layout.TITLE_X - 18)
+local badge = pooled.qtgBadge
+assert(badge.shown and badge.kind == "Frame" and not badge.OnClick and badge.id == 11)
+assert(not pooled.ring.shown and not badge.icon.gold and badge.icon.row == sample)
+-- Changes to the badge alone must survive Daylight's Layout.Same check.
+local selected
+C_SuperTrack = {GetSuperTrackedQuestID = function() return selected end}
+selected = 11
+local focused = build(zones)
+assert(focused[4].qtgFocused and not list[4].qtgFocused and not focused[4].qtgBehind)
+sample.chain = {index = 1}
+local behind = build(zones)
+assert(behind[4].qtgBehind and behind[4].h == focused[4].h)
+if n.Layout.Same then
+    assert(not n.Layout.Same(list, focused) and not n.Layout.Same(focused, behind))
+    assert(n.Layout.Same(behind, build(zones)))
+end
+n.Rows.Paint(pooled, behind[4])
+assert(badge.icon.gold and pooled.qtgBadge == badge)
+n.Rows.Dim(pooled, .35)
+assert(badge.alpha == .35)
+n.Rows.Dim(pooled, 1)
+selected, sample.chain = nil, nil
+n.Rows.Paint(pooled, list[3])
+assert(not badge.shown and not pooled.ring.shown and pooled.pin == 12, "Keep Daylight's hand-in icon")
+n.Rows.Paint(pooled, list[4])
 state.narrow, ns.pins = true, {[11] = true, [missed.id] = true}
 local marked = build(zones)
 local longer = marked[4]
@@ -383,6 +440,7 @@ assert(longer.h == list[4].h + 17 and not list[4].qtgPinned)
 state.narrow, ns.pins = false, {}
 n.Rows.Paint(pooled, list[6])
 assert(not pooled.pin and not list[6].qtgPinned, "A personal quest inherited a party control")
+assert(not badge.shown and pooled.ring.shown and not badge.id)
 options.folds[header.id] = true
 list = build(zones)
 assert(#list == 4 and list[2].folded and list[3].key == "zone:Woods" and list[4].quest == solo)
@@ -454,10 +512,45 @@ assert(list[2].count == "3" and list[3].quest == q and list[5].qtgID == earlier.
 sample.order, earlier.order, missed.order = 1, 2, 3
 list = build(zones)
 assert(list[3].quest == q and list[3].item and list[4].qtgID == earlier.id and list[5].quest == ready)
-n.Rows.Paint(pooled, list[4])
-assert(pooled.pin == 13)
-n.Rows.Free(pooled)
-assert(not pooled.pin)
+n.Rows.Paint(synthetic, list[4])
+assert(synthetic.pin == 13 and peerBadge.shown and peerBadge.id == 13)
+local toggle = ns.PartyFocus.Toggle
+function ns.PartyFocus:Toggle(row, fromMap)
+    assert(row == earlier and fromMap == false)
+    state.toggled = true
+end
+peerBadge:OnEnter()
+assert(state.hover == earlier)
+peerBadge:OnClick("LeftButton")
+assert(state.toggled)
+peerBadge:OnClick("RightButton")
+assert(state.opened == 13 and state.anchor == synthetic)
+state.toggled, state.opened, state.locked = nil, nil, true
+peerBadge:OnClick("LeftButton")
+peerBadge:OnClick("RightButton")
+state.locked = false
+peerBadge:OnMouseDown()
+ns.session = {}
+peerBadge:OnClick("RightButton")
+n.Rows.Paint(synthetic, list[4])
+assert(not synthetic.pin and not peerBadge.id, "Host repaint reattached an old session's controls")
+dui:Refresh({sample, missed, earlier}, map)
+n.Rows.Paint(synthetic, list[4])
+peerBadge:OnClick("LeftButton")
+assert(not state.toggled and not state.opened and not synthetic.pin, "A prior party's layout was reused")
+list = build(zones)
+n.Rows.Paint(synthetic, list[4])
+assert(peerBadge.id == 13 and peerBadge.session == ns.session and synthetic.pin == 13)
+peerBadge:OnMouseDown()
+ns.session = {}
+dui:Refresh({sample, missed, earlier}, map)
+list = build(zones)
+n.Rows.Paint(synthetic, list[4])
+peerBadge:OnClick("LeftButton")
+assert(not state.toggled, "Releasing the mouse toggled a new party's goal")
+n.Rows.Free(synthetic)
+assert(not synthetic.pin and not peerBadge.shown)
+ns.PartyFocus.Toggle = toggle
 n.Rows.Paint(pooled, list[5])
 assert(pooled.pin == 12)
 options.frozen = {[11] = 1, [12] = 2, [15] = 3}

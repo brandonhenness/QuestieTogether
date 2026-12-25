@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-beta.47 · December 24, 2026
+
+- In **Party quests** on the default map and OpenMap, left-click a quest you've accepted to see WoW's normal objectives, description and rewards. Right-click for party actions. Quests only your teammates have still open the party menu with either button.
+- Party menus in the map quest log now open at the cursor and stay in place as you scroll, including in DaylightUI's journal.
+- DaylightUI's tracker and journal now show blue and gold party badges with **»** when you're catching up. Hover a party badge on the map to find the matching journal entry.
+- DaylightUI's **Party quests** summary now shows progress, a tracking checkbox for accepted quests and Spoken controls for voiced quests. Left-click an accepted title for details or right-click for party actions. Each zone keeps its own entries and menus.
+- Fixed missing pins when DaylightUI reuses an earlier quest list. A party change clears stale controls, and clicking a teammate's entry during a reorder no longer opens the wrong quest.
+- Use `/qtg status` with a quest ID to check its pin, tracker filters and map markers. Pinning a quest leaves your watch list unchanged.
+
 ## 0.1.0-beta.46 · December 24, 2026
 
 - Party badges now follow the visible three-dot objective even when the map reports a different zone or hasn't caught up yet. This fixes missing badges on quests such as **Elixir of Pain**. Nearby objectives keep separate badges, and waypoints and turn-ins keep their own icons.

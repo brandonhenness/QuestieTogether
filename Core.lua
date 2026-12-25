@@ -355,7 +355,7 @@ local function trackerVersions()
     local metadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
     if not metadata then return end
     local versions = {}
-    for _, addon in ipairs({"QuestieTogether", "Questie", "ForeverQuestTint"}) do
+    for _, addon in ipairs({"QuestieTogether", "Questie", "ForeverQuestTint", "DaylightUI"}) do
         local ok, version = pcall(metadata, addon, "Version")
         if ok and not (issecretvalue and issecretvalue(version)) and type(version) == "string" and version ~= "" then
             versions[#versions + 1] = addon .. " " .. version
@@ -371,12 +371,20 @@ function ns:Status(id)
         if not row then return self:Print("Quest " .. id .. " is missing from the current party data.") end
         local area = self.PartyLocation.zone
         self:Print(row.title .. " (" .. id .. ")  ·  " .. row.holders .. " on quest"
+            .. (self.PartyFocus:IsPinned(id) and "  ·  Pinned" or "  ·  Not pinned")
             .. (area and ("  ·  Area " .. area) or "")
             .. (row.entranceQuest and "  ·  Dungeon entrance" or ""))
         local detail = self.Priority:Describe(row)
         if detail then self:Print(detail) end
         for _, player in ipairs(row.players) do
             self:Print(player.name .. "  ·  " .. player.state .. "  ·  " .. player.source)
+        end
+        if self.settings.partyPins then
+            self:Print("Extra Questie markers  ·  " .. self.PartyPins:QuestStatus(row))
+            self:Print(self.BlizzardPins:Status() .. (self.BlizzardPins:CanMark(row)
+                and "  ·  This quest's dots can show a party badge" or "  ·  No eligible personal dots"))
+        else
+            self:Print("Show Extra Party Quest Icons is off.")
         end
         if not row.mine then
             if row.outOfArea then return self:Print("Outside the current party area.") end
@@ -406,6 +414,16 @@ function ns:Status(id)
             or "Area unavailable  ·  Showing all party quests")
     end
     self:Print("QT messages  ·  " .. self.Sync:Status())
+    if self.active then
+        local total, outside = 0, 0
+        for questID in pairs(self.pins) do
+            total = total + 1
+            if self.byID[questID] and self.byID[questID].outOfArea then outside = outside + 1 end
+        end
+        self:Print("Party pins  ·  " .. total .. " pinned"
+            .. (outside > 0 and ("  ·  " .. outside .. " outside the current area") or "")
+            .. "  ·  Sync Party Pins " .. (self.settings.syncPin and "on" or "off"))
+    end
     if self.active and self.settings.partyPins and self.PartyPins and self.PartyPins.status then
         self:Print(self.PartyPins.status)
     end

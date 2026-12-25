@@ -5,7 +5,7 @@ ns.MapLog = MapLog
 -- Forever's QuestScrollFrame.Contents is a VerticalLayoutFrame. A single
 -- ordinary layout child scrolls and clips like the other headers. It shares
 -- the game's watch and focus state without claiming a native title button.
-local section, watched, updating, queued, deferred
+local section, watched, updating, queued, deferred, refreshJournal
 local zoneBadges, hooked = {}, false
 local HEADER, ROW = 22, 42
 local SOURCE = "QuestieTogetherMapLog"
@@ -26,7 +26,8 @@ end
 local function current(button)
     if not button.id or button.session ~= ns.session or not button:IsVisible() then return end
     local row = ns.byID[button.id]
-    if eligible(row) and button.mine == row.mine then return row end
+    if row and button.mine == row.mine and (eligible(row) or
+        (button.zone and ns.BlizzardPins:CanMark(row))) then return row end
 end
 
 local function leave(button)
@@ -72,19 +73,50 @@ end
 
 -- A refresh can sort the same button onto another quest during a click.
 local function press(self)
-    local b = self:GetParent()
-    self.pressedID, self.pressedSession = b.id, b.session
+    local b = self.ownerRow or self
+    self.pressedID, self.pressedSession, self.pressedMine = b.id, b.session, b.mine
 end
 
 local function released(self)
-    local b = self:GetParent()
-    local same = not self.pressedID or (self.pressedID == b.id and self.pressedSession == b.session)
-    self.pressedID, self.pressedSession = nil, nil
+    local b = self.ownerRow or self
+    local same = not self.pressedID or (self.pressedID == b.id and self.pressedSession == b.session
+        and self.pressedMine == b.mine)
+    self.pressedID, self.pressedSession, self.pressedMine = nil, nil, nil
     if same and self:IsVisible() and not locked() then return current(b) end
 end
 
-local function newFocus(b)
+local function titleAction(b, mouse)
+    if not locked() then b:SetAttribute("clickbutton1", nil) end
+    local row = released(b)
+    if not row then return end
+    if mouse == "RightButton" or ns.preview or not row.mine then
+        -- With no anchor Questie opens at the cursor, so the menu stays
+        -- put when the log scrolls or reuses this row for another quest.
+        ns:Open(row.id)
+        return
+    end
+    if mouse ~= "LeftButton" or ns.Adapter:InLog(row.id) ~= true then return end
+    -- Resolve the original title at release. Blizzard recycles these
+    -- buttons when the map changes or a zone folds.
+    local title = QuestLogQuests_GetQuestButton and QuestLogQuests_GetQuestButton(row.id)
+    if title and title.questID == row.id
+        and not (title.HasAccessConstraints and title:HasAccessConstraints())
+        and not (title.HasAnyForbiddenAspects and title:HasAnyForbiddenAspects(Enum.ForbiddenAspect.ScriptedInput)) then
+        b:SetAttribute("clickbutton1", title)
+    elseif QuestMapFrame_ShowQuestDetails then
+        -- A folded zone may have no title button. Use the same details
+        -- pane without closing or reopening the world map.
+        QuestMapFrame_ShowQuestDetails(row.id)
+    else
+        ns:Open(row.id)
+    end
+end
+
+-- The Daylight journal mounts the same controls on a separate child of
+-- its native row. Both logs share press/release validation and tooltips.
+function MapLog:NewFocus(b)
     local focus = CreateFrame("Button", nil, b)
+    focus.ownerRow = b
     focus:SetSize(24, 24)
     focus:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -1)
     focus.icon = focus:CreateTexture(nil, "ARTWORK")
@@ -92,13 +124,14 @@ local function newFocus(b)
     focus:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     focus:SetScript("OnEnter", function() enter(b) end)
     focus:SetScript("OnLeave", function() leave(b) end)
+    focus:SetScript("OnHide", function() leave(b) end)
     focus:SetScript("OnMouseDown", press)
     focus:SetScript("OnClick", function(self, mouse)
         local row = released(self)
         if not row then return end
-        if mouse == "RightButton" then ns:Open(row.id, b) return end
+        if mouse == "RightButton" then ns:Open(row.id) return end
         ns.PartyFocus:Toggle(row, true)
-        MapLog:Refresh()
+        if b.journal then ns.DaylightJournal:Refresh() else MapLog:Refresh() end
     end)
     return focus
 end
@@ -117,8 +150,9 @@ local function watchState(row)
     if ok and not (issecretvalue and issecretvalue(value)) then return value ~= nil end
 end
 
-local function newWatch(b)
+function MapLog:NewWatch(b, track)
     local box = CreateFrame("Button", nil, b)
+    box.ownerRow = b
     box:SetSize(14, 14)
     box:SetPoint("TOPRIGHT", b, "TOPRIGHT", -1, -6)
     local square = box:CreateTexture(nil, "BACKGROUND")
@@ -132,7 +166,9 @@ local function newWatch(b)
     box:SetScript("OnMouseDown", press)
     box:SetScript("OnClick", function(self)
         local row = released(self)
-        if not row or watchState(row) == nil then return end
+        if not row then return end
+        if track then return track(b, row) end
+        if watchState(row) == nil then return end
         -- This is the same toggle as the native log, including watch limits.
         QuestMapQuestOptions_TrackQuest(row.id)
         MapLog:Refresh()
@@ -141,22 +177,27 @@ local function newWatch(b)
 end
 
 local function newRow(parent, i)
-    local b = CreateFrame("Button", nil, parent)
+    -- Let Blizzard forward the left click outside combat without making
+    -- the scrolling list or its parents protected frames.
+    local b = CreateFrame("Button", nil, parent, "InsecureActionButtonTemplate")
     b:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -HEADER - (i - 1) * ROW)
     b:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -HEADER - (i - 1) * ROW)
     b:SetHeight(ROW)
     b.title = label(b, "GameFontNormalLeft", 28, -5, 5)
     b.detail = label(b, "ObjectiveFont", 36, -23, 22)
-    b.focus = newFocus(b)
+    b.focus = MapLog:NewFocus(b)
     b.detail:SetTextColor(.85, .85, .85)
     b:SetHighlightAtlas("questlog-quest-glow-yellow")
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetScript("OnEnter", enter)
     b:SetScript("OnLeave", leave)
     b:SetScript("OnHide", leave)
-    b:SetScript("OnClick", function(self)
-        local row = current(self)
-        if row and not locked() then ns:Open(row.id, self) end
+    b:SetScript("OnMouseDown", press)
+    b:SetAttribute("useOnKeyDown", false)
+    b:SetAttribute("type1", "click")
+    b:SetScript("PreClick", titleAction)
+    b:SetScript("PostClick", function(self)
+        if not locked() then self:SetAttribute("clickbutton1", nil) end
     end)
     return b
 end
@@ -264,11 +305,21 @@ local function schedule()
     queued = true
     C_Timer.After(0, function()
         queued = false
+        if refreshJournal then
+            refreshJournal = nil
+            local journal = ns.DaylightJournal
+            if journal and journal.Refresh then
+                local ok, err = pcall(journal.Refresh, journal)
+                if not ok then journal.lastError = tostring(err) end
+            end
+        end
         MapLog:Refresh()
     end)
 end
 
 function MapLog:Schedule()
+    -- Spoken settings and late voice packs can change without a quest event.
+    refreshJournal = true
     schedule()
 end
 
@@ -287,6 +338,14 @@ local function watch(scroll)
     if scroll.SearchBox then scroll.SearchBox:HookScript("OnTextChanged", schedule) end
 end
 
+function MapLog:PartyDetail(row)
+    local detail = ns:PartyText(row)
+    if not detail and row.mine and row.shared and ns.settings.inline and row.main and row.main.count then
+        detail = "Party progress " .. row.main.count
+    end
+    return detail or row.reason
+end
+
 local function populate(f, rows, scroll, width)
     if ns.session ~= f.session then
         f.session, f.collapsed = ns.session, false
@@ -300,7 +359,7 @@ local function populate(f, rows, scroll, width)
     f.header:SetHeaderText(ns.preview and "Party quests (Preview)" or ("Party quests (" .. #rows .. ")"))
     f.header:UpdateCollapsedState(f.collapsed)
     f.header.tooltipText = ns.preview and "Sample quests" or
-        "Click a badge to focus a quest. Check a quest you have to track it. Pin a goal beside its progress."
+        "Left-click a quest you have for details. Right-click for party actions. Click a badge to focus a quest."
     -- EmptyText is centered 50px above the middle of the log. Blizzard
     -- can show it after this refresh when the last personal quest goes away.
     local overlaps = visible > 0 and height > scroll:GetHeight() / 2 - 74
@@ -314,7 +373,7 @@ local function populate(f, rows, scroll, width)
         ns.BlizzardPins:StyleBadge(b.focus, target == row.id, row)
         local checked = watchState(row)
         if checked ~= nil then
-            b.watch = b.watch or newWatch(b)
+            b.watch = b.watch or MapLog:NewWatch(b)
             b.watch.check:SetShown(checked)
             b.watch:Show()
         elseif b.watch then b.watch:Hide() end
@@ -322,11 +381,7 @@ local function populate(f, rows, scroll, width)
         local right = play and 40 or checked ~= nil and 21 or 5
         b.title:SetPoint("TOPRIGHT", b, "TOPRIGHT", -right, -5)
         b.title:SetText(ns:QuestTitle(row))
-        local detail = ns:PartyText(row)
-        if not detail and row.mine and row.shared and ns.settings.inline and row.main and row.main.count then
-            detail = "Party progress " .. row.main.count
-        end
-        b.detail:SetText(detail or row.reason)
+        b.detail:SetText(MapLog:PartyDetail(row))
         if ns.PinButton then b.pin = ns.PinButton:Attach(b, row, b, "TOPRIGHT", "TOPRIGHT", 0, -23, 16) end
         b:Show()
         if GameTooltip and GameTooltip:GetOwner() == b then tooltip(b, row) end
@@ -404,5 +459,5 @@ events:SetScript("OnEvent", function(_, event, name)
     if event == "CVAR_UPDATE" and ((issecretvalue and issecretvalue(name))
         or type(name) ~= "string" or name:lower() ~= "questpoi") then return end
     if event ~= "ADDON_LOADED" or (not watched and QuestScrollFrame)
-        or name == "Spoken_Quests" or name == "Spoken" then schedule() end
+        or name == "DaylightUI_Quests" or name == "Spoken_Quests" or name == "Spoken" then MapLog:Schedule() end
 end)

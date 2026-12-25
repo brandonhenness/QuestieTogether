@@ -93,15 +93,25 @@ local function settings()
     return profile, mode
 end
 
+local UNTRACKED = "Hide icons of untracked quests"
 local function allowed(profile, char, id, index)
-    if (char.hidden and char.hidden[id]) or (char.TrackerHiddenQuests and char.TrackerHiddenQuests[id]) then return false end
-    if index and char.TrackerHiddenObjectives and char.TrackerHiddenObjectives[id .. " " .. index] then return false end
-    if profile.hideUnfocusedQuestObjectiveIcons and char.TrackerFocus and char.TrackerFocus ~= id then return false end
+    if (char.hidden and char.hidden[id]) or (char.TrackerHiddenQuests and char.TrackerHiddenQuests[id]) then
+        return false, "Quest hidden in Questie"
+    end
+    if index and char.TrackerHiddenObjectives and char.TrackerHiddenObjectives[id .. " " .. index] then
+        return false, "Objective hidden in Questie"
+    end
+    if profile.hideUnfocusedQuestObjectiveIcons and char.TrackerFocus and char.TrackerFocus ~= id then
+        return false, "Only the focused quest is shown"
+    end
     if profile.hideUntrackedQuestsMapIcons then
         local quest = ns:Module("QuestieQuest")
-        if not (quest and quest.ShouldShowQuestNotes) then return false end
+        if not (quest and quest.ShouldShowQuestNotes) then return false, "Tracking status unavailable" end
         local ok, shown = pcall(quest.ShouldShowQuestNotes, quest, id)
-        return ok and shown == true
+        if not ok or (issecretvalue and issecretvalue(shown)) or type(shown) ~= "boolean" then
+            return false, "Tracking status unavailable"
+        end
+        if not shown then return false, UNTRACKED end
     end
     return true
 end
@@ -169,6 +179,35 @@ function Pins:Goals(row, includeOwn)
     if not teammate and (row.shared or not row.mine) then return {} end
     for index in pairs(conflicts) do work[index] = nil end
     return work
+end
+
+-- Diagnose one quest even when the aggregate report covers other quests.
+-- Only count QT's supplemental frames. WoW's party badges are independent.
+function Pins:QuestStatus(row)
+    local profile, reason = settings()
+    if not profile then return reason or "Unavailable" end
+    local goals = self:Goals(row)
+    if not next(goals) then return "No eligible party objectives" end
+    local char = Questie.db.char or {}
+    local show, why = allowed(profile, char, row.id)
+    if why == UNTRACKED then
+        return "Untracked. " .. (row.mine and "Track this quest or check " or "Check ")
+            .. "Questie → Icons → " .. UNTRACKED
+    end
+    if not show then return why end
+    if char.TrackerHiddenObjectives then
+        local any
+        for index in pairs(goals) do
+            if not char.TrackerHiddenObjectives[row.id .. " " .. index] then any = true break end
+        end
+        if not any then return "Objectives hidden in Questie" end
+    end
+    local world, mini = 0, 0
+    for _, frame in ipairs(self:Frames(row.id)) do
+        if frame.miniMapIcon then mini = mini + 1 else world = world + 1 end
+    end
+    return "World map " .. (profile.enableMapIcons and world or "off")
+        .. "  ·  Minimap " .. (profile.enableMiniMapIcons and mini or "off")
 end
 
 -- Record sharing even if the Questie icon theme is off. Both layers may
@@ -687,6 +726,7 @@ local function report(list, limited)
     end
     Pins.status = ("Questie party map  ·  %d/%d objectives mapped  ·  %d added by QT"):format(covered, #list, restored)
         .. (lastProfile.enableMiniMapIcons and "  ·  Minimap on" or "  ·  Minimap off")
+        .. (lastProfile.hideUntrackedQuestsMapIcons and "  ·  Untracked quests hidden" or "")
         .. (limited and "  ·  Party icon limit reached" or "")
 end
 

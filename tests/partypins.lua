@@ -300,6 +300,7 @@ assert(count(10) == 2)
 profile.enableMapIcons = false
 tick()
 assert(count(10) == 1 and ordered(10)[1].miniMapIcon)
+assert(ns.PartyPins:QuestStatus(ns.byID[10]) == "World map off  ·  Minimap 1")
 profile.enableMiniMapIcons = false
 tick()
 assert(count(10) == 0)
@@ -341,12 +342,34 @@ assert(count(10) == 2)
 profile.hideUntrackedQuestsMapIcons = true
 refresh()
 assert(count(10) == 0 and ns.PartyPins.status:find("untracked"))
+do
+    -- One mapped quest must not conceal another quest's watch filter.
+    fixture(9, def("monster", {[1] = {{40, 20}}}))
+    ally.quests[9], watched[9] = log("monster", 1, 3), true
+    refresh()
+    assert(count(9) == 2 and count(10) == 0 and ns.PartyPins.status:find("Untracked quests hidden"))
+    local before = draws
+    local reason = ns.PartyPins:QuestStatus(ns.byID[10])
+    assert(reason:find("Hide icons of untracked quests") and not reason:find("Track this quest"))
+    assert(ns.PartyPins:QuestStatus(ns.byID[9]) == "World map 1  ·  Minimap 1")
+    assert(before == draws and profile.hideUntrackedQuestsMapIcons and not watched[10])
+    Questie.db.char.hidden[10], Questie.db.char.TrackerHiddenObjectives["9 1"] = true, true
+    assert(ns.PartyPins:QuestStatus(ns.byID[10]) == "Quest hidden in Questie")
+    assert(ns.PartyPins:QuestStatus(ns.byID[9]) == "Objectives hidden in Questie")
+    Questie.db.char.hidden[10], Questie.db.char.TrackerHiddenObjectives["9 1"] = nil, nil
+    local api = modules.QuestieQuest
+    modules.QuestieQuest = nil
+    assert(ns.PartyPins:QuestStatus(ns.byID[10]) == "Tracking status unavailable")
+    modules.QuestieQuest = api
+    ally.quests[9], watched[9] = nil, nil
+end
 watched[10] = true
 refresh()
 assert(count(10) == 2)
 profile.hideUnfocusedQuestObjectiveIcons, Questie.db.char.TrackerFocus = true, 17
 refresh()
 assert(count(10) == 0 and ns.PartyPins.status:find("focused"))
+assert(ns.PartyPins:QuestStatus(ns.byID[10]):find("focused"))
 Questie.db.char.TrackerFocus = 10
 refresh()
 assert(count(10) == 2)

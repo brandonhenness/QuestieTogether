@@ -8,7 +8,7 @@ local native, api, selected, rows, byID, extras, detail
 local partyOrder = {}
 local PIN = 15
 local pinHooks, titleSlots
-local pinnedFrames = {}
+local pinnedFrames, badgedFrames = {}, {}
 local pinSession, generation = nil, 0
 local function copy(t)
     local out = {}
@@ -37,7 +37,19 @@ local function measureLine(measure, label, size, width)
     return math.max(size + native.Layout.LEADING, math.ceil(h or 0))
 end
 
+local function hideBadge(f)
+    local badge = badgedFrames[f]
+    if not badge then return end
+    badgedFrames[f] = nil
+    badge.id, badge.session = nil, nil
+    badge:Hide()
+    -- A departing row can still be visible during a slide or a fade.
+    local q = f.block and f.block.quest
+    if q and q.state == "active" then f.ring:Show() end
+end
+
 local function detach(f)
+    hideBadge(f)
     local host = pinnedFrames[f]
     if host then
         ns.PinButton:Detach(host)
@@ -45,19 +57,95 @@ local function detach(f)
     end
 end
 
+local function pinHost(f, host)
+    local old = pinnedFrames[f]
+    if old and old ~= host then ns.PinButton:Detach(old) end
+    pinnedFrames[f] = host
+end
+
+local function badgeRow(badge)
+    local b = badge:GetParent().block
+    if not b or not badge.id or b.qtgID ~= badge.id or badge.session ~= ns.session
+        or b.qtgSession ~= generation or not badge:IsVisible() then return end
+    local row = byID and byID[badge.id]
+    if row and row == ns.byID[badge.id] and ((ns.preview and not row.previewHidden)
+        or (ns.active and not ns.preview and ns.PartyFocus:IsPeerQuest(row))) then
+        return row
+    end
+end
+
+local function leaveBadge(badge)
+    if GameTooltip and GameTooltip:GetOwner() == badge then GameTooltip:Hide() end
+end
+
+local function newBadge(f, synthetic)
+    -- Daylight hit-tests the left edge of the whole row. Only a synthetic
+    -- goal needs a new click target. Real quests keep the host's bindings.
+    local badge = CreateFrame(synthetic and "Button" or "Frame", nil, f)
+    badge:SetSize(16, 16)
+    badge:SetPoint("TOPLEFT")
+    badge.icon = badge:CreateTexture(nil, "ARTWORK")
+    badge.icon:SetAllPoints()
+    if synthetic then
+        badge:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        badge:SetScript("OnEnter", function(self)
+            local row = badgeRow(self)
+            if row then ns:ShowTooltip(self, row) end
+        end)
+        badge:SetScript("OnLeave", leaveBadge)
+        badge:SetScript("OnHide", leaveBadge)
+        badge:SetScript("OnMouseDown", function(self)
+            self.pressedID, self.pressedSession = self.id, self.session
+        end)
+        badge:SetScript("OnClick", function(self, mouse)
+            local same = not self.pressedID or (self.pressedID == self.id and self.pressedSession == self.session)
+            self.pressedID, self.pressedSession = nil, nil
+            if not same or InCombatLockdown() then return end
+            local row = badgeRow(self)
+            if not row then return end
+            if mouse == "RightButton" then ns:Open(row.id, f)
+            elseif mouse == "LeftButton" then ns.PartyFocus:Toggle(row, false) end
+        end)
+    end
+    f.qtgBadge = badge
+    return badge
+end
+
+local function paintBadge(f, b, row)
+    if b.qtgFocused == nil or not f.ring or not ns.BlizzardPins then return hideBadge(f) end
+    local badge = f.qtgBadge or newBadge(f, b.qtgID)
+    ns.BlizzardPins:StyleBadge(badge, b.qtgFocused, row)
+    badge.id, badge.session = row.id, ns.session
+    badgedFrames[f] = badge
+    f.ring:Hide()
+    badge:SetAlpha(f.dim or 1)
+    badge:Show()
+end
+
 -- Daylight's newer title slots reserve their own room alongside the voice
 -- button and party count. Synthetic goals have no personal quest ID, so
 -- they and earlier releases use a measured space at the same end of the title.
-local function reservePin(b, o, measure)
+local function reserveControls(b, o, measure, target)
     local id = b.qtgID or b.quest.id
     local row = byID[id]
     if not pinHooks or not row or row.outOfArea or (not b.qtgID and not row.mine) then return end
-    -- Keep the pin in the plain layout data. Daylight skips painting when a
-    -- pin changes without moving a row or changing its objective text.
+    -- Daylight compares plain layout data before repainting, including
+    -- changes that don't affect the text, row order or measurements.
     b.qtgPinned, b.qtgSession = ns.PartyFocus:IsPinned(id), generation
-    if titleSlots and not b.qtgID then return end
+    if b.qtgID or b.quest.state == "active" then
+        b.qtgFocused = target == id
+        b.qtgBehind = row.mine and row.chain and row.chain.index == 1 or false
+    end
     local l, title = native.Layout, b.lines[1]
+    -- When a cached quest predates the party, the slot API exists but
+    -- the host has no slot to draw on this particular title.
+    if titleSlots and title.slots then
+        for _, slot in ipairs(title.slots) do
+            if slot.key == addon .. ":partyPin" then return end
+        end
+    end
     local right = (title.party and l.PARTY_W or 0) + (title.voice and l.VOICE_W or 0)
+    if title.note then right = right + (l.NOTE_W or 0) end
     if title.slots and l.SlotsRoom then right = right + l.SlotsRoom(title.slots) end
     local tag = title.tag and l.TagRoom and l.TagRoom(title.tag) or 0
     local room = math.max(1, o.width - l.TITLE_X - right - tag - PIN - 3)
@@ -68,12 +156,19 @@ local function reservePin(b, o, measure)
     for i = 2, #b.lines do b.lines[i].y = b.lines[i].y + extra end
 end
 
-local function paintPin(f, b, look)
-    if b.qtgPinned == nil or not byID then return detach(f) end
-    if not b.qtgRoom then return end -- Daylight painted its slot.
+-- Daylight can repaint its last snapshot before QT receives the new
+-- party's rows. Never rebind old controls to the new session.
+local function validBlock(b)
+    return byID and pinSession == ns.session and b and b.qtgSession == generation
+end
+
+local function paintControls(f, b, look)
+    if not validBlock(b) then return detach(f) end
     local row = byID[b.qtgID or b.quest.id]
     local line = f.lines and f.lines.title
     if not row or not line then return detach(f) end
+    paintBadge(f, b, row)
+    if not b.qtgRoom then return end -- Daylight painted its slot.
     line.label:SetWidth(b.qtgRoom)
     -- A type tag follows the widest line of a wrapped title.
     if b.lines[1].tag and line.tag and native.Look then
@@ -81,13 +176,18 @@ local function paintPin(f, b, look)
         local y = math.floor((look.s.title + native.Layout.LEADING - native.Look.TAG_H) / 2 + .5)
         line.tag:SetPoint("TOPLEFT", f, "TOPLEFT", native.Layout.TITLE_X + math.min(w, b.qtgRoom) + native.Look.TAG_GAP, -y)
     end
-    pinnedFrames[f] = f
+    pinHost(f, f)
     ns.PinButton:Attach(f, row, f, "TOPRIGHT", "TOPRIGHT", -b.qtgRight, 0, PIN)
 end
 
 local function connectPins(me, n)
     if not (ns.PinButton and me.Hook and n.Rows.Paint and n.Rows.Free and n.Layout.TITLE_X) then return end
-    pinHooks = me.Hook(n.Rows, "Free", detach) and me.Hook(n.Rows, "Paint", paintPin)
+    pinHooks = me.Hook(n.Rows, "Free", detach) and me.Hook(n.Rows, "Paint", paintControls)
+    if n.Rows.Dim then
+        me.Hook(n.Rows, "Dim", function(f, alpha)
+            if badgedFrames[f] then badgedFrames[f]:SetAlpha(alpha) end
+        end)
+    end
     -- A departing row can keep animating after it leaves the active list.
     if n.Tracker.Drop then me.Hook(n.Tracker, "Drop", detach) end
     if not pinHooks or not me.AddQuestSlot then return end
@@ -99,8 +199,8 @@ local function connectPins(me, n)
         draw = function(slot, q)
             local f = slot:GetParent()
             local row = byID and byID[q.questID]
-            if not row or not f.block or f.block.qtgPinned == nil then return detach(f) end
-            pinnedFrames[f] = slot
+            if not row or not validBlock(f.block) then return detach(f) end
+            pinHost(f, slot)
             ns.PinButton:Attach(slot, row, slot, "CENTER", "CENTER", 0, 0, PIN)
         end,
     })
@@ -207,7 +307,7 @@ local function insertGoal(out, y, row, o, measure)
     -- Leave out id and state so it never acts like an accepted quest.
     local block = {key = "qtg:" .. row.id, kind = "qtg", qtgID = row.id, lines = lines,
         quest = {diff = difficulty(row, level)}, h = h + gap, y = y, gap = gap}
-    if ns.preview then reservePin(block, o, measure) end
+    if ns.preview then reserveControls(block, o, measure, ns.PartyFocus:FocusedID()) end
     out[#out + 1] = block
     return block.h
 end
@@ -308,8 +408,9 @@ local function group(blocks, height, o, measure)
             local section = partyHeader(o, measure, #party)
             push(section)
             if not section.folded then
+                local target = ns.PartyFocus:MapTarget()
                 for _, goal in ipairs(party) do
-                    reservePin(goal, o, measure)
+                    reserveControls(goal, o, measure, target)
                     push(goal)
                 end
             end
@@ -510,6 +611,7 @@ end
 function Daylight:Hide(skipQueue)
     if not rows then return end
     for f in pairs(pinnedFrames) do detach(f) end
+    for f in pairs(badgedFrames) do hideBadge(f) end
     rows, byID, partyOrder, detail = nil, nil, {}, nil
     if not skipQueue then queue() end
 end

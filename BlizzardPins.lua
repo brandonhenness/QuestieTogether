@@ -223,10 +223,20 @@ local function highlight()
     end
 end
 
+-- Our badge receives the pointer instead of the underlying quest pin.
+-- Tell Daylight's journal directly, without firing Blizzard's map events.
+local function journalHover(id)
+    local journal = ns.DaylightJournal
+    if journal and journal.MapHover then journal:MapHover(id) end
+end
+
 local function leave(b)
     b.qtgRow = nil
     if hovered == b or selected == b then
-        if hovered == b then hovered = nil end
+        if hovered == b then
+            hovered = nil
+            journalHover(nil)
+        end
         if selected == b and not b:IsVisible() then selected = nil end
         highlight()
     end
@@ -235,8 +245,10 @@ end
 
 local function enter(b)
     local row = b.qtgSession == ns.session and ns.byID[b.qtgID]
-    if not (enabled() and row and entries[row.id]) then return end
+    if not (enabled() and row and entries[row.id] and shown[b.qtgKey] == b and b:IsVisible()) then return end
+    local changed = hovered ~= b
     hovered, b.qtgRow = b, row
+    if changed then journalHover(row.id) end
     ns:ShowTooltip(b, row)
     highlight()
 end
@@ -327,7 +339,9 @@ local function acquire(s, canvas, x, y, key)
         -- Shift-click opens the party menu here.
         b.OnClick = click
     else
-        b = table.remove(spare) or CreateFrame("Button", nil, canvas)
+        -- Creating children directly under the open map can trigger a
+        -- protected controller navigation rescan during combat.
+        b = table.remove(spare) or CreateFrame("Button")
         if b:GetParent() ~= canvas then b:SetParent(canvas) end
         if not b.Icon then
             b.Icon = b:CreateTexture(nil, "ARTWORK")

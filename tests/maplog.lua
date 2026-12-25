@@ -72,7 +72,18 @@ function CreateFrame(kind, _, parent, template)
     assert(not combat)
     local f = frame(parent)
     if not parent then assert(kind == "Frame") events = f end
-    if template then
+    if template == "InsecureActionButtonTemplate" then
+        function f:SetAttribute(key, value) assert(not combat); self[key] = value end
+        function f:Click(mouse)
+            self.scripts.PreClick(self, mouse)
+            assert(not self.scripts.OnClick and self.useOnKeyDown == false)
+            if not combat and mouse == "LeftButton" and self.type1 == "click" and self.clickbutton1 then
+                self.clickbutton1:Click(mouse)
+            end
+            self.scripts.PostClick(self, mouse)
+            assert(not self.clickbutton1, "A pooled Blizzard title outlived the click")
+        end
+    elseif template then
         assert(template == "ListHeaderVisualTemplate,ListHeaderCodeTemplate")
         f.SetHeaderText = f.SetText
         function f:UpdateCollapsedState(value) self.collapsed = value end
@@ -124,6 +135,12 @@ local function refresh()
 end
 refresh() -- Blizzard map loads later.
 local scroll, layouts = frame(), 0
+local details = {}
+function QuestMapFrame_ShowQuestDetails(id)
+    assert(not combat and not ns.preview and ns.byID[id].mine)
+    details[#details + 1] = id
+    scroll:Hide()
+end
 QuestMapFrame = {QuestsFrame = {ScrollFrame = scroll}}
 QuestScrollFrame = scroll
 local contents = frame(scroll)
@@ -223,13 +240,17 @@ pin.scripts.OnClick(pin, "LeftButton")
 assert(b.id == 3 and not next(ns.pins), "A click crossed into another party with the same quest")
 b.scripts.OnEnter(b)
 assert(lit == 3 and tip.id == 3)
-b.scripts.OnClick(b)
-assert(ns.open == 3 and ns.anchor == b)
+b:Click("LeftButton")
+assert(ns.open == 3 and ns.anchor == nil)
+ns.open = nil
+b:Click("RightButton")
+assert(ns.open == 3 and ns.anchor == nil and #details == 0)
 -- With grouping disabled only missing quests use the extra section.
 local third = ns.byID[3]
 third.mine, third.shared, third.players[1].state = true, true, "Active"
 refresh()
 assert(not lit and not tip.owner and b.id == 4 and block.header.text == "Party quests (6)")
+assert(ns.open == 3 and ns.anchor == nil, "Recycling the row must not move or retarget the menu")
 third.mine, third.shared, third.players[1].state = false, false, "Not in log"
 refresh()
 assert(b.id == 3 and block.header.text == "Party quests (7)")
@@ -325,7 +346,7 @@ scroll.height = 300
 scroll.scripts.OnSizeChanged()
 drain()
 ns.session, ns.preview, ns.active, ns.open = {}, true, false, nil
-b.scripts.OnClick(b)
+b:Click("LeftButton")
 pin.scripts.OnClick(pin)
 assert(not ns.open and not next(ns.pins))
 ns.byID[2].previewHidden = true
@@ -334,6 +355,9 @@ refresh()
 assert(block.header.text:find("Preview") and b.id == 1 and block.items[2].id == 3)
 b.scripts.OnEnter(b)
 assert(tip.id == 1 and not lit)
+b:Click("LeftButton")
+assert(ns.open == 1 and #details == 0)
+ns.open = nil
 titleHover(1)
 assert(#tip.lines == 1)
 combat = true
@@ -458,8 +482,30 @@ assert(tip.owner == b and tip.id == 442 and tip.lines[1] == "Untracked in Questi
 tip.lines = {}
 refresh()
 assert(tip.lines[1] == "Untracked in Questie")
-b.scripts.OnClick(b)
-assert(ns.open == 442)
+-- The list stays open for party actions. Opening the native details pane
+-- hides the list, and Blizzard's Back button shows the same group again.
+b:Click("RightButton")
+assert(ns.open == 442 and ns.anchor == nil and scroll.shown and #details == 0)
+ns.open = nil
+local owned = false
+function C_QuestLog.IsOnQuest(id) assert(id == 442); return owned end
+for _, value in ipairs({false, "restricted"}) do
+    owned = value
+    b:Click("LeftButton")
+    assert(not ns.open and #details == 0, "A stale local quest must not select a different log entry")
+end
+owned, combat = true, true
+b:Click("LeftButton")
+b:Click("RightButton")
+assert(not ns.open and #details == 0)
+combat = false
+b.scripts.OnMouseDown(b, "LeftButton")
+b:Click("LeftButton")
+assert(not ns.open and #details == 1 and details[1] == 442 and not scroll.shown)
+assert(not block.shown and not tip.owner and not lit)
+scroll:Show()
+drain()
+assert(b.id == 442 and block.shown and personal.questID == 1)
 ns.byID[442].outOfArea = true
 refresh()
 assert(not block.shown and not tip.owner and personal.y == 0)
@@ -504,6 +550,47 @@ assert(box.TOPRIGHT.y - box.height > pin.TOPRIGHT.y and b.detail.TOPRIGHT.x < -p
 assert(box.check.atlas == "questlog-icon-checkmark-yellow" and b.title.TOPRIGHT.x == -21)
 local layer = assert(poi.children[1])
 assert(layer:IsVisible() and layer.icon.desaturated and poi.scripts.OnClick == noop)
+-- Forward clicks to the real title even when it was recycled during
+-- the press. The visible control is resolved at release, never cached.
+do
+    local native, forwarded = frame(), 0
+    native.questID = 3520
+    function QuestLogQuests_GetQuestButton(id)
+        if native.shown and native.questID == id then return native end
+    end
+    function native:Click(mouse)
+        assert(mouse == "LeftButton" and self == native and self.questID == b.id)
+        forwarded = forwarded + 1
+        QuestMapFrame_ShowQuestDetails(self.questID)
+    end
+    b.scripts.OnMouseDown(b, "LeftButton")
+    ns.session = {}
+    refresh()
+    b:Click("LeftButton")
+    assert(forwarded == 0 and #details == 1 and not ns.open)
+    b:Click("RightButton")
+    assert(ns.open == 3520 and ns.anchor == nil and forwarded == 0 and #details == 1)
+    ns.open = nil
+    focus.scripts.OnClick(focus, "RightButton")
+    assert(ns.open == 3520 and ns.anchor == nil and tracked == 3520 and #details == 1)
+    ns.open = nil
+    b.scripts.OnEnter(b)
+    b.scripts.OnMouseDown(b, "LeftButton")
+    native = {questID = 3520, shown = true, Click = native.Click}
+    b:Click("LeftButton")
+    assert(forwarded == 1 and #details == 2 and not ns.open and not block.shown)
+    scroll:Show()
+    drain()
+    -- Ready quests in folded zones still have local quest details.
+    native.shown, screecher.players[1].quest.ready = false, true
+    b:Click("LeftButton")
+    assert(forwarded == 1 and #details == 3 and details[3] == 3520 and not ns.open)
+    screecher.players[1].quest.ready = false
+    scroll:Show()
+    drain()
+    assert(b.id == 3520 and tracked == 3520 and watched and changes == 0)
+    QuestLogQuests_GetQuestButton = nil
+end
 -- The summary and the native zone share the same catch-up cue. It
 -- belongs to the earlier player, including after a confirmed hand-in.
 assert(not focus.qtgChevrons and not layer.qtgChevrons)
@@ -575,13 +662,15 @@ assert(not play.shown and b.title.TOPRIGHT.x == -21)
 -- A replacement row cannot inherit a click, a watch or a voice button.
 box.scripts.OnMouseDown(box, "LeftButton")
 focus.scripts.OnMouseDown(focus, "LeftButton")
+b.scripts.OnMouseDown(b, "LeftButton")
 screecher.outOfArea = true
 refresh()
 assert(b.id == 7721 and not box.shown and not play.shown and b.title.TOPRIGHT.x == -5)
 box.scripts.OnClick(box, "LeftButton")
 focus.scripts.OnClick(focus, "LeftButton")
-assert(changes == 1 and not ns.PartyFocus:FocusedID())
+b:Click("LeftButton")
+assert(not ns.open and changes == 1 and not ns.PartyFocus:FocusedID() and #details == 3)
 ns.active, ns.rows, ns.byID = false, {}, {}
 refresh()
 assert(not block.shown and not layer.shown)
-print("Continuous map quest list, folds, search, native tooltip, hover and cleanup passed")
+print("Continuous map quest list, native details, party actions, folds, search, hover and cleanup passed")

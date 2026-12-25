@@ -105,6 +105,7 @@ end
 local buttons, widget = {}, {}
 widget.__index = widget
 function CreateFrame(kind, _, parent)
+    assert(not (combat and parent == canvas), "The controller blocks creation under the open map in combat")
     local f = setmetatable({parent = parent, scripts = {}, shown = true}, widget)
     if kind == "Button" then buttons[#buttons + 1] = f end
     assert(kind == "Button" or kind == "Texture", "Unexpected area highlight")
@@ -227,7 +228,10 @@ end
 ally.quests[id] = nil
 check() -- An ordinary personal objective.
 ally.quests[id] = quest(1)
+combat = true
 local b = check(.32, .53)
+combat = false
+assert(#buttons == 1 and b:GetParent() == canvas)
 art(b, false)
 assert(b.level > native:GetFrameLevel())
 hostStyle, hostX, hostY = 1, .327, .525
@@ -235,8 +239,27 @@ b = check(hostX, hostY, true)
 b.scripts.OnEnter(b)
 assert(GameTooltip.owner == b and table.concat(GameTooltip.lines, " "):find("Mira"))
 b.scripts.OnLeave(b)
+-- A tooltip repaint under a still mouse must not scroll Daylight's
+-- journal again. Hiding or recycling the owner clears it exactly once.
+local journal = {events = {}}
+function journal:MapHover(questID)
+    self.events[#self.events + 1] = questID or false
+end
+ns.DaylightJournal = journal
+b.scripts.OnEnter(b)
+check(hostX, hostY)
+assert(#journal.events == 1 and journal.events[1] == id)
+b:Hide()
+b.scripts.OnLeave(b)
+b.scripts.OnEnter(b)
+assert(#journal.events == 2 and journal.events[2] == false and not GameTooltip.owner)
+b:Show()
+b.scripts.OnEnter(b)
 otherPOI = {questID = id + 1, mapID = zone, inProgress = false, x = hostX, y = hostY}
 check(nil, nil, true) -- Never cover another quest's turn-in.
+b.scripts.OnLeave(b)
+assert(#journal.events == 4 and journal.events[3] == id and journal.events[4] == false)
+ns.DaylightJournal = nil
 otherPOI = nil
 ally.quests[id] = nil
 check() -- Return the spot to Blizzard when the quest stops being shared.
@@ -378,6 +401,14 @@ local function camps(tickOnly)
 end
 local sites = camps(true)
 assert(sites[.31] and sites[.67] and pins:Status():find("2 added by QT"))
+ns.DaylightJournal, journal.events = journal, {}
+sites[.31].scripts.OnEnter(sites[.31])
+sites[.67].scripts.OnEnter(sites[.67])
+sites[.31].scripts.OnLeave(sites[.31])
+assert(#journal.events == 2 and journal.events[2] == id, "Late leave cleared the new hover")
+sites[.67].scripts.OnLeave(sites[.67])
+assert(#journal.events == 3 and journal.events[3] == false)
+ns.DaylightJournal = nil
 click(sites[.67], "LeftButton")
 art(sites[.31], true)
 art(sites[.67], true)
@@ -453,9 +484,12 @@ art(b, true)
 b:OnClick()
 assert(clicks == 8 and not focused)
 art(b, false)
+ns.DaylightJournal, journal.events = journal, {}
+b.scripts.OnEnter(b)
 occupied = true
 check(nil, nil, true)
 assert(#private.pins == 0)
+assert(#journal.events == 2 and journal.events[1] == id and journal.events[2] == false)
 occupied = false
 b = check(.25, .45, true)
 art(b, false)
@@ -463,6 +497,8 @@ tracked = id
 hidden = true
 check(nil, nil, true)
 assert(#private.pins == 0)
+assert(#journal.events == 2, "Removing a focused pin without a hover must not clear Daylight's row")
+ns.DaylightJournal = nil
 b:OnClick()
 assert(clicks == 8 and menus == 2, "A recycled OpenMap button dispatched an action")
 hidden, view = false, "controller"

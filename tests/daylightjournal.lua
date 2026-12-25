@@ -11,19 +11,30 @@ local function noop() end
 local inCombat, deferred, opened, fills, transitions = false, nil, nil, 0, 0
 function InCombatLockdown() return inCombat end
 function CreateFrame(kind, _, parent)
-    assert(parent and kind == "Button" and not inCombat)
-    local b = {RegisterForClicks = noop, visible = true}
-    function b:CreateTexture() return {SetAllPoints = noop, SetColorTexture = noop} end
+    assert((kind == "Button" or kind == "Frame") and not inCombat)
+    local b = {RegisterForClicks = noop, visible = true, RegisterEvent = noop, SetHighlightAtlas = noop,
+        SetSize = noop, SetPoint = noop, SetAllPoints = noop, ClearAllPoints = noop}
+    function b:CreateTexture()
+        return {SetAllPoints = noop, SetColorTexture = noop, SetPoint = noop, SetAtlas = noop,
+            SetShown = function(t, v) t.shown = v end}
+    end
     function b:SetScript(k, fn) self[k] = fn end
-    function b:IsVisible() return self.visible end
+    function b:GetParent() return parent end
+    function b:IsVisible() return self.visible and (not parent or not parent.IsVisible or parent:IsVisible()) end
+    function b:Show() self.visible = true end
+    function b:Hide() self.visible = false end
+    function b:LockHighlight() self.highlighted = true end
+    function b:UnlockHighlight() self.highlighted = false end
     return b
 end
 local function text()
-    return {SetPoint = function(t, _, _, _, x) t.offset = x end, SetWordWrap = noop, SetText = function(t, s) t.value = s end,
+    return {SetPoint = function(t, _, _, _, x) t.offset = x end, GetPoint = function(t) return "LEFT",nil,"LEFT",t.offset end,
+        SetWordWrap = noop, Show = noop, Hide = noop, SetText = function(t, s) t.value = s end,
         GetText = function(t) return t.value end}
 end
 local stack = {offset = 94, pieces = {}, child = {}}
 function stack:Scrolled() return self.offset end
+function stack:Reveal(b) self.revealed = b end
 function stack:Begin()
     for _, b in ipairs(self.pieces) do
         if b.OnHide then b:OnHide(); b.visible = false end
@@ -38,10 +49,11 @@ function stack:Section(title, opts)
 end
 function stack:Piece(kind, make, height, gap, key)
     if kind == "qtgParty" then assert(height > 22 and gap == 0) end
-    local b = make and make(self.child) or {}
+    local b = make and make(self.child) or {HookScript = noop}
     if #self.pieces > 0 then self.y = self.y + gap end
     b.stackY, b.stackKey = self.y, key
     b.ClearAllPoints, b.GetHeight = noop, function() return height end
+    function b:SetHeight(h) height = h end
     function b:SetPoint(_, parent, _, x, y)
         assert(parent == stack.child and x == 0 and y == -self.stackY)
     end
@@ -76,6 +88,7 @@ function host.FillList()
                 for _, q in ipairs(g.quests) do
                     local b = stack:Piece("quest", nil, 40, 0, "quest:" .. q.id)
                     b.quest, b.prog = q, text()
+                    b.title, b.level, b.dot, b.textX = text(), text(), text(), 14
                 end
             end
         end
@@ -96,9 +109,12 @@ local function expect(keys)
 end
 function host.Apply(on) f.shown = on end
 function host.Tip(b) GameTooltip.owner = b end
+function host.Track(q) q.watched = not q.watched; host.FillList() end
+function host.Menu(q) host.menu = q end
+function host.MapHover(ids) host.hover = ids and ids[1] end
 local view = {}
 function view.Wrap(tbl, key, fn)
-    assert(tbl == host and (key == "FillList" or key == "Read"))
+    assert(tbl == host and (key == "FillList" or key == "Read" or key == "Menu"))
     local orig = tbl[key]
     tbl[key] = function(...) return fn(orig, ...) end
     return true
@@ -126,12 +142,25 @@ function ns.AddPartySummary(t, row) t.summary = row end
 function ns:Open(id, b) opened = {id, b} end
 ns.PinButton = {}
 function ns.PinButton:Attach(b, row, anchor, point, relativePoint, x, y, size)
-    assert(b == anchor and point == "RIGHT" and relativePoint == point and x == -4 and y == 0 and size == 15)
+    assert(b == anchor and point == "BOTTOMRIGHT" and relativePoint == point and x == -4 and y == 2 and size == 15)
     assert(row == ns.byID[row.id] and not inCombat)
     b.pin, b.pinned = row.id, ns.PartyFocus:IsPinned(row.id)
 end
 function ns.PinButton:Detach(b) b.pin, b.pinned = nil, nil end
-ns.MapLog = {Refresh = function() transitions = transitions + 1 end}
+assert(loadfile("MapLog.lua"))("QuestieTogether", ns)
+assert(loadfile("Spoken.lua"))("QuestieTogether", ns)
+function ns.MapLog:Refresh() transitions = transitions + 1 end
+ns.BlizzardPins = {}
+function ns.BlizzardPins:CanMark(row) return ns.active and row.mine and row.shared and not row.ready end
+function ns.BlizzardPins:StyleBadge(b, focused, row)
+    b.questID, b.gold, b.behind = row.id, focused, row.chain and row.chain.index == 1
+end
+local focused
+function ns.PartyFocus:Toggle(row, fromMap)
+    assert(fromMap)
+    focused = focused ~= row.id and row.id or nil
+end
+function ns.PartyFocus:MapTarget() return focused end
 local mine = {id = 1, mine = true, shared = true, title = "Meat", reason = "Shared"}
 local prior = {id = 3, title = "Kindling", hint = "Mira needs 2 more", players = {{state = "Not in log"}}}
 local unknown = {id = 4, title = "The Beacon", previewHidden = true, players = {{state = "Unknown"}}}
@@ -146,13 +175,42 @@ assert(original.quest == quests[1] and original.quest.watched and #quests == 2)
 assert(original.quest == stack.pieces[5].quest and data.groups[2].quests == quests)
 local button = stack.pieces[3]
 assert(original.pin == 1 and button.pin == 3 and not stack.pieces[5].pin)
-assert(original.prog.offset == -23 and button.title.offset == -23)
+assert(original.prog.offset == -23 and button.title.offset == -6)
+local native, peer, zone = original.qtgControls, button.qtgControls, stack.pieces[5].qtgControls
+assert(native.id == 1 and native.watch.check.shown and native.detail.value == "Shared")
+assert(not peer.watch and peer.focus.questID == 3 and zone.focus.questID == 1 and not zone.watch)
+assert(original:GetHeight() == stack.pieces[5]:GetHeight() + 16)
+native.focus:OnClick("LeftButton")
+assert(native.focus.gold and zone.focus.gold and not peer.focus.gold)
+peer.focus:OnClick("LeftButton")
+assert(peer.focus.gold and not native.focus.gold and not zone.focus.gold)
+peer.focus:OnClick("RightButton")
+assert(opened[1] == 3 and not opened[2])
+host.Menu(original.quest, original)
+assert(opened[1] == 1 and not opened[2] and not host.menu)
+host.Menu(original.quest, stack.pieces[5])
+assert(host.menu == original.quest)
+journal:MapHover(1)
+assert(host.hover == 1)
+journal:MapHover(3)
+assert(button.highlighted and stack.revealed == button)
+journal:MapHover(nil)
+assert(not host.hover and not button.highlighted)
+mine.chain, mine.hint = {index = 1}, "Party total 3/20"
+journal:Refresh()
+assert(native.focus.behind and zone.focus.behind and native.detail.value == mine.hint)
+mine.chain, mine.hint, mine.ready = nil, nil, true
+journal:Refresh()
+assert(not native.focus.behind and not zone:IsVisible() and native:IsVisible())
+mine.ready = nil
+journal:Refresh()
+assert(zone:IsVisible() and zone.id == 1)
 assert(not button.quest and not button.zone and button.stackKey == "qtg:3")
 assert(button.title.value == "[19] Kindling" and button.detail.value == prior.hint)
 button:OnEnter()
 assert(GameTooltip.row == prior)
-button:OnClick()
-assert(opened[1] == 3 and opened[2] == button)
+button:OnClick("RightButton")
+assert(opened[1] == 3 and opened[2] == nil, "A party menu must not follow the journal row")
 prior.hint = "Mira needs 1 more"
 prior.turnedIn, prior.players[1].state = true, "Already turned in"
 journal:Refresh()
@@ -180,10 +238,11 @@ mine.shared, mine.explanation = true, nil
 -- Leave search and quest details to Daylight. Back uses current membership.
 host.S.query = "K"
 host.FillList(false)
-assert(not original.pin and not button.pin and original.prog.offset == -6)
+assert(not original.pin and not button.pin and original.prog.offset == -6 and not native.id and not peer.id)
 journal:Refresh()
 expect(regular)
 assert(fills == 2)
+assert(stack.pieces[2].qtgControls.zone and not stack.pieces[2].pin)
 host.S.query, host.S.page = "", "quest"
 mine.outOfArea = true
 journal:Refresh()
@@ -224,6 +283,12 @@ ns.pins = {}
 journal:Refresh()
 expect(party)
 assert(not stack.pieces[2].pinned and not stack.pieces[3].pinned)
+local watch = stack.pieces[2].qtgControls.watch
+watch:OnMouseDown()
+watch:OnClick()
+assert(not quests[1].watched and not stack.pieces[2].qtgControls.watch.check.shown)
+stack.pieces[2].qtgControls.watch:OnClick()
+assert(quests[1].watched and stack.pieces[2].qtgControls.watch.check.shown)
 
 -- Separate zone folds and local filters. Folded peers don't cause a refill
 -- every time new objective counts arrive.

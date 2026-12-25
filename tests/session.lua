@@ -526,6 +526,10 @@ C_AddOns = {GetAddOnMetadata = function(name, key)
 end}
 command("status")
 assert(table.concat(chat, " "):find("QuestieTogether 0.1.0-beta.36  ·  Questie 12.22.0  ·  ForeverQuestTint 0.7.6", 1, true))
+assert(not table.concat(chat, " "):find("DaylightUI"))
+versions.DaylightUI = "3.1"
+command("status")
+assert(table.concat(chat, " "):find("DaylightUI 3.1", 1, true))
 C_AddOns = nil
 assert(table.concat(chat, " "):find("No QT sync  ·  2 without counts", 1, true))
 command("resync")
@@ -556,6 +560,12 @@ local session = ns.session
 packet("Rowan Moss", "1:7:400:" .. math.floor(GetTime()*1000) .. ",1,1")
 advance(1.3)
 assert(ns.Sync:PinOwner(1) == ns.members[2].key)
+local function questStatus(id)
+    local first = #chat + 1
+    command("status " .. id)
+    return table.concat(chat, "\n", first)
+end
+assert(questStatus(1):find("  ·  Pinned", 1, true))
 for _, api in ipairs({"GetUnitName", "UnitGUID", "GetNumGroupMembers", "UnitIsConnected"}) do
     local saved, traffic = _G[api], #sent
     _G[api] = function(unit, ...)
@@ -597,6 +607,7 @@ advance(.4)
 assert(ns.byID[1].outOfArea and ns.PartyFocus:ShouldGroup(ns.byID[2]) and ns:IsPriority(ns.byID[2]))
 command("status")
 assert(table.concat(chat, " "):find("1/2 shared quests in this area", 1, true))
+assert(table.concat(chat, " "):find("1 pinned  ·  1 outside the current area  ·  Sync Party Pins on", 1, true))
 command("")
 assert(#entry(menu, "All party quests").menuList == 2 and ns.pins[1])
 proxies.QuestieTogether_localPartyQuests.set(false)
@@ -723,8 +734,25 @@ assert(ns.byID[442].main.count == "0/2" and ns.PartyFocus:ShouldGroup(ns.byID[44
 local tracked = false
 modules.TrackerData = {GetQuest = function(id) if id == 442 then return {Id = id} end end}
 modules.QuestieTracker = {IsTrackedByQuestie = function(id) return id == 442 and tracked end}
-command("status 442")
-assert(chat[#chat]:find("Untracked in Questie") and chat[#chat-3]:find("Assault on Fenris Isle"))
+do
+    local original = Questie.db.profile
+    Questie.db.profile = {enabled = true, iconTheme = "questie", enableObjectives = true, enableMapIcons = true,
+        showPartyQuestObjectives = true, hideUntrackedQuestsMapIcons = true}
+    modules.QuestieQuest = {ShouldShowQuestNotes = function(_, id) return id == 442 and tracked end}
+    C_CVar = {GetCVar = function(key) if key == "questPOI" then return "1" end end}
+    local result = questStatus(442)
+    assert(result:find("Assault on Fenris Isle") and result:find("Not pinned") and result:find("Untracked in Questie"))
+    assert(result:find("Extra Questie markers") and result:find("Track this quest") and result:find("Hide icons of untracked quests"))
+    assert(result:find("Blizzard party map") and result:find("dots can show a party badge"))
+    assert(not tracked and Questie.db.profile.hideUntrackedQuestsMapIcons)
+    C_CVar.GetCVar = function() return "0" end
+    assert(questStatus(442):find("Quest Objectives off"))
+    ns.settings.partyPins = false
+    result = questStatus(442)
+    assert(result:find("Show Extra Party Quest Icons is off") and not result:find("Track this quest"))
+    ns.settings.partyPins = true
+    Questie.db.profile, modules.QuestieQuest, C_CVar = original, nil, nil
+end
 tracked = true
 fire("QUEST_WATCH_LIST_CHANGED", 442, true)
 advance(.4)

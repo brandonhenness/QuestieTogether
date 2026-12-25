@@ -5,8 +5,10 @@ ns.DaylightJournal = Journal
 -- Daylight's journal veils the regular map log independently of its tracker.
 local PARTY = "Party quests"
 local host, buttons, deferred, grouped, inLog, displayed, session
-local PIN, pinRows = 15, {}
-local displayedPins
+local PIN, BADGE = 15, 18
+local decorated = {}
+local displayedPins, displayedLast
+local highlighted, hoverID
 
 function Journal:Visible()
     local f = host and host.frame
@@ -15,8 +17,27 @@ end
 
 local function stack()
     local f = host and host.frame
-    if f and f:IsVisible() and f.list and host.S.page == "list" and host.S.query == "" then
+    if f and f:IsVisible() and f.list and host.S.page == "list" then
         return f.list.stack
+    end
+end
+
+-- Our map button sits above the game's quest pin. Daylight can reveal
+-- accepted quests itself, but it doesn't own the teammate-only rows.
+function Journal:MapHover(id)
+    if highlighted then highlighted:UnlockHighlight(); highlighted = nil end
+    hoverID = id
+    local s = stack()
+    if not s then return end
+    if host.MapHover then pcall(host.MapHover, id and {id} or nil) end
+    if not id or not buttons then return end
+    for _, b in ipairs(buttons) do
+        if b.qtgID == id and b.qtgSession == ns.session and b:IsVisible() then
+            b:LockHighlight()
+            highlighted = b
+            if s.Reveal then pcall(s.Reveal, s, b) end
+            break
+        end
     end
 end
 
@@ -81,17 +102,6 @@ local function leave(b)
     if GameTooltip and GameTooltip:GetOwner() == b then GameTooltip:Hide() end
 end
 
--- Daylight anchors the party mark and the title to its progress counter.
--- Move that one anchor inwards, leaving its watch dot and level untouched.
--- Reset it before Daylight reuses this piece for an ordinary quest.
-local function clearPins()
-    for b in pairs(pinRows) do
-        ns.PinButton:Detach(b)
-        if b.prog then b.prog:SetPoint("RIGHT", b, "RIGHT", -6, 0) end
-        pinRows[b] = nil
-    end
-end
-
 -- Daylight uses stack keys to animate folds. Give the summary its own
 -- keys and leave the native quest keys and controls in the zones alone.
 local function indexSummary(s)
@@ -109,26 +119,166 @@ local function partyID(b)
     return b.qtgID or (b.quest and b.quest.id)
 end
 
-local function showPins(s, last)
-    if not ns.PinButton then return end
-    for i = 2, last do
-        local b = s.pieces[i]
-        local id = partyID(b)
-        local row = id and ns.byID[id]
-        if row and (b.qtgID or b.prog) then
-            if b.prog then
-                b.prog:SetPoint("RIGHT", b, "RIGHT", -PIN - 8, 0)
-                -- Refit the trailing quest-type tag if a long title clipped.
-                if b.tag and b.tag:IsShown() then
-                    local w, sw = b.title:GetWidth(), b.title:GetStringWidth()
-                    if not (issecretvalue and (issecretvalue(w) or issecretvalue(sw))) and w and sw and w > 0 and sw > w then
-                        b.tag:SetPoint("LEFT", b.title, "LEFT", w + 5, 0)
-                    end
-                end
-            end
-            pinRows[b] = true
-            ns.PinButton:Attach(b, row, b, "RIGHT", "RIGHT", -4, 0, PIN)
+local function track(layer, row)
+    local q = layer:GetParent().quest
+    if q and q.id == row.id and row.mine and not ns.preview
+        and (not ns.Adapter or ns.Adapter:InLog(row.id) == true) then
+        host.Track(q)
+    end
+end
+
+-- Daylight repositions a pressed title relative to the level, or directly
+-- on the row when levels are disabled. Keep both layouts clear of the icon.
+local function unlevelled(b, shift)
+    local layer = decorated[b]
+    if layer and not b.leveled then
+        b.title:SetPoint("LEFT", b, "LEFT", b.textX + BADGE, layer.lift + shift)
+    end
+end
+
+local function controls(b)
+    local layer = CreateFrame("Frame", nil, b)
+    layer:SetAllPoints()
+    layer.journal = true
+    layer.focus = ns.MapLog:NewFocus(layer)
+    layer.focus:SetSize(BADGE, BADGE)
+    if b.quest then
+        b:HookScript("OnMouseDown", function(self, button)
+            unlevelled(self, -1)
+            local active = decorated[self]
+            self.qtgMenu = button == "RightButton" and active and not active.zone
+                and {id = active.id, session = active.session} or nil
+        end)
+        b:HookScript("OnMouseUp", function(self) unlevelled(self, 0) end)
+    end
+    b.qtgControls = layer
+    return layer
+end
+
+local function fitTag(b)
+    if not (b.tag and b.tag:IsShown()) then return end
+    local w, sw = b.title:GetWidth(), b.title:GetStringWidth()
+    if not (issecretvalue and (issecretvalue(w) or issecretvalue(sw))) and w and sw and w > 0 then
+        b.tag:SetPoint("LEFT", b.title, "LEFT", math.min(sw, w) + 5, 0)
+    end
+end
+
+local function clear(b)
+    local layer = decorated[b]
+    if not layer then return end
+    if b == highlighted then b:UnlockHighlight(); highlighted = nil end
+    decorated[b] = nil
+    ns.PinButton:Detach(b)
+    ns.Spoken:Clear(layer)
+    layer:Hide()
+    layer.id, layer.session, layer.mine = nil, nil, nil
+    if b.quest then
+        b.dot:SetPoint("LEFT", b, "LEFT", 4, 0)
+        b.level:SetPoint("LEFT", b, "LEFT", layer.levelX, 0)
+        if not b.leveled then b.title:SetPoint("LEFT", b, "LEFT", b.textX, 0) end
+        b.prog:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+        fitTag(b)
+    end
+end
+
+local function clearAll()
+    for b in pairs(decorated) do clear(b) end
+end
+
+local function placeTitle(b, layer, right)
+    local y = layer.lift
+    b.dot:SetPoint("LEFT", b, "LEFT", BADGE + 4, y)
+    b.level:SetPoint("LEFT", b, "LEFT", BADGE + layer.levelX, y)
+    unlevelled(b, 0)
+    b.prog:SetPoint("RIGHT", b, "RIGHT", -right, y)
+    fitTag(b)
+end
+
+-- Only the summary gains a second line. Zone entries and search results
+-- retain Daylight's compact layout, native watch dot, progress and menus.
+local function decorate(b, row, target, zone)
+    local layer = decorated[b]
+    if layer and (layer.session ~= ns.session or layer.id ~= row.id or layer.mine ~= row.mine) then
+        clear(b)
+        layer = nil
+    end
+    local fresh = not layer
+    if fresh then
+        layer = b.qtgControls or controls(b)
+        decorated[b] = layer
+        layer.id, layer.mine, layer.session, layer.zone = row.id, row.mine, ns.session, zone
+        layer.lift = zone and 0 or (DaylightUI.Style.SIZE.small + 5) / 2
+        if b.quest then layer.levelX = select(4, b.level:GetPoint(1)) or 0 end
+        local line = b:GetHeight() - 2 * layer.lift
+        layer.buttonY = -math.max(0, (line - 14) / 2)
+        local y = zone and 0 or -math.max(0, (line - BADGE) / 2)
+        layer.focus:ClearAllPoints()
+        layer.focus:SetPoint(zone and "LEFT" or "TOPLEFT", layer, zone and "LEFT" or "TOPLEFT", 0, y)
+        if layer.watch then layer.watch:Hide() end
+        if layer.detail then layer.detail:Hide() end
+        layer:Show()
+    end
+    ns.BlizzardPins:StyleBadge(layer.focus, target == row.id, row)
+    if zone then
+        if fresh then placeTitle(b, layer, 6) end
+        return
+    end
+    local play = ns.Spoken:Update(layer, row)
+    if play then
+        layer.play:ClearAllPoints()
+        layer.play:SetPoint("TOPRIGHT", layer, "TOPRIGHT", b.quest and -22 or -4, layer.buttonY)
+    end
+    if b.quest then
+        if host.Track then
+            layer.watch = layer.watch or ns.MapLog:NewWatch(layer, track)
+            layer.watch:SetPoint("TOPRIGHT", layer, "TOPRIGHT", -4, layer.buttonY)
+            layer.watch.check:SetShown(b.quest.watched == true)
+            layer.watch:Show()
         end
+        if not layer.detail then
+            layer.detail = DaylightUI.Style.Text(layer, DaylightUI.Style.SIZE.small, "LEFT")
+            layer.detail:SetPoint("BOTTOMLEFT", layer, "BOTTOMLEFT", BADGE + 6, 3)
+            layer.detail:SetPoint("BOTTOMRIGHT", layer, "BOTTOMRIGHT", -PIN - 8, 3)
+            layer.detail:SetWordWrap(false)
+        end
+        layer.detail:SetText(ns.MapLog:PartyDetail(row))
+        layer.detail:Show()
+        if fresh or play ~= layer.voiced then placeTitle(b, layer, play and 40 or 23) end
+    else
+        b.title:SetPoint("TOPRIGHT", b, "TOPRIGHT", play and -23 or -6, -3)
+        if fresh and row.id == hoverID and not ns.preview then
+            b:LockHighlight()
+            highlighted = b
+        end
+    end
+    layer.voiced = play
+    if fresh then ns.PinButton:Attach(b, row, b, "BOTTOMRIGHT", "BOTTOMRIGHT", -4, 2, PIN) end
+end
+
+local function refreshControls(s, last, layout)
+    local target, shift = ns.PartyFocus:MapTarget(), 0
+    for i, b in ipairs(s.pieces) do
+        if shift > 0 then
+            b.stackY = b.stackY + shift
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", s.child, "TOPLEFT", 0, -b.stackY)
+        end
+        local row = ns.byID[partyID(b)]
+        local zone = i > last
+        if row and (not zone or ns.BlizzardPins:CanMark(row)) then
+            if layout and b.quest and not zone then
+                local extra = DaylightUI.Style.SIZE.small + 5
+                b:SetHeight(b:GetHeight() + extra)
+                shift = shift + extra
+            end
+            decorate(b, row, target, zone)
+        else
+            clear(b)
+        end
+    end
+    if layout and (shift > 0 or buttons) then
+        s.y = s.y + shift
+        s:End()
     end
 end
 
@@ -175,11 +325,16 @@ local function make(parent)
         text:SetWordWrap(false)
         return text
     end
-    b.title = line(style.SIZE.body, 6, "TOP", -3)
-    b.detail = line(style.SIZE.small, 14, "BOTTOM", 3)
+    b.title = line(style.SIZE.body, BADGE + 4, "TOP", -3)
+    b.detail = line(style.SIZE.small, BADGE + 6, "BOTTOM", 3)
+    b:SetScript("OnMouseDown", function(self)
+        self.pressID, self.pressSession = self.qtgID, self.qtgSession
+    end)
     b:SetScript("OnClick", function(self)
         local row = current(self)
-        if row and not InCombatLockdown() then ns:Open(row.id, self) end
+        local same = not self.pressID or (self.pressID == self.qtgID and self.pressSession == self.qtgSession)
+        self.pressID, self.pressSession = nil, nil
+        if same and row and not InCombatLockdown() then ns:Open(row.id) end
     end)
     b:SetScript("OnEnter", function(self)
         local row = current(self)
@@ -266,26 +421,46 @@ local function insertPeers(s, rows, at)
         end
         s.y = height + shift
     end
-    s:End()
     return last
 end
 
 local function fill(original, lift)
     local s = stack()
     local keep = s and s.Scrolled and s:Scrolled()
-    clearPins()
+    clearAll()
     original(lift)
     displayed, buttons = nil, nil
     if not keep or stack() ~= s or not (s.Section and s.Piece and s.End and s.ScrollTo) then return end
     local at = indexSummary(s)
     if locked() then return end
+    if host.S.query ~= "" then
+        refreshControls(s, 0)
+        return
+    end
     local rows, pins = collect()
     displayed, session, displayedPins = {}, ns.session, pins
     for i, row in ipairs(rows) do displayed[i] = row.id end
     local last = #rows > 0 and insertPeers(s, rows, at) or at - 1
     promotePins(s, pins, last)
-    showPins(s, last)
+    displayedLast = last
+    refreshControls(s, last, true)
     s:ScrollTo(keep)
+end
+
+-- Only the summary uses QT's cursor menu. The original zone copy still
+-- opens Daylight's menu, including its track, share and abandon actions.
+local function menu(original, q, owner)
+    local layer = decorated[owner]
+    local press = owner and owner.qtgMenu
+    if press then
+        owner.qtgMenu = nil
+        if not layer or layer.zone or press.id ~= layer.id or press.session ~= layer.session then return end
+    end
+    if not layer or layer.zone then return original(q, owner) end
+    if not InCombatLockdown() and layer.session == ns.session and layer:IsVisible()
+        and q and q.id == layer.id and ns.PartyFocus:ShouldGroup(ns.byID[q.id]) then
+        ns:Open(q.id)
+    end
 end
 
 local function sharedTip(b)
@@ -314,6 +489,7 @@ local function connect()
         return
     end
     host = j
+    if j.Menu then view.Wrap(j, "Menu", menu) end
     if view.Hook then
         if j.Tip then view.Hook(j, "Tip", sharedTip) end
         if j.Apply then
@@ -328,7 +504,7 @@ function Journal:Refresh()
     if not host and not ns.rows[1] then return end
     if not host then connect() end
     if not (host and host.frame and host.frame:IsVisible()) then
-        clearPins()
+        clearAll()
         displayed = nil
         return
     end
@@ -339,7 +515,12 @@ function Journal:Refresh()
         host.Refresh(false)
         return
     end
-    if not stack() then return end
+    local s = stack()
+    if not s then return end
+    if host.S.query ~= "" then
+        refreshControls(s, 0)
+        return
+    end
     local rows, pins = collect()
     local rebuild = not displayed or #rows ~= #displayed or session ~= ns.session or #pins ~= #displayedPins
     if not rebuild then
@@ -354,8 +535,11 @@ function Journal:Refresh()
     end
     if rebuild then
         host.FillList(false)
-    elseif buttons then
+    else
         -- Progress changes alone should never reset scrolling or keyboard focus.
-        for i, row in ipairs(rows) do paint(buttons[i], row) end
+        if buttons then
+            for i, row in ipairs(rows) do paint(buttons[i], row) end
+        end
+        refreshControls(s, displayedLast)
     end
 end
