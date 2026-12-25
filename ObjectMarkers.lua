@@ -2,9 +2,49 @@ local addon, ns = ...
 local Markers = {}
 ns.ObjectMarkers = Markers
 
--- One interaction plate, one reusable gear. Never hide, recolor or move
--- the game's own interaction texture.
-local path = "Interface\\AddOns\\" .. addon .. "\\ObjectMarkers.tga"
+-- Use WoW's Interact cursor directly, including in the target-free preview.
+-- The only part of the QT sheet used here is the small white star.
+local gear = "Interface\\CURSOR\\Interact"
+local stars = "Interface\\AddOns\\" .. addon .. "\\ObjectMarkers.tga"
+local blue = {.23, .68, 1}
+local glints = {
+    {-17, 5, 15, .00}, {14, 10, 17, .55}, {-5, 17, 12, .26},
+    {  6,-16, 13, .78}, {18, -7, 12, .33}, {-12,-12, 16, .67},
+}
+
+local function animate(f, elapsed)
+    f.delta = f.delta + elapsed
+    if f.delta < .033 then return end
+    f.clock, f.delta = (f.clock + f.delta) % 1.8, 0
+    for i, star in ipairs(f.stars) do
+        local spec = glints[i]
+        local t = (f.clock / 1.8 + spec[4]) % 1
+        local shine = math.sin(t * math.pi) ^ 3
+        local size = spec[3] * (.4 + .7 * shine)
+        star:SetSize(size, size)
+        star:SetAlpha(shine)
+        star:SetPoint("CENTER", f, "CENTER", spec[1], spec[2] + 14 * (t - .5))
+    end
+end
+
+local function setGlints(f, on)
+    if f.glinting == on then return end
+    if on and not f.stars then
+        f.stars, f.clock, f.delta = {}, 0, 0
+        for i = 1, #glints do
+            local star = f:CreateTexture(nil, "OVERLAY")
+            star:SetTexture(stars)
+            star:SetTexCoord(0, .5, .5, 1)
+            star:SetBlendMode("ADD")
+            star:SetVertexColor(unpack(blue))
+            f.stars[i] = star
+        end
+    end
+    f.glinting = on
+    for _, star in ipairs(f.stars) do star:SetShown(on) end
+    f:SetScript("OnUpdate", on and animate or nil)
+    if on then animate(f, .034) end
+end
 
 local function createMarker(parent)
     local f = CreateFrame("Frame", nil, parent)
@@ -12,36 +52,55 @@ local function createMarker(parent)
     f:EnableMouse(false)
     f:SetSize(32, 32)
     f.symbol = f:CreateTexture(nil, "ARTWORK")
-    f.symbol:SetTexture(path)
-    f.symbol:SetTexCoord(0, .5, 0, .5)
+    f.symbol:SetTexture(gear)
     f.symbol:SetAllPoints(f)
+    f.glinting = false
     return f
+end
+
+local function paint(f, shared, sparkles)
+    f.symbol:SetDesaturated(shared)
+    if shared then f.symbol:SetVertexColor(unpack(blue))
+    else f.symbol:SetVertexColor(1, 1, 1) end
+    setGlints(f, shared and sparkles)
+    f:Show()
 end
 
 -- Preview has no dependency on target state, quest data, or group membership.
 local sample, serial = nil, 0
+local function hidePreview()
+    if not sample then return end
+    setGlints(sample.shared, false)
+    sample:Hide()
+end
+
 function Markers:Preview()
     if not sample then
         sample = CreateFrame("Frame", nil, UIParent)
         sample:SetFrameStrata("DIALOG")
         sample:EnableMouse(false)
-        sample:SetSize(150, 110)
+        sample:SetSize(292, 110)
         sample:SetPoint("CENTER", UIParent, "CENTER", 0, 126)
         local bg = sample:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints(sample)
         bg:SetColorTexture(.025, .032, .057, .90)
-        sample.marker = createMarker(sample)
-        sample.marker:SetPoint("CENTER", sample, "CENTER", 0, 10)
-        sample.marker:Show()
-        local label = sample:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        label:SetPoint("BOTTOM", sample, "BOTTOM", 0, 11)
-        label:SetText("You need it")
-        label:SetTextColor(1, .70, .16)
+        for i, key in ipairs({"mine", "shared"}) do
+            local x = i == 1 and -71 or 71
+            sample[key] = createMarker(sample)
+            sample[key]:SetPoint("CENTER", sample, "CENTER", x, 10)
+            local label = sample:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            label:SetPoint("BOTTOM", sample, "BOTTOM", x, 11)
+            label:SetText(i == 1 and "You need it" or "You + teammate")
+            if i == 1 then label:SetTextColor(1, .70, .16)
+            else label:SetTextColor(unpack(blue)) end
+        end
     end
+    paint(sample.mine, false, false)
+    paint(sample.shared, true, true)
     sample:Show()
     serial = serial + 1
     local current = serial
-    C_Timer.After(7, function() if serial == current then sample:Hide() end end)
+    C_Timer.After(7, function() if serial == current then hidePreview() end end)
 end
 
 local unit = "softinteract"
@@ -75,7 +134,7 @@ end
 local function inspect()
     if not tracking then return reason or "Markers off" end
     if ns.ObjectTargeting.paused then return "Paused while fishing" end
-    local status, guid = ns.ObjectTargeting:Current()
+    local status, guid, shared = ns.ObjectTargeting:Current()
     if not guid then return status end
     local prefix = status .. "  ·  "
     local plate = plateFor(guid)
@@ -90,13 +149,14 @@ local function inspect()
     end
     local soft = frame.SoftTargetFrame
     if not usable(soft) or not usable(soft.Icon) then return prefix .. "Interaction anchor unavailable" end
-    return status, plate, soft, plateUnit, guid
+    return status, plate, soft, plateUnit, guid, shared
 end
 
 local function detach()
     if not attached then return end
     attached, token = nil, nil
     marker:Hide()
+    setGlints(marker, false)
     marker:ClearAllPoints()
     marker:SetParent(UIParent)
 end
@@ -104,7 +164,7 @@ end
 local function draw()
     -- The interaction GUID can become readable after the change event.
     ns.ObjectTargeting:RefreshTarget()
-    local _, plate, soft, plateUnit, guid = inspect()
+    local _, plate, soft, plateUnit, guid, shared = inspect()
     if not plate then detach() return end
     if attached ~= guid or token ~= plateUnit or marker:GetParent() ~= plate then
         detach()
@@ -113,9 +173,14 @@ local function draw()
         marker:SetParent(plate)
         local level = soft:GetFrameLevel()
         if not secret(level) and type(level) == "number" then marker:SetFrameLevel(level + 2) end
-        marker:SetPoint("CENTER", soft.Icon, "CENTER", 0, 0)
     end
-    marker:Show()
+    -- Match a visible cursor's bounds without changing the pooled Blizzard
+    -- texture. A hidden anchor can have a zero size.
+    marker:ClearAllPoints()
+    if soft.Icon:IsVisible() then marker:SetAllPoints(soft.Icon)
+    else marker:SetPoint("CENTER", soft.Icon, "CENTER", 0, 0) end
+    -- A teammate can finish while this same object remains selected.
+    paint(marker, shared, ns.settings.objectSparkles)
 end
 
 local function redraw()
@@ -183,7 +248,7 @@ end
 events:SetScript("OnEvent", function(_, event, value)
     if event == "PLAYER_LEAVING_WORLD" then
         leaving = true
-        if sample then sample:Hide() end
+        hidePreview()
         Markers:Refresh()
     elseif event == "PLAYER_ENTERING_WORLD" then
         leaving = false

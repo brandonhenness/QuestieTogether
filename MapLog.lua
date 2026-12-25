@@ -3,18 +3,18 @@ local MapLog = {}
 ns.MapLog = MapLog
 
 -- Forever's QuestScrollFrame.Contents is a VerticalLayoutFrame. A single
--- ordinary layout child scrolls and clips like the other headers. It owns no
--- Blizzard quest IDs, watches, title buttons, POIs or selected quest state.
+-- ordinary layout child scrolls and clips like the other headers. It shares
+-- the game's watch and focus state without claiming a native title button.
 local section, watched, updating, queued, deferred
-local HEADER, ROW = 22, 36
+local zoneBadges, hooked = {}, false
+local HEADER, ROW = 22, 42
 local SOURCE = "QuestieTogetherMapLog"
 
 local function locked()
     return InCombatLockdown and InCombatLockdown()
 end
 
--- This list is a party summary. Blizzard retains the real log entries,
--- including their track, abandon and quest-detail controls under each zone.
+-- Blizzard retains the real log entries and their quest-detail controls.
 local function eligible(row)
     if not row then return false end
     if ns.preview then return not row.previewHidden end
@@ -61,13 +61,83 @@ local function enter(button)
     end
 end
 
-local function label(button, font, x, y)
+local function label(button, font, x, y, right)
     local text = button:CreateFontString(nil, "ARTWORK", font)
     text:SetPoint("TOPLEFT", button, "TOPLEFT", x, y)
-    text:SetPoint("TOPRIGHT", button, "TOPRIGHT", -5, y)
+    text:SetPoint("TOPRIGHT", button, "TOPRIGHT", -right, y)
     text:SetJustifyH("LEFT")
     text:SetWordWrap(false)
     return text
+end
+
+-- A refresh can sort the same button onto another quest during a click.
+local function press(self)
+    local b = self:GetParent()
+    self.pressedID, self.pressedSession = b.id, b.session
+end
+
+local function released(self)
+    local b = self:GetParent()
+    local same = not self.pressedID or (self.pressedID == b.id and self.pressedSession == b.session)
+    self.pressedID, self.pressedSession = nil, nil
+    if same and self:IsVisible() and not locked() then return current(b) end
+end
+
+local function newFocus(b)
+    local focus = CreateFrame("Button", nil, b)
+    focus:SetSize(24, 24)
+    focus:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -1)
+    focus.icon = focus:CreateTexture(nil, "ARTWORK")
+    focus.icon:SetAllPoints()
+    focus:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    focus:SetScript("OnEnter", function() enter(b) end)
+    focus:SetScript("OnLeave", function() leave(b) end)
+    focus:SetScript("OnMouseDown", press)
+    focus:SetScript("OnClick", function(self, mouse)
+        local row = released(self)
+        if not row then return end
+        if mouse == "RightButton" then ns:Open(row.id, b) return end
+        ns.PartyFocus:Toggle(row, true)
+        MapLog:Refresh()
+    end)
+    return focus
+end
+
+-- nil means this quest has no usable local watch control. An unwatched
+-- quest returns false and still gets an empty checkbox.
+local function watchState(row)
+    local log = C_QuestLog
+    if ns.preview or not row.mine or not (log and log.GetQuestWatchType and QuestMapQuestOptions_TrackQuest) then return end
+    if ns.Adapter and ns.Adapter:InLog(row.id) == false then return end
+    if log.IsQuestDisabledForSession then
+        local ok, disabled = pcall(log.IsQuestDisabledForSession, row.id)
+        if not ok or (issecretvalue and issecretvalue(disabled)) or disabled then return end
+    end
+    local ok, value = pcall(log.GetQuestWatchType, row.id)
+    if ok and not (issecretvalue and issecretvalue(value)) then return value ~= nil end
+end
+
+local function newWatch(b)
+    local box = CreateFrame("Button", nil, b)
+    box:SetSize(14, 14)
+    box:SetPoint("TOPRIGHT", b, "TOPRIGHT", -1, -6)
+    local square = box:CreateTexture(nil, "BACKGROUND")
+    square:SetAtlas("questlog-icon-ticksquare", true)
+    square:SetPoint("CENTER")
+    box.check = box:CreateTexture(nil, "ARTWORK")
+    box.check:SetAtlas("questlog-icon-checkmark-yellow", true)
+    box.check:SetPoint("CENTER", box, "CENTER", 1, 1)
+    box:SetHighlightAtlas("questlog-icon-ticksquare")
+    box:RegisterForClicks("LeftButtonUp")
+    box:SetScript("OnMouseDown", press)
+    box:SetScript("OnClick", function(self)
+        local row = released(self)
+        if not row or watchState(row) == nil then return end
+        -- This is the same toggle as the native log, including watch limits.
+        QuestMapQuestOptions_TrackQuest(row.id)
+        MapLog:Refresh()
+    end)
+    return box
 end
 
 local function newRow(parent, i)
@@ -75,8 +145,9 @@ local function newRow(parent, i)
     b:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -HEADER - (i - 1) * ROW)
     b:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -HEADER - (i - 1) * ROW)
     b:SetHeight(ROW)
-    b.title = label(b, "GameFontNormalLeft", 20, -3)
-    b.detail = label(b, "ObjectiveFont", 28, -19)
+    b.title = label(b, "GameFontNormalLeft", 28, -5, 5)
+    b.detail = label(b, "ObjectiveFont", 36, -23, 22)
+    b.focus = newFocus(b)
     b.detail:SetTextColor(.85, .85, .85)
     b:SetHighlightAtlas("questlog-quest-glow-yellow")
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -129,13 +200,55 @@ local function setRowCount(f, visible)
         leave(b)
         b.id, b.session, b.mine = nil, nil, nil
         if ns.PinButton then ns.PinButton:Detach(b) end
+        ns.Spoken:Clear(b)
         b:Hide()
     end
     f.visible = visible
 end
 
+-- A zone's POI is pooled separately from its title. Overlay only active
+-- three-dot buttons. Blizzard still receives hovers and navigation clicks.
+local function zoneBadge(poi)
+    local layer = zoneBadges[poi]
+    if not layer then
+        layer = CreateFrame("Frame", nil, poi)
+        layer:SetSize(24, 24)
+        layer:SetPoint("CENTER")
+        layer:SetFrameLevel(poi:GetFrameLevel() + 3)
+        layer.icon = layer:CreateTexture(nil, "ARTWORK")
+        layer.icon:SetAllPoints()
+        -- A pooled button can reappear for a different quest before the
+        -- next refresh, including a turn-in that must keep its native art.
+        layer:SetScript("OnHide", function(self) self:Hide() end)
+        zoneBadges[poi] = layer
+    end
+    return layer
+end
+
+local function updateZones(contents, target)
+    local pool = contents and contents.buttonPool
+    local progress = POIButtonUtil and POIButtonUtil.Style and POIButtonUtil.Style.QuestInProgress
+    local keep = {}
+    if pool and pool.EnumerateActive and progress and not ns.preview then
+        for poi in pool:EnumerateActive() do
+            local id = poi.GetQuestID and poi:GetQuestID()
+            if not (issecretvalue and issecretvalue(id)) and id and poi:IsShown()
+                and poi.GetStyle and poi:GetStyle() == progress and ns.BlizzardPins:CanMark(ns.byID[id]) then
+                local layer = zoneBadge(poi)
+                ns.BlizzardPins:StyleBadge(layer, target == id, ns.byID[id])
+                layer:Show()
+                keep[poi] = true
+            end
+        end
+    end
+    for poi, layer in pairs(zoneBadges) do
+        if not keep[poi] then layer:Hide() end
+    end
+end
+
 local function hide()
     if not section then return end
+    updateZones(nil)
     coverCaption(section, nil)
     if not section:IsShown() then return end
     section:Hide()
@@ -155,10 +268,17 @@ local function schedule()
     end)
 end
 
+function MapLog:Schedule()
+    schedule()
+end
+
 local function watch(scroll)
     if watched == scroll then return end
     if section and section:GetParent() ~= scroll.Contents then hide() section = nil end
     watched = scroll
+    if not hooked and hooksecurefunc and QuestLogQuests_Update then
+        hooked = pcall(hooksecurefunc, "QuestLogQuests_Update", schedule)
+    end
     scroll:HookScript("OnShow", schedule)
     scroll:HookScript("OnSizeChanged", schedule)
     scroll:HookScript("OnHide", function(self)
@@ -180,28 +300,40 @@ local function populate(f, rows, scroll, width)
     f.header:SetHeaderText(ns.preview and "Party quests (Preview)" or ("Party quests (" .. #rows .. ")"))
     f.header:UpdateCollapsedState(f.collapsed)
     f.header.tooltipText = ns.preview and "Sample quests" or
-        "Compare party progress or ask for a quest. Use the original entry under its zone to track it."
+        "Click a badge to focus a quest. Check a quest you have to track it. Pin a goal beside its progress."
     -- EmptyText is centered 50px above the middle of the log. Blizzard
     -- can show it after this refresh when the last personal quest goes away.
     local overlaps = visible > 0 and height > scroll:GetHeight() / 2 - 74
     coverCaption(f, overlaps and scroll.EmptyText or nil)
     setRowCount(f, visible)
+    local target = ns.PartyFocus:MapTarget()
     for i = 1, visible do
         local b, row = f.items[i], rows[i]
         if row.id ~= b.id or row.mine ~= b.mine or b.session ~= ns.session then leave(b) end
         b.id, b.session, b.mine = row.id, ns.session, row.mine
+        ns.BlizzardPins:StyleBadge(b.focus, target == row.id, row)
+        local checked = watchState(row)
+        if checked ~= nil then
+            b.watch = b.watch or newWatch(b)
+            b.watch.check:SetShown(checked)
+            b.watch:Show()
+        elseif b.watch then b.watch:Hide() end
+        local play = ns.Spoken:Update(b, row)
+        local right = play and 40 or checked ~= nil and 21 or 5
+        b.title:SetPoint("TOPRIGHT", b, "TOPRIGHT", -right, -5)
         b.title:SetText(ns:QuestTitle(row))
         local detail = ns:PartyText(row)
         if not detail and row.mine and row.shared and ns.settings.inline and row.main and row.main.count then
             detail = "Party progress " .. row.main.count
         end
         b.detail:SetText(detail or row.reason)
-        if ns.PinButton then ns.PinButton:Attach(b, row, b, "TOPLEFT", "TOPLEFT", 1, -2, 16) end
+        if ns.PinButton then b.pin = ns.PinButton:Attach(b, row, b, "TOPRIGHT", "TOPRIGHT", 0, -23, 16) end
         b:Show()
         if GameTooltip and GameTooltip:GetOwner() == b then tooltip(b, row) end
     end
     f:Show()
     if changed then scroll.Contents:Layout() end
+    updateZones(scroll.Contents, target)
 end
 
 local function update()
@@ -265,6 +397,12 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("ADDON_LOADED")
-events:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_REGEN_ENABLED" or (not watched and QuestScrollFrame) then schedule() end
+events:RegisterEvent("CVAR_UPDATE")
+events:RegisterEvent("SUPER_TRACKING_CHANGED")
+events:RegisterEvent("QUEST_WATCH_LIST_CHANGED")
+events:SetScript("OnEvent", function(_, event, name)
+    if event == "CVAR_UPDATE" and ((issecretvalue and issecretvalue(name))
+        or type(name) ~= "string" or name:lower() ~= "questpoi") then return end
+    if event ~= "ADDON_LOADED" or (not watched and QuestScrollFrame)
+        or name == "Spoken_Quests" or name == "Spoken" then schedule() end
 end)

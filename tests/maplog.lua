@@ -23,6 +23,7 @@ local function frame(parent)
     function f:IsShown() return self.shown end
     function f:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
     function f:SetScript(key, fn) self.scripts[key] = fn end
+    function f:GetScript(key) return self.scripts[key] end
     function f:HookScript(key, fn) assert(not self.scripts[key]) self:SetScript(key, fn) end
     function f:SetShown(value)
         if self.shown == value then return end
@@ -42,11 +43,28 @@ local function frame(parent)
     function f:SetAlpha(alpha) self.alpha = alpha end
     function f:CreateFontString() return frame(self) end
     function f:CreateTexture()
-        return {SetAllPoints = noop, SetTexture = function(self, value) self.file = value end,
-            SetTexCoord = function(self, left) self.left = left end}
+        local t = frame()
+        t.parent = self
+        t.SetAllPoints = noop
+        function t:SetTexture(value) self.file = value end
+        function t:SetTexCoord(left) self.left = left end
+        function t:SetAtlas(value) self.atlas = value end
+        function t:SetVertexColor(r,g,b) self.green = g end
+        function t:SetDesaturated(value) self.desaturated = value end
+        return t
     end
-    f.ClearAllPoints = noop
-    f.SetWordWrap, f.SetPoint, f.SetTextColor, f.SetJustifyH = noop, noop, noop, noop
+    function f:CreateLine()
+        local line = self:CreateTexture()
+        line.SetStartPoint, line.SetEndPoint, line.SetThickness, line.SetColorTexture = noop, noop, noop, noop
+        return line
+    end
+    function f:GetFrameLevel() return self.level or 1 end
+    function f:SetFrameLevel(level) self.level = level end
+    function f:SetPoint(point, anchor, rel, x, y)
+        self[point] = {anchor = anchor, rel = rel, x = x, y = y}
+    end
+    f.ClearAllPoints, f.SetHitRectInsets = noop, noop
+    f.SetWordWrap, f.SetTextColor, f.SetJustifyH = noop, noop, noop
     f.RegisterEvent, f.RegisterForClicks, f.SetHighlightAtlas = noop, noop, noop
     return f
 end
@@ -71,6 +89,8 @@ function tip:AddLine(s) self.lines[#self.lines + 1] = s end
 local ns = {settings = {inline = true, partySection = false}, active = true, session = {}, rows = {}, byID = {}}
 assert(loadfile("PartyFocus.lua"))("QuestieTogether", ns)
 assert(loadfile("PinButton.lua"))("QuestieTogether", ns)
+assert(loadfile("BlizzardPins.lua"))("QuestieTogether", ns)
+assert(loadfile("Spoken.lua"))("QuestieTogether", ns)
 function ns:RequestRefresh() self.refresh = true end
 assert(loadfile("UI.lua"))("QuestieTogether", ns)
 function ns:Open(id, anchor) self.open, self.anchor = id, anchor end
@@ -142,7 +162,7 @@ ns.byID[3].outOfArea = nil
 refresh()
 assert(block.items[1].detail.text == "Party total 12/18")
 assert(not block.back and not block.next and not block.counter)
-assert(block.height == 22 + 7 * 36 and #block.items == 7)
+assert(block.height == 22 + 7 * 42 and #block.items == 7)
 for i = 1, 7 do assert(block.items[i].id == i + 2 and block.items[i]:IsVisible()) end
 -- A Daylight journal replaces the visible Blizzard list when enabled.
 ns.DaylightJournal = {Visible = function() return true end}
@@ -155,7 +175,7 @@ local count = layouts
 for _ = 1, 20 do refresh() end
 assert(layouts == count and #contents.children == 2)
 local b = block.items[1]
-local pin = assert(b.children[3])
+local pin = assert(b.pin)
 assert(pin.width == 16 and pin.height == 16 and pin.icon.file:find("Pin.tga", 1, true))
 pin.scripts.OnEnter(pin)
 assert(tip.owner == pin and tip.text == "Pin party goal" and pin.icon.left == 0)
@@ -178,7 +198,7 @@ assert(tip.lines[1] == "Pinned by Mira" and tip.owner == pin and pin.icon.left =
 pin.scripts.OnLeave(pin)
 -- A teammate can pin the same quest between mouse down and release.
 -- A change to an unrelated pin must leave this click usable.
-local other = block.items[2].children[3]
+local other = block.items[2].pin
 other.scripts.OnMouseDown(other, "LeftButton")
 ns.pins = {[3] = true, [4] = true}
 refresh()
@@ -217,7 +237,7 @@ assert(b.id == 3 and block.header.text == "Party quests (7)")
 -- original zone entries together. Keep using the same buttons as it shrinks.
 for id = 10, 42 do add(id, false) end
 refresh()
-assert(block.height == 22 + 40 * 36 and #block.items == 40)
+assert(block.height == 22 + 40 * 42 and #block.items == 40)
 assert(personal.y == block.height + 7 and contents.height == personal.y + personal.height)
 assert(personal.y > scroll.height)
 local last = block.items[40]
@@ -231,7 +251,7 @@ assert(last.detail.text == "Party total 17/18" and layouts == oldLayouts)
 pin.scripts.OnMouseDown(pin, "LeftButton")
 ns.byID[3].outOfArea = true
 refresh()
-assert(not lit and not tip.owner and b.id == 4 and not last.shown and not last.id and not last.children[3].id)
+assert(not lit and not tip.owner and b.id == 4 and not last.shown and not last.id and not last.pin.id)
 pin.scripts.OnClick(pin, "LeftButton")
 assert(not next(ns.pins), "A filter change must not pin a recycled quest")
 ns.byID[3].outOfArea = nil
@@ -240,12 +260,12 @@ assert(block.items[40] == last and last.id == 42)
 block.header.click()
 refresh()
 assert(block.header.collapsed and block.height == 22 and personal.y < 32)
-for _, button in ipairs(block.items) do assert(not button.shown and not button.id and not button.children[3].id) end
+for _, button in ipairs(block.items) do assert(not button.shown and not button.id and not button.pin.id) end
 block.header.click()
 assert(b.shown and b.id == 3 and last.id == 42 and block.items[40] == last)
 for id = 42, 10, -1 do ns.byID[id] = nil; table.remove(ns.rows) end
 refresh()
-assert(block.height == 22 + 7 * 36 and not block.items[8].shown and not last.shown)
+assert(block.height == 22 + 7 * 42 and not block.items[8].shown and not last.shown)
 local function titleHover(id)
     tip.lines, tip.owner = {"Native"}, personal
     handlers["QuestMapLogTitleButton.OnEnter"](personal, id)
@@ -291,7 +311,7 @@ assert(scroll.EmptyText:GetAlpha() == 0)
 scroll.height = 300
 scroll.scripts.OnSizeChanged()
 drain()
-assert(block.height == 22 + 7 * 36 and block.items[7].id == 9 and block.items[7]:IsVisible())
+assert(block.height == 22 + 7 * 42 and block.items[7].id == 9 and block.items[7]:IsVisible())
 assert(scroll.EmptyText:IsShown() and scroll.EmptyText:GetAlpha() == 0)
 block.header.click()
 assert(scroll.EmptyText:GetAlpha() == .8 and block.header.collapsed)
@@ -367,7 +387,7 @@ compare()
 assert(not me.complete and block.shown and block.header.text == "Party quests (7)")
 -- Pin the last peer in the continuous list. Local and remote pins sort
 -- at the top without rebuilding the layout or hiding the remaining rows.
-local peerPin = block.items[7].children[3]
+local peerPin = block.items[7].pin
 assert(block.items[7].id == 81 and peerPin.id == 81 and peerPin:IsVisible())
 oldLayouts = layouts
 peerPin.scripts.OnClick(peerPin)
@@ -378,12 +398,12 @@ other.scripts.OnClick(other)
 compare()
 assert(ns.pins[1] and ns.pins[81] and b.id == 1 and block.items[2].id == 81)
 assert(pin.icon.left == .5 and other.icon.left == .5)
-local thirdPin = block.items[3].children[3]
+local thirdPin = block.items[3].pin
 assert(thirdPin.id == 2)
 thirdPin.scripts.OnClick(thirdPin)
 compare()
 assert(b.id == 1 and block.items[2].id == 2 and block.items[3].id == 81)
-assert(thirdPin.icon.left == .5 and block.items[4].children[3].icon.left == 0)
+assert(thirdPin.icon.left == .5 and block.items[4].pin.icon.left == 0)
 thirdPin.scripts.OnClick(thirdPin)
 compare()
 assert(block.items[3].id == 3 and block.items[7].id == 81)
@@ -443,4 +463,125 @@ assert(ns.open == 442)
 ns.byID[442].outOfArea = true
 refresh()
 assert(not block.shown and not tip.owner and personal.y == 0)
+
+-- One local quest and a teammate-only quest in the same list. The
+-- Blizzard control beside the original Tanaris entry stays clickable.
+assert(loadfile("PartyPins.lua"))("QuestieTogether", ns)
+ns.Tracker, ns.rows, ns.byID, ns.session = nil, {}, {}, {}
+ns.settings.enabled, ns.settings.partyPins = true, true
+add(3520, true)
+add(7721, false)
+local screecher = ns.byID[3520]
+screecher.title, screecher.localQuest, screecher.shared = "Screecher Spirits", true, false
+screecher.players[1] = {source = "live", verified = true, quest = {
+    objectives = {{kind = "monster", have = 0, need = 3}}}}
+local tracked, watched, changes, poiOn = 3520, true, 0, true
+C_SuperTrack = {
+    GetSuperTrackedQuestID = function() return tracked end,
+    SetSuperTrackedQuestID = function(id) assert(id == 3520 or id == 0); tracked = id end,
+}
+C_QuestLog = {
+    IsOnQuest = function(id) return id == 3520 end,
+    GetQuestWatchType = function(id) assert(id == 3520); if watched then return 0 end end,
+}
+function QuestMapQuestOptions_TrackQuest(id)
+    assert(id == 3520)
+    changes, watched = changes + 1, not watched
+end
+function GetCVar(key) assert(key == "questPOI"); return poiOn and "1" or "0" end
+POIButtonUtil = {Style = {QuestInProgress = 2, QuestComplete = 3}}
+local poi = frame()
+poi.id, poi.style, poi.scripts.OnClick = 3520, 2, noop
+function poi:GetQuestID() return self.id end
+function poi:GetStyle() return self.style end
+contents.buttonPool = {EnumerateActive = function() return pairs({[poi] = true}) end}
+refresh()
+local peer, focus, box = block.items[2], b.focus, assert(b.watch)
+assert(focus.icon.file:find("ObjectMarkers.tga", 1, true) and focus.icon.desaturated and focus.icon.green == .82)
+assert(box:IsVisible() and box.check.shown and not peer.watch and peer.focus:IsVisible())
+assert(focus.TOPLEFT.x + focus.width < b.title.TOPLEFT.x)
+assert(box.TOPRIGHT.y - box.height > pin.TOPRIGHT.y and b.detail.TOPRIGHT.x < -pin.width)
+assert(box.check.atlas == "questlog-icon-checkmark-yellow" and b.title.TOPRIGHT.x == -21)
+local layer = assert(poi.children[1])
+assert(layer:IsVisible() and layer.icon.desaturated and poi.scripts.OnClick == noop)
+-- The summary and the native zone share the same catch-up cue. It
+-- belongs to the earlier player, including after a confirmed hand-in.
+assert(not focus.qtgChevrons and not layer.qtgChevrons)
+screecher.chain = {index = 1}
+refresh()
+assert(focus.qtgChevrons[1]:IsVisible() and layer.qtgChevrons[1]:IsVisible())
+screecher.retained = true
+refresh()
+assert(focus.qtgChevrons[1]:IsVisible() and layer.qtgChevrons[1]:IsVisible())
+screecher.retained, screecher.chain.index = nil, 2
+refresh()
+assert(not focus.qtgChevrons[1]:IsShown() and not layer.qtgChevrons[1]:IsShown())
+screecher.chain = nil
+-- Clicking the original map target clears it even if it predates the group.
+focus.scripts.OnClick(focus, "LeftButton")
+assert(tracked == 0 and not focus.icon.desaturated and not layer.icon.desaturated)
+focus.scripts.OnClick(focus, "LeftButton")
+assert(tracked == 3520 and focus.icon.desaturated and layer.icon.desaturated and not next(ns.pins))
+box.scripts.OnClick(box, "LeftButton")
+assert(changes == 1 and tracked == 3520 and not box.check.shown and not next(ns.pins))
+watched = true
+events.scripts.OnEvent(events, "QUEST_WATCH_LIST_CHANGED", 3520)
+drain()
+assert(box.check.shown and changes == 1)
+peer.focus.scripts.OnClick(peer.focus, "LeftButton")
+assert(peer.focus.icon.desaturated and not focus.icon.desaturated and tracked == 3520)
+peer.focus.scripts.OnClick(peer.focus, "LeftButton")
+assert(not peer.focus.icon.desaturated and tracked == 3520)
+-- Never change turn-ins, recycled POIs, or buttons hidden by map settings.
+poi.style = 3
+refresh()
+assert(not layer.shown)
+poi.style, poi.id = 2, 7721
+refresh()
+assert(not layer.shown)
+poi.id, poiOn = 3520, false
+events.scripts.OnEvent(events, "CVAR_UPDATE", "questPOI")
+drain()
+assert(not layer.shown)
+poiOn = true
+refresh()
+assert(layer.shown and #poi.children == 1)
+-- Load Spoken while the map is open. Only the voiced row reserves space.
+local callbacks, played = {}, {}
+Spoken = {RegisterCallback = function(_, key, fn) callbacks[key] = fn end}
+VoiceOver = {
+    AddonFolder = "Spoken_Quests", Enums = {SoundEvent = {QuestAccept = 1}},
+    DataModules = {PrepareSound = function(_, sound) return sound.questID == 3520 end},
+    QuestOverlayUI = {
+        ShowsQuestLogButtons = function() return true end,
+        MakePlayButton = function(_, parent) return frame(parent) end,
+        BindPlayButton = function(_, play, id)
+            play:SetScript("OnClick", function() played[#played + 1] = id end)
+        end,
+        SetPlayButtonState = noop,
+    },
+}
+events.scripts.OnEvent(events, "ADDON_LOADED", "Spoken_Quests")
+drain()
+local play = assert(b.play)
+assert(play:IsVisible() and not peer.play and b.title.TOPRIGHT.x == -40)
+assert(play.TOPRIGHT.x - play.width > b.title.TOPRIGHT.x and play.TOPRIGHT.x < box.TOPRIGHT.x - box.width)
+play.scripts.OnClick(play, "LeftButton")
+assert(played[1] == 3520 and changes == 1 and tracked == 3520)
+VoiceOver.QuestOverlayUI.ShowsQuestLogButtons = function() return false end
+callbacks.PLAY_BUTTONS_SWITCHED("quest-log")
+drain()
+assert(not play.shown and b.title.TOPRIGHT.x == -21)
+-- A replacement row cannot inherit a click, a watch or a voice button.
+box.scripts.OnMouseDown(box, "LeftButton")
+focus.scripts.OnMouseDown(focus, "LeftButton")
+screecher.outOfArea = true
+refresh()
+assert(b.id == 7721 and not box.shown and not play.shown and b.title.TOPRIGHT.x == -5)
+box.scripts.OnClick(box, "LeftButton")
+focus.scripts.OnClick(focus, "LeftButton")
+assert(changes == 1 and not ns.PartyFocus:FocusedID())
+ns.active, ns.rows, ns.byID = false, {}, {}
+refresh()
+assert(not block.shown and not layer.shown)
 print("Continuous map quest list, folds, search, native tooltip, hover and cleanup passed")

@@ -72,11 +72,11 @@ local options = {
         "With WoW's Quest Objectives on, blue party badges replace the three dots on shared quests. Hover a badge to highlight matching world map icons. Click to keep them highlighted. If none are visible, only the badge lights up.\n\n" ..
         "Questie's map settings control the Questie, pfQuest or Custom icons. Enable Minimap Icons shows nearby party targets even with world map icons off. You can use either layer or both."},
     {"objectIcons", "Show Quest Object Icons",
-        "Show a gold gear above a quest object you still need. WoW selects one nearby object at a time.\n\n" ..
+        "Show WoW's gold gear above a quest object you still need. It turns blue when a teammate also needs that objective. WoW selects one nearby object at a time.\n\n" ..
         "QT temporarily enables Interact targeting to find your quest objects. It leaves friendly NPC nameplates alone."},
     {"objectSparkles", "Show Quest Object Sparkles",
         "Show WoW's sparkles directly on lootable quest objects, even with the gear turned off. WoW also applies this effect to quest givers.\n\n" ..
-        "Your outlines and Self Highlight stay unchanged. Sparkles may linger until you restart WoW."},
+        "With icons on, blue glints also appear around the shared gear. The ground sparkles keep their usual color. Your outlines and Self Highlight stay unchanged. Sparkles may linger until you restart WoW."},
     {"shareTurnIns", "Report Past Turn-ins", "Report non-repeatable quests this character has turned in when a teammate has that quest or is catching up to it in this party. You can still see other players' reports if you turn this off."},
     {"autoShare", "Auto-Share Local Quests",
         "Offer eligible quests from your log one at a time, including new pickups. Hold Shift at pickup to skip.\n\n" ..

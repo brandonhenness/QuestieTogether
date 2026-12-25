@@ -219,6 +219,11 @@ local function tracked()
     if type(value) == "number" and value >= 0 and value % 1 == 0 then return value end
 end
 
+-- The map can already have a gold target when this party forms.
+function Focus:MapTarget()
+    return self:FocusedID() or (ns.active and not ns.preview and tracked())
+end
+
 local function questieFocus()
     local char = Questie and Questie.db and Questie.db.char
     local value = char and char.TrackerFocus
@@ -337,6 +342,10 @@ function Focus:Toggle(row, fromMap)
         return ns:RequestRefresh()
     end
     if not ns.active or (row.mine and not fromMap) then return end
+    if fromMap and row.mine and not linked and not id and tracked() == row.id then
+        -- Adopt a pre-existing target only on an explicit click to clear it.
+        linked = row.id
+    end
     if self:IsFocused(row) then return self:SetFocus(row, false) end
     if not fromMap then
         if InCombatLockdown() then return ns:Print("Focus a party quest after combat.") end

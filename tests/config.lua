@@ -524,9 +524,11 @@ do
     assert(not items.partyObjects and not f.checks.QuestieTogether_partyObjects and not daylight[15])
     local gear = items.objectIcons.tooltip
     assert(gear:find("gold gear", 1, true) and gear:find("one nearby object", 1, true))
+    assert(gear:find("blue when a teammate", 1, true))
     assert(gear:find("temporarily enables Interact targeting", 1, true) and gear:find("friendly NPC nameplates", 1, true))
     local sparkle = items.objectSparkles.tooltip
     assert(sparkle:find("lootable quest objects", 1, true) and sparkle:find("quest givers", 1, true))
+    assert(sparkle:find("blue glints", 1, true) and sparkle:find("usual color", 1, true))
     assert(not sparkle:find("Interact targeting", 1, true))
     icons(false, true)
     sparkles(false, true)

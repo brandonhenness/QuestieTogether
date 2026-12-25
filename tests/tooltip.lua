@@ -427,5 +427,32 @@ do
     shift = true
     ns:TooltipModifierChanged()
     assert(lines() == "Another tooltip")
+
+    -- Reverse the two players. The earlier quest now belongs to the
+    -- viewer, on both party badges and the native quest log tooltip.
+    shift, ns.members = false, {}
+    C_QuestLog.IsQuestFlaggedCompleted = function() return false end
+    C_QuestLog.IsOnQuest = function(i) return i == rot end
+    onStep(1, "Me", rot)
+    onStep(2, "Zsin Derella", terms)
+    local behind = show()
+    local mine = lines()
+    local function checkPositions(text)
+        assert(text:find("8. [49D] Rot and Regret | You\n", 1, true), text)
+        assert(text:find("11. [45] Not on Squealing Terms | Zsin Derella\n", 1, true), text)
+    end
+    checkPositions(mine)
+    assert(mine:find("Your progress") and not mine:find("You already turned this in"))
+    assert(mine:find("7 earlier steps") and mine:find("Shift for full chain"))
+    shift = true
+    ns:TooltipModifierChanged()
+    checkPositions(lines())
+    assert(lines():find("1. [43] Strange Pylons", 1, true) and not lines():find("earlier steps"))
+    shift = false
+    ns:TooltipModifierChanged()
+    assert(lines() == mine)
+    map:SetText(questNames[rot])
+    ns.AddPartySummary(map, behind)
+    checkPositions(lines())
 end
 print("Aligned tracker and map tooltip player rows passed")

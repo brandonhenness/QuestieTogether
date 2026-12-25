@@ -76,9 +76,9 @@ function Targeting:Current()
     local id = type(guid) == "string" and guid:match("^GameObject%-[^%-]+%-[^%-]+%-[^%-]+%-[^%-]+%-(%d+)%-")
     if not id then return "Interaction target is not a ground object" end
     local prefix = "Object " .. id .. "  ·  "
-    local questID = ns.ObjectObjectives:Get(tonumber(id))
+    local questID, shared = ns.ObjectObjectives:Get(tonumber(id))
     if not questID then return prefix .. "No matching unfinished objective" end
-    return prefix .. "Quest " .. questID .. "  ·  Gold", guid
+    return prefix .. "Quest " .. questID .. (shared and "  ·  Blue (shared)" or "  ·  Gold"), guid, shared
 end
 
 function Targeting:RefreshTarget()

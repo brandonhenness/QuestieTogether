@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-beta.45 · December 24, 2026
+
+- In the default map log and OpenMap, click the badge on the left of a party quest to focus it. Use the checkbox on the right to track a quest you've accepted. The pin now sits beside the progress line.
+- With Spoken's quest log buttons enabled, **Play** appears for party quests with a recording in your installed voice packs.
+- Active local quests in **Party quests** now get the two-person badge even if you're the only holder. **Screecher Spirits** highlights the Vale Screechers in Feralas while you still need spirits.
+- A small **»** on a party badge means you're catching up to a teammate. Hover to see who's on each step of the quest chain. Hold **Shift** to expand the chain.
+- Nearby quest objects now use WoW's gear without the circular background. The gear turns blue when you and a teammate both need the same objective. With sparkles on, blue glints appear around the shared gear. Ground sparkles keep their usual color.
+
 ## 0.1.0-beta.44 · December 24, 2026
 
 - Shared objectives now show the two-person badge over the three dots on the world map and in OpenMap. Click any badge to highlight the remaining locations for that quest. Turn-ins keep their own icon.

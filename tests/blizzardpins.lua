@@ -110,6 +110,21 @@ function widget:CreateTexture()
     self.fill = CreateFrame("Texture", nil, self)
     return self.fill
 end
+function widget:CreateLine(_, layer, _, level)
+    assert(layer == "OVERLAY")
+    local line = setmetatable({parent = self, level = level, scripts = {}, shown = true}, widget)
+    function line:SetStartPoint(point, owner, x, y)
+        assert(owner == self.parent and point == "BOTTOMRIGHT")
+        self.x1, self.y1 = x, y
+    end
+    function line:SetEndPoint(point, owner, x, y)
+        assert(owner == self.parent and point == "BOTTOMRIGHT")
+        self.x2, self.y2 = x, y
+    end
+    function line:SetThickness(n) self.thickness = n end
+    function line:SetColorTexture(r, g, b) self.r, self.g, self.b = r, g, b end
+    return line
+end
 function widget:EnableMouse(on) self.mouse = on end
 function widget:SetPoint(_, parent, _, x, y) self.anchor, self.dx, self.dy = parent, x, y end
 function widget:SetScale(scale) self.scale = scale end
@@ -167,9 +182,11 @@ local function positioned(f, x, y)
     return f.anchor == canvas and math.abs(f.dx * scale / width - x) < .0001
         and math.abs(-f.dy * scale / height - y) < .0001
 end
+local parents = {}
 local function refresh(tickOnly)
     if not tickOnly then
-        ns.rows, ns.byID = ns.Goals.Build(ns.members, {Parents = function() return {} end}, "shared")
+        ns.rows, ns.byID = ns.Goals.Build(ns.members, {Parents = function(_, q) return parents[q] or {} end}, "shared", ns.pins)
+        if ns.PartyLocation then ns.PartyLocation:Apply(ns.rows) end
         ns.PartyPins:Refresh()
         pins:Refresh()
         drain()
@@ -380,7 +397,7 @@ local host = readOnly(hostProps)
 local handIn = readOnly({data = readOnly({id = id, map = 1413, complete = true}),
     IsShown = function() return occupied end, u = .225, v = .47, Hide = forbidden})
 function stitch.IsBuilt() return true end
-function stitch.Rect(zone) assert(zone == 1413); return .1, .6, .2, .8 end
+function stitch.Rect(map) assert(map == zone); return .1, .6, .2, .8 end
 function stitch.GetPinSet(name) assert(name == "quests"); return {pins = {host, handIn}} end
 function stitch.PinSet(name, _, level) assert(name == "QuestieTogether" and level == 7); return private end
 function stitch.AddPin(set, u, v, look)
@@ -555,6 +572,7 @@ assert(first.questLogHovered, "Selected badge lost its glow on leave")
 b:OnClick()
 assert(not first.questLogHovered)
 -- The standard map uses the same real icons without a stitched canvas.
+local stitchedMap = OpenMap
 OpenMap = nil
 b = check(.462, .902, true)
 b.scripts.OnEnter(b)
@@ -651,4 +669,147 @@ ally.quests[id] = supplies(1, 1, 1, 0)
 check(.4041, .3215)
 ally.quests[id] = supplies(1, 1, 1, 1)
 check()
+
+-- Screecher Spirits is filed under Tanaris. The Vale Screechers are
+-- extra targets in Feralas for the one real "spirits collected" slot.
+-- We alone have the quest, but it is in the local Party quests section.
+assert(loadfile("PartyLocation.lua"))("QuestieTogether", ns)
+id, zone, mapID, ns.session, objectiveX = 3520, 1444, 1444, {}, .48
+tracked, focused, hostStyle = id, nil, 1
+ns.settings.partySection, ns.settings.localPartyQuests = true, true
+local here, lookups = 357, 0
+mods.QuestiePlayer = {GetCurrentZoneId = function() return here end}
+function mods.ZoneDB:GetAreaIdByName(name) if name == "Tanaris" then return 440 end end
+function ns.PartyPins:Locations() lookups = lookups + 1; return {} end
+local special = {Id = 5307, Type = "monster", Index = 65, questId = id, RealObjectiveIndex = 0,
+    isSpecial = true, spawnList = {{Spawns = {[357] = {{48,53}}}}}}
+data = {Id = id, zoneOrSort = 440, SpecialObjectives = {special}, ObjectiveData = {{Id = 8612, Type = "monster"}}}
+local spirits = {title = "Screecher Spirits", header = "Tanaris", objectives = {{kind = "monster", have = 0, need = 3}}}
+me.quests, ally.quests = {[id] = spirits}, {}
+local spirit, screecher = icon(), icon()
+hostIcons = {spirit, screecher}
+for _, f in ipairs(hostIcons) do
+    f.UiMapID, f.data.Type, f.data.QuestData = zone, "monster", data
+end
+spirit.data.ObjectiveData = {Index = 1, Type = "monster", Id = 8612}
+screecher.data.ObjectiveIndex, screecher.data.ObjectiveData = 0, special
+b = check(.48, .53)
+local row = ns.byID[id]
+assert(row.localQuest and not row.shared and row.holders == 1 and ns.PartyFocus:ShouldGroup(row))
+assert(pins:CanMark(row) and not next(ns.PartyPins:Goals(row)) and not pins:MapForQuest(id))
+art(b, true)
+assert(spirit.questLogHovered and screecher.questLogHovered)
+tracked = nil
+b = check(.48, .53, true)
+assert(not spirit.questLogHovered and not screecher.questLogHovered)
+click(b, "LeftButton")
+assert(spirit.questLogHovered and screecher.questLogHovered)
+local badge = {icon = CreateFrame("Texture")}
+pins:StyleBadge(badge, true)
+assert(badge.icon.texture == b.Icon.texture and badge.icon.coords == b.Icon.coords and badge.icon.desaturated and badge.icon.g == b.Icon.g)
+-- No guessing on multi-objective quests. A real link only follows its own slot.
+data.ObjectiveData[2] = {Id = 123, Type = "monster"}
+for _, index in ipairs({0, 1, 2}) do
+    special.RealObjectiveIndex = index
+    check(.48, .53, true)
+    assert(spirit.questLogHovered and (not not screecher.questLogHovered) == (index == 1))
+end
+data.ObjectiveData[2], special.RealObjectiveIndex = nil, 0
+-- Questie's party copy uses the offset as its frame index and drops
+-- RealObjectiveIndex. It must still belong to this exact extra target.
+local copy = {Index = 65, Id = 5307, Type = "monster", IsPartyObjective = true}
+screecher.data.ObjectiveIndex, screecher.data.ObjectiveData = 65, copy
+check(.48, .53, true)
+assert(screecher.questLogHovered)
+copy.Id = 123
+check(.48, .53, true)
+assert(not screecher.questLogHovered)
+screecher.data.ObjectiveIndex, screecher.data.ObjectiveData = 0, special
+click(b, "LeftButton")
+pins:StyleBadge(badge, false)
+assert(not badge.icon.desaturated and badge.icon.g == 1 and badge.icon.b == 1)
+-- Never manufacture additional camps or cover a turn-in or waypoint.
+objectiveX = .52
+check(.52, .53, true)
+for _, style in ipairs({2, 3}) do hostStyle = style; check(nil, nil, true) end
+hostStyle, hideHost = 1, true
+check(nil, nil, true)
+hideHost, mapID = false, 1446
+check(nil, nil, true)
+assert(pins:CanMark(row), "The Tanaris log row must not depend on browsing Feralas")
+OpenMap, hostData.id, hostData.map, hostData.complete = stitchedMap, id, zone, false
+hostProps.u, hostProps.v = .34, .518
+assert(check(.48, .53, true) == private.pins[1])
+hostData.complete = true
+check(nil, nil, true)
+OpenMap, mapID = nil, zone
+assert(lookups == 0, "Personal POIs should not seed database fallbacks")
+for _, key in ipairs({"partySection", "partyPins", "enabled"}) do
+    ns.settings[key] = false
+    check()
+    assert(not pins:CanMark(ns.byID[id]))
+    ns.settings[key] = true
+end
+poi = "0"
+check()
+assert(not pins:CanMark(ns.byID[id]))
+poi, here = "1", 17
+check()
+assert(not pins:CanMark(ns.byID[id]))
+here, spirits.objectives[1].have = 357, 3
+check()
+assert(not pins:CanMark(ns.byID[id]))
+spirits.objectives[1].have, spirits.ready = 0, true
+check()
+assert(not pins:CanMark(ns.byID[id]))
+-- A friend moves ahead, then we catch up, without changing map focus.
+-- The decoration follows the actual chain under shared-first sorting and
+-- a manual pin. Hover still opens the normal numbered quest-chain tooltip.
+do
+    local later = 90001
+    spirits.ready, parents[later], ns.pins = nil, {id}, {[id] = true}
+    local original = check(.52, .53)
+    ally.quests[later] = {title = "A later step", objectives = {}}
+    b = check(.52, .53)
+    assert(b == original and ns.byID[id].rank == 0 and ns.byID[id].chain.index == 1)
+    local arrows = assert(b.qtgChevrons)
+    assert(#arrows == 8 and not b.qtgFocused)
+    for i, line in ipairs(arrows) do
+        assert(line:IsShown() and line.x2 > line.x1 and line.x1 > -12 and line.y1 < 10)
+        if i <= 4 then assert(line.level == 0 and line.thickness == 4 and line.r < .2)
+        else assert(line.level == 1 and line.thickness == 2 and line.r == 1) end
+    end
+    b.scripts.OnEnter(b)
+    local text = table.concat(GameTooltip.lines, "\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    assert(text:find("Quest chain") and text:find("Screecher Spirits.-You") and text:find("A later step.-Mira"), text)
+    b.scripts.OnLeave(b)
+    click(b, "LeftButton")
+    art(b, true)
+    assert(b.qtgChevrons == arrows and arrows[1]:IsShown())
+    ally.quests[later], ally.quests[id] = nil, spirits
+    assert(check(.52, .53) == b)
+    art(b, true)
+    for _, line in ipairs(arrows) do assert(not line:IsShown()) end
+    ally.quests[id], ally.quests[later] = nil, {title = "A later step", objectives = {}}
+    check(.52, .53)
+    assert(b.qtgChevrons == arrows and arrows[1]:IsShown())
+    -- Show the same camp in OpenMap's stitched coordinates.
+    OpenMap, hostData.complete, hostProps.u = stitchedMap, false, .36
+    local stitched = check(.52, .53, true)
+    assert(stitched.qtgChevrons[1]:IsShown() and not arrows[1]:IsShown())
+    stitched.scripts.OnEnter(stitched)
+    assert(GameTooltip.owner == stitched and table.concat(GameTooltip.lines, " "):find("A later step"))
+    stitched.scripts.OnLeave(stitched)
+    OpenMap, ns.pins, focused, ally.quests[later], parents[later] = nil, nil, nil, nil, nil
+    ns.session = {}
+end
+-- A final holder after a teammate's hand-in retains both known sites.
+spirits.ready, ally.quests[id] = nil, spirits
+check(.52, .53)
+objectiveX = .62
+sites = camps(true)
+assert(sites[.52] and sites[.62])
+ally.quests[id] = nil
+sites = camps()
+assert(sites[.52] and sites[.62] and pins:CanMark(ns.byID[id]))
 print("Blizzard party badges, per-objective cleanup, OpenMap zoom and themed highlights passed")

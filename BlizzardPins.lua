@@ -38,6 +38,19 @@ local function working(row, goals)
     return only ~= nil, only
 end
 
+-- The journal can put a quest in Party quests even when only we hold
+-- it. Follow that decision without treating anyone else as a holder.
+local function markable(row)
+    return row.mine and (row.shared or ns.PartyFocus:ShouldGroup(row))
+end
+
+-- The original zone row can be visible without the objective's map open.
+function Pins:CanMark(row)
+    if not (row and markable(row) and enabled()) then return false end
+    local active = working(row, ns.PartyPins:Goals(row, true))
+    return active
+end
+
 -- GetQuestsOnMap identifies the quest, not the objective. When a slot
 -- closes, keep only camps known to belong to another unfinished slot.
 -- The next map read supplies fresh positions even without QuestieDB.
@@ -138,7 +151,7 @@ local function remember(mapID, native)
 end
 
 local empty = {}
--- Paint our own button over a shared in-progress pin. Leave the original
+-- Paint our own button over a party quest's active pin. Leave the original
 -- alone so the game can move it, change it to a turn-in or recycle it.
 local function placement(sites, entry, pos)
     if pos.currentOnly and not (sites and sites.current[pos]) then return end
@@ -147,7 +160,7 @@ local function placement(sites, entry, pos)
     for _, other in ipairs(sites) do
         if other.id == entry.id then
             if nearby(other, pos.x, pos.y) then
-                if not (entry.shared and other.active) then return end
+                if not (entry.mark and other.active) then return end
                 occupied = true
                 if other.pin then overlay = other end
             elseif other.display and nearby(other.display, pos.x, pos.y) then
@@ -156,7 +169,7 @@ local function placement(sites, entry, pos)
             located = true
         end
     end
-    if occupied and sites.enumerated and not overlay then return end
+    if not overlay and (entry.nativeOnly or (occupied and sites.enumerated)) then return end
     if sites.active[entry.id] and not located then return end
     if overlay then pos = overlay.display or overlay end
     for _, other in ipairs(sites) do
@@ -252,15 +265,59 @@ end
 -- margin leaves about 22 pixels of visible art on a 24-pixel button.
 local badge = {texture = "Interface\\AddOns\\" .. addon .. "\\ObjectMarkers.tga", coords = {.5, 1, 0, .5}, size = 24}
 
-local function style(b, focused)
-    if b.qtgFocused == focused then return end
-    local function tint(texture)
-        texture:SetDesaturated(focused)
-        if focused then texture:SetVertexColor(1, .82, .16)
-        else texture:SetVertexColor(1, 1, 1) end
+local function tint(texture, focused)
+    texture:SetDesaturated(focused)
+    if focused then texture:SetVertexColor(1, .82, .16)
+    else texture:SetVertexColor(1, 1, 1) end
+end
+
+-- Draw a small outlined » in the lower right. Lines scale with the icon
+-- and leave its click target, drag handling and quest-chain tooltip alone.
+local function makeChevrons(b)
+    local lines = {}
+    for layer = 0, 1 do
+        for x = -8, -3, 5 do
+            for side = -1, 1, 2 do
+                local line = b:CreateLine(nil, "OVERLAY", nil, layer)
+                line:SetStartPoint("BOTTOMRIGHT", b, x, 3.5 + side * 3.5)
+                line:SetEndPoint("BOTTOMRIGHT", b, x + 3.5, 3.5 - side * .35)
+                if layer == 0 then
+                    line:SetThickness(4)
+                    line:SetColorTexture(.03, .06, .1, 1)
+                else
+                    line:SetThickness(2)
+                    line:SetColorTexture(1, 1, 1, 1)
+                end
+                lines[#lines + 1] = line
+            end
+        end
     end
-    tint(b.Icon)
-    if b.Highlight then tint(b.Highlight) end
+    return lines
+end
+
+local function catchup(b, row)
+    -- The chain identifies the player catching up even when a pin or
+    -- shared-first sorting changes the quest's rank. Player 1 is us.
+    local behind = row and row.mine and row.chain and row.chain.index == 1 or false
+    if behind and not b.qtgChevrons then b.qtgChevrons = makeChevrons(b) end
+    local lines = b.qtgChevrons
+    if lines and lines[1]:IsShown() ~= behind then
+        for _, line in ipairs(lines) do line:SetShown(behind) end
+    end
+end
+
+function Pins:StyleBadge(b, focused, row)
+    b.icon:SetTexture(badge.texture)
+    b.icon:SetTexCoord(unpack(badge.coords))
+    tint(b.icon, focused)
+    catchup(b, row)
+end
+
+local function style(b, focused)
+    catchup(b, ns.byID[b.qtgID])
+    if b.qtgFocused == focused then return end
+    tint(b.Icon, focused)
+    if b.Highlight then tint(b.Highlight, focused) end
     b.qtgFocused = focused
 end
 
@@ -304,6 +361,7 @@ end
 local function remove(key, b)
     if selected == b then selected = nil end
     shown[key], b.qtgKey, b.qtgID, b.qtgSession = nil, nil, nil, nil
+    catchup(b, nil)
     leave(b)
     if b.qtgStitch then
         b.qtgStitch.RemovePin(b.qtgSet, b)
@@ -405,8 +463,7 @@ local function paint(map, mapID, native)
             end
         end
     end
-    local focus = ns.PartyFocus and ns.PartyFocus:FocusedID()
-    local tracked = read(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
+    local focus = ns.PartyFocus:MapTarget()
     selected = nil
     local keep = {}
     local function show(entry, zone, pos, slot)
@@ -453,7 +510,7 @@ local function paint(map, mapID, native)
             b:Show()
         end
         keep[key] = true
-        local focused = entry.id == (focus or tracked)
+        local focused = entry.id == focus
         style(b, focused)
         if focused and (not selected or zone == mapID) then selected = b end
     end
@@ -462,7 +519,8 @@ local function paint(map, mapID, native)
     local budget, now = 4, GetTime()
     for _, entry in pairs(entries) do
         local here = native[mapID]
-        if entry.recheck or (s and not zoneOnly) or (not entry.saved[mapID] and not (here and here.active[entry.id])) then
+        if not entry.nativeOnly and (entry.recheck or (s and not zoneOnly)
+            or (not entry.saved[mapID] and not (here and here.active[entry.id]))) then
             if not entry.points or now >= entry.expires then
                 if budget > 0 then
                     locations(entry)
@@ -496,12 +554,19 @@ local function refresh()
     end
     local current, native, personal = {}, {}, false
     for _, row in ipairs(ns.rows) do
-        local goals = ns.PartyPins:Goals(row)
+        local mark = markable(row)
+        local goals = ns.PartyPins:Goals(row, mark)
         if next(goals) then
-            local entry = entries[row.id] or {id = row.id, saved = {}}
+            -- Only cover current three-dot pins for a personal quest
+            -- grouped by location. Previously shared quests keep camps.
+            local nativeOnly = ns.PartyPins:PersonalOnly(row)
+            local entry = entries[row.id]
+            if not entry or entry.nativeOnly or nativeOnly then
+                entry = {id = row.id, saved = {}, nativeOnly = nativeOnly}
+            end
             updateGoals(entry, goals)
             entry.mine, entry.only = working(row, goals)
-            entry.shared = row.shared
+            entry.mark = mark
             personal = personal or row.mine
             current[row.id] = entry
         end
@@ -533,7 +598,7 @@ end
 
 function Pins:MapForQuest(id)
     local entry = entries[id]
-    if not entry or not enabled() then return end
+    if not entry or entry.nativeOnly or not enabled() then return end
     local here = read(C_Map and C_Map.GetBestMapForUnit, "player")
     local points = locations(entry)
     if here and (points[here] or entry.saved[here]) then return here end

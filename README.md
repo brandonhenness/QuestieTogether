@@ -4,12 +4,12 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download Beta 44](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.44)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.44.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download Beta 45](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.45)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.45.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
 1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
-2. Extract `QuestieTogether-0.1.0-beta.44.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
+2. Extract `QuestieTogether-0.1.0-beta.45.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
@@ -44,12 +44,14 @@ Use **Test notification** repeatedly to cycle through six examples of loot, kill
 - **Pin several party goals** by clicking the silver pushpin beside each title in **Party quests** on the tracker or in the map's quest log. Hover a gold pin to see who pinned it. Click it to unpin that quest. You can also use **Party progress ? Pin party goal** or review all your pins in `/qtg` under **Pinned quests**, including those outside your current area.
 - **Sync Party Pins** is on by default. With Beta 12 or later, teammates can pin different quests simultaneously, including quests only one player has. Anyone can unpin an individual quest. The latest change wins for that quest. Navigation, watches and area filters stay personal. Turn off **Questie ? Party ? Tracker ? Sync Party Pins** to pin privately. Switching modes clears your current pins. Earlier versions with pin support can display only one.
 - **Personal focus** is separate from party pins. Click the blue two-person map badge or use the tracker's three-dot button to focus a quest. The badge turns gold. Click again to clear focus. Right-click for party actions, or Shift-click in OpenMap's stitched view. For quests only a teammate holds, the tracker's focus button opens the nearest known objective zone and highlights the markers while preserving your own navigation target.
+- **Catching up** adds a small white **»** to the bottom right of your blue or gold party badge on the map and in the default map log. Hover to see your step and your teammates' steps in the existing quest chain. Hold **Shift** for the full chain. The mark disappears when you catch up.
 - **Map and minimap** objective icons show party progress on hover. Start and turn-in icons keep their usual tooltips. Preview never places markers.
 - **Party tooltips** on the Questie tracker and blue party map badges show the party count beside each objective. QT looks up missing objective names in the game and Questie. Under each shared objective, each player has a separate row with their name on the left and their count on the right. Hold **Shift** to expand teammates grouped on the same quest chain step. The order stays the same when players tie or finish. Completed counts turn green. If Questie's figures are newer or protected, the tracker keeps its original lines.
 - **Suggest the Next Quest** labels the suggested quest **Next for the party** in the tooltip. Objective progress lines use the same colors across the quest. Use `/qtg focus off` to hide the suggestion and keep the tracker order.
 - **DaylightUI journal** keeps every accepted quest in its original zone. The **Party quests** summary at the top also lists eligible quests, even when untracked. You can open or track them from either place. Search shows each match once under its zone. Quests only your teammates have appear in the summary and take no log slots.
 - **DaylightUI tracker** follows your watch list and DaylightUI's area filter. You can fold a zone or **Ready to turn in** without hiding the party group. If the journal has more quests than the tracker, run `/qtg status` to check the party count, folds and filters. Tracking a shared quest in the journal makes it eligible for the tracker.
-- **Default map quest log and OpenMap** show eligible shared quests first under **Party quests**, including untracked ones. Quests you lack follow. Scroll through the whole list with the quest log's scrollbar or click the heading to fold it. Hover for details or click a quest for party actions. Your original entry stays under its zone for tracking and quest details. The summary uses no extra quest slots. It steps aside during search, quest details and combat.
+- **Default map quest log and OpenMap** list eligible quests under **Party quests**, including untracked ones. Click the badge on the left to focus a quest or the title for party actions. A checkbox on the right tracks a quest you've accepted. Pin a goal beside its progress line. Scroll down or fold the heading to reach your original zone entries. The summary uses no extra quest slots and steps aside during search, quest details and combat.
+- **Spoken** is optional. With its quest log play buttons enabled, quests with a recording in your installed voice packs have a **Play** button beside the title. Play, stop and replay use Spoken's queue.
 
 If a shared quest is missing from the tracker, hover its party entry in the map log or check **Party progress**. The tracker follows your watch list and the host's filters. In DaylightUI, Shift-click the quest in the journal to track it. If OpenMap only zooms to a quest, track it in the quest log so OpenMap can select it for navigation. For a specific quest, run `/qtg status 442` while grouped, replacing 442 with the quest ID. This shows who is on the quest, the source of each report and any detected filter. WoW can confirm a missing entry even when a teammate's synced quest list appeared complete. QT never fills in an unknown count with zero.
 
@@ -66,7 +68,7 @@ If a shared quest is missing from the tracker, hover its party entry in the map 
 
 For both layers, first pick an **Objective Icon Theme** under **Questie → Icons**, enable icons and objectives, and check **Questie → General → Social Options → Show party members' tracked quest objectives**. Then check **Quest Objectives** in WoW. Choosing a Questie or pfQuest preset can turn that WoW setting off.
 
-On the world map and in OpenMap, shared objectives show the two-person badge in place of the three dots. Click any badge to turn all the badges for that quest gold. Personal quests, waypoints and turn-ins keep their usual icons.
+On the world map, in OpenMap and under the quest log's zone headings, the two-person badge replaces the three dots for shared objectives. It also marks active local quests listed under **Party quests** even when you're the only holder. Click a badge to turn all the badges for that quest gold. Waypoints and turn-ins keep their usual icons.
 
 QT removes each objective's markers once nobody in the party needs it. If **Logging Rope** is the last item anyone needs for **Warsong Supplies**, only the rope stays marked. If you finish at `8/8` and Mira still needs two kills, you can turn in the quest and still find her targets.
 
@@ -159,8 +161,8 @@ QT waits briefly to combine simultaneous updates. WoW can supply objective count
 
 Choose either effect under **Settings → AddOns → Questie Together → Tracker and map**, or type `/qtg objects on` to enable both. They start off and keep your previous choices when you upgrade.
 
-- **Show Quest Object Icons** puts a gold gear above the nearby object WoW selects if you still need it. Face the object and move closer. Once you finish, use the party map badges to find sites for teammates.
-- **Show Quest Object Sparkles** uses WoW's own sparkles on lootable objects. It works with the gear off, without a nameplate or interaction target. WoW also applies this effect to quest givers. QT leaves outlines and Self Highlight alone. After disabling sparkles you may need to restart WoW for the effect to disappear.
+- **Show Quest Object Icons** puts WoW's gold gear above the nearby object you're facing if you still need it. The gear turns **blue** when a teammate also needs that objective, based on live QT or WoW counts. It returns to gold when you're the last one who needs it or shared progress is unconfirmed. Once you finish, the gear disappears.
+- **Show Quest Object Sparkles** adds blue glints around the blue gear when icons are on. WoW's own ground sparkles keep their usual color and work even with icons off, without a nameplate or interaction target. WoW also applies this effect to quest givers. QT leaves outlines and Self Highlight alone. After disabling sparkles you may need to restart WoW for the effect to disappear.
 
 Only the gear temporarily enables Interact targeting. It pauses while fishing, in instances and in raids. Your normal nameplate settings, key bindings and interaction range stay unchanged. Changes can wait until combat ends.
 
@@ -282,7 +284,7 @@ WoW sends offers to the whole group. QT waits for everyone to be online, fully s
 | `/qtg partyready on`, `off` or `status` | Announce when everyone can turn in a quest |
 | `/qtg partycounts on`, `off` or `status` | Include verified party counts on personal lines |
 | `/qtg chatpreview` | Show chat samples privately |
-| `/qtg objects preview` | Preview the personal gold gear for seven seconds without changing settings |
+| `/qtg objects preview` | Preview the gold gear and the shared blue gear with glints for seven seconds without changing settings |
 | `/qtg objects on` or `/qtg objects off` | Enable or disable both quest object icons and sparkles |
 | `/qtg icons on` or `/qtg sparkles on` | Enable one effect independently. Use `off` to disable it. |
 | `/qtg objects status` | Check world sparkles, targeting settings, object identity and whether the gear can attach |

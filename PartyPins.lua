@@ -125,6 +125,10 @@ end
 -- objective slots forward from an older report.
 local shared, session = {}, nil
 
+function Pins:PersonalOnly(row)
+    return row.mine and not row.shared and not (session == ns.session and shared[row.id])
+end
+
 local function unfinished(obj)
     return not obj.done and (not obj.need or (obj.have and obj.have < obj.need))
 end
@@ -132,10 +136,11 @@ end
 -- Both marker layers show just the objectives someone still needs. A full
 -- counter closes a slot even without a ready flag from a Questie peer.
 -- Unknown membership alone cannot open a quest or keep it alive.
-function Pins:Goals(row)
+function Pins:Goals(row, includeOwn)
     if not row or not ns.active or ns.preview then return {} end
-    local prior = session == ns.session and shared[row.id]
-    if row.mine and not row.shared and not prior then return {} end
+    -- A grouped one-holder quest may use a badge on its existing POI.
+    -- This opt-in never seeds the supplemental map/minimap renderer.
+    if not includeOwn and self:PersonalOnly(row) then return {} end
     local slots, conflicts, work = {}, {}, {}
     local teammate
     for i, player in ipairs(row.players) do
@@ -161,7 +166,7 @@ function Pins:Goals(row)
     end
     -- Preserve the last local holder after the others turn in. A hidden
     -- remote report still in the party log must not bypass visibility.
-    if not teammate and (row.shared or not (row.mine and prior)) then return {} end
+    if not teammate and (row.shared or not row.mine) then return {} end
     for index in pairs(conflicts) do work[index] = nil end
     return work
 end
@@ -186,6 +191,28 @@ end
 local kinds = {monster = "monster", killcredit = "monster", item = "item",
     object = "other", event = "other", spell = "other"}
 
+-- Questie numbers extra targets above 64, with a frame index of zero
+-- on personal icons. Its party copies keep the index but omit the link.
+local function iconGoal(data, obj, goals)
+    local i = data.ObjectiveIndex
+    if not i or obj.IsSourceItem or obj.IsRequiredSourceItem then return end
+    if type(obj.Index) == "number" and obj.Index > 64 then
+        if (i ~= 0 and i ~= obj.Index) or obj.Completed then return end
+        local q = data.QuestData
+        local extra = q and q.Id == data.Id and q.SpecialObjectives and q.SpecialObjectives[obj.Index - 64]
+        if not extra or extra.Id ~= obj.Id or extra.Type ~= obj.Type then return end
+        i = extra.RealObjectiveIndex
+        -- Vale Screechers have no explicit link (0). Only infer it when
+        -- both the log and database describe exactly one objective.
+        if i == 0 then
+            local row = ns.byID[data.Id]
+            if not row or #row.objectives ~= 1 or not q.ObjectiveData or #q.ObjectiveData ~= 1 then return end
+            i = 1
+        end
+    elseif obj.Index and obj.Index ~= i then return end
+    return goals[i]
+end
+
 -- All three Questie themes use the same live icon frames. Recheck them
 -- on each map update because Questie can hide or recycle them during zoom.
 function Pins:WorldIcons(id, zone, goals)
@@ -197,11 +224,9 @@ function Pins:WorldIcons(id, zone, goals)
         for _, f in pairs(frames) do
             local data = f.data
             local obj = data and data.Id == id and data.ObjectiveData
-            local i = obj and data.ObjectiveIndex
-            local goal = i and goals[i]
+            local goal = obj and iconGoal(data, obj, goals)
             if goal and not f.miniMapIcon and not f.hidden and not f._needsUnload and (not zone or f.UiMapID == zone)
                 and (not obj.IsPartyObjective or (profile.showPartyQuestObjectives and profile.partyIconLimit ~= 0))
-                and not obj.IsSourceItem and not obj.IsRequiredSourceItem and (not obj.Index or obj.Index == i)
                 and kinds[data.Type or obj.Type] == goal.kind and type(f.SetHoverHighlight) == "function"
                 and (not f.IsShown or f:IsShown()) and (not f.GetEffectiveAlpha or f:GetEffectiveAlpha() > 0)
                 and not (f.texture and f.texture.a == 0) then

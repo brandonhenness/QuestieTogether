@@ -2,7 +2,7 @@
 ## Title: Questie Together
 ## Notes: Compare party progress in Questie's tracker, map, quest log and nameplate icons.
 ## Author: Brandon Henness and contributors
-## Version: 0.1.0-beta.44
+## Version: 0.1.0-beta.45
 ## OptionalDeps: Questie, QuestieDB, DaylightUI, DaylightUI_Quests
 ## SavedVariables: QuestieTogetherAccountDB
 ## SavedVariablesPerCharacter: QuestieTogetherDB
@@ -33,6 +33,7 @@ BlizzardPins.lua
 MapProgress.lua
 NativeMapTooltip.lua
 DaylightJournal.lua
+Spoken.lua
 MapLog.lua
 MobObjectives.lua
 Nameplates.lua

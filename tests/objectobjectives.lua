@@ -15,9 +15,10 @@ local index = ns.ObjectObjectives
 local me = {unit = "player", status = "live", quests = {}}
 local peer = {unit = "party1", status = "live", quests = {}}
 ns.members = {me, peer}
-local function expect(object, id)
-    local actual = index:Get(object)
+local function expect(object, id, shared)
+    local actual, together = index:Get(object)
     assert(actual == id, tostring(object) .. ": " .. tostring(actual))
+    assert((together == true) == (shared == true), "Wrong shared need for " .. tostring(object))
 end
 local function quest(...)
     return {objectives = {...}}
@@ -35,8 +36,55 @@ peer.quests[id] = quest(item(2, 15), item(1, 8))
 local count = item(7, 8)
 me.quests[id] = quest(item(3, 15), count)
 assert(index:Refresh())
-expect(object, id)
+expect(object, id, true)
 for _, invalid in ipairs({id, mushroom, 268632, 0, -1, 1.5, secret, tostring(object)}) do expect(invalid) end
+
+-- Keep our marker while the other player completes just the mushroom
+-- objective or the evidence for that slot is missing or incompatible.
+do
+    local function refresh(together)
+        assert(index:Refresh())
+        expect(object, id, together)
+    end
+    local original = peer.quests[id]
+    for _, counter in ipairs({item(8, 8), item(9, 8), item(nil, 8), item(0, 7), item(0, nil),
+        item(secret, 8), {kind = "monster", have = 0, need = 8}, {kind = "item", have = 0, need = 8, done = true},
+        {kind = "item", have = 1, need = 8, retained = true}, {kind = "item", have = 0, need = 8, sourceID = 268632}}) do
+        peer.quests[id] = quest(item(2, 15), counter)
+        refresh(false)
+    end
+    peer.quests[id] = quest(item(0, 8)) -- The second counter cannot move into the first slot.
+    refresh(false)
+    peer.quests[id] = original
+    original.ready = true
+    refresh(false)
+    original.ready = false
+    for _, status in ipairs({"waiting", "stale", "offline", "incompatible", "questie"}) do
+        peer.status = status
+        refresh(false)
+    end
+    original.source = "native" -- WoW can confirm a Questie-only player's exact counts.
+    refresh(true)
+    peer.status = "live"
+    for _, source in ipairs({"membership", "questie"}) do
+        original.source = source
+        refresh(false)
+    end
+    -- Another verified player still counts even with a partial group.
+    ns.members[3] = {unit = "party2", status = "live", quests = {[id] = quest(item(0, 15), item(0, 8))}}
+    refresh(true)
+    ns.members[3] = nil
+    refresh(false)
+    original.source = nil
+    peer.online = false
+    refresh(false)
+    peer.online = true
+    me.quests[id].source = "membership"
+    refresh(false)
+    me.quests[id].source = nil
+    refresh(true)
+end
+
 count.have = 8
 assert(not index:Refresh())
 expect(object)
@@ -72,12 +120,27 @@ items[200] = {Id = 200, Sources = {
 }}
 quests[2] = {Id = 2, ObjectiveData = {{Type = "item", Id = 200, Icon = 2}}}
 me.quests[1], me.quests[2] = quest(item(0, 1)), quest(item(0, 1))
+peer.quests[1] = quest(item(0, 1))
 me.quests[id] = quest(item(3, 15), count)
 assert(index:Refresh())
-expect(10, 1)
+expect(10, 1, true)
 for i = 11, 16 do expect(i) end
-expect(object, 2) -- Choose the lowest quest ID consistently across multiple uses.
+expect(object, 2, true) -- The higher quest ID is shared, but Get still returns the lowest.
 me.quests[id] = nil
+assert(index:Refresh())
+expect(object, 2) -- Different quests on the same object are not a shared objective.
+
+-- Even two objectives on the same quest can use the same object. Both
+-- people must still need the same slot to show blue.
+quests[2].ObjectiveData[2] = {Type = "item", Id = mushroom}
+me.quests[2], peer.quests[2] = quest(item(0, 1), item(1, 1)), quest(item(1, 1), item(0, 1))
+assert(index:Refresh())
+expect(object, 2)
+me.quests[2].objectives[2].have = 0
+assert(index:Refresh())
+expect(object, 2, true)
+quests[2].ObjectiveData[2] = nil
+me.quests[2], peer.quests[2] = quest(item(0, 1)), quest(item(0, 1))
 quests[2].Objectives = {{Type = "item", Id = 999, Index = 1}}
 index:Refresh()
 expect(object)
@@ -92,7 +155,13 @@ local interaction = {kind = "other", have = 0, need = 1, isObject = true}
 peer.quests[3] = quest({kind = "other", have = 0, need = 1})
 me.quests = {[3] = quest(interaction)}
 assert(index:Refresh())
+expect(30, 3, true) -- Verified QT packets preserve the slot, but omit isObject.
+peer.quests[3].objectives[1].isObject = false
+assert(index:Refresh())
 expect(30, 3)
+peer.quests[3].objectives[1].isObject = true
+assert(index:Refresh())
+expect(30, 3, true)
 index:Clear()
 expect(30)
 interaction.isObject = false

@@ -2,7 +2,10 @@
 -- temporary settings, GameObject identities and timers are isolated here.
 local ns, frames, queue, messages = {ready = true}, {}, {}, {}
 local function noop() end
-function ns:RequestRefresh() end
+function ns:RequestRefresh()
+    -- As in Core, a setting change in a party also refreshes the display.
+    if self.active then self.ObjectMarkers:Refresh() end
+end
 function ns:Print(s) messages[#messages+1] = s end
 local function runTimers()
     while #queue > 0 do table.remove(queue, 1)() end
@@ -15,17 +18,23 @@ local function fire(event, ...)
 end
 local function region()
     local t = {shown=true, events={}, EnableMouse=noop, SetFrameStrata=noop, SetFrameLevel=noop,
-        SetColorTexture=noop, SetText=noop, SetTextColor=noop, SetAllPoints=noop}
+        SetColorTexture=noop, SetText=noop, SetTextColor=noop}
     function t:SetPoint(...) self.point = {...} end
-    function t:ClearAllPoints() self.point = nil end
+    function t:SetAllPoints(anchor) self.anchor = anchor end
+    function t:ClearAllPoints() self.point, self.anchor = nil, nil end
     function t:GetParent() return self.parent end
     function t:SetParent(p) self.parent = p end
     function t:IsVisible() return self.shown end
     function t:Show() self.shown = true end
     function t:Hide() self.shown = false end
+    function t:SetShown(v) self.shown = v end
+    function t:SetAlpha(v) self.alpha = v end
+    function t:SetBlendMode(v) self.blend = v end
+    function t:SetDesaturated(v) self.desaturated = v end
+    function t:SetVertexColor(r,g,b) self.r, self.g, self.b = r,g,b end
     function t:SetSize(x,y) self.width, self.height = x,y end
     function t:SetTexture(tex) self.tex = tex end
-    function t:SetTexCoord(x) self.u = x end
+    function t:SetTexCoord(...) self.coords = {...} end
     function t:SetScript(key,fn) self[key] = fn end
     function t:RegisterEvent(key) self.events[key] = true end
     return t
@@ -79,7 +88,8 @@ function UnitGUID(unit)
     if unit == "softinteract" then return target end
     if unit == "nameplate1" then return displayed end
 end
-local soft = {GetFrameLevel=function() return 5 end, Icon={}}
+local soft = {GetFrameLevel=function() return 5 end, Icon=region()}
+soft.Icon:Hide()
 local plate = {UnitFrame={SoftTargetFrame=soft}, GetUnit=function() return "nameplate1" end,
     IsVisible=function() return true end, IsForbidden=function() return forbidden end}
 local available
@@ -112,10 +122,30 @@ me.quests[id] = quest
 local scans = 0
 function ns.Adapter:LocalLog() scans = scans + 1 return me.quests end
 local function refresh()
-    peer.quests = ns.Adapter:Fallback(peer, me.quests)
+    if peer.status == "questie" then peer.quests = ns.Adapter:Fallback(peer, me.quests) end
     ns.rows,ns.byID = ns.Goals.Build(ns.members,ns.Adapter)
     markers:Refresh()
     runTimers()
+end
+local function checkGear(f, shared, glints)
+    local gear = f.symbol
+    assert(f.shown and gear.tex == "Interface\\CURSOR\\Interact" and not gear.coords)
+    assert(gear.desaturated == shared and gear.b == 1)
+    if shared then assert(gear.r < gear.g and gear.g < gear.b)
+    else assert(gear.r == 1 and gear.g == 1) end
+    assert((f.OnUpdate ~= nil) == glints)
+    if glints then
+        local star = f.stars[1]
+        assert(star.shown and star.blend == "ADD" and star.b == 1 and star.r < star.g and star.g < star.b)
+        assert(star.tex == "Interface\\AddOns\\QuestieTogether\\ObjectMarkers.tga")
+        assert(star.coords[1] == 0 and star.coords[3] == .5 and star.coords[4] == 1)
+        local alpha = star.alpha
+        f:OnUpdate(.1)
+        assert(star.alpha ~= alpha)
+    elseif f.stars then
+        for _, star in ipairs(f.stars) do assert(not star.shown) end
+    end
+    assert(not soft.Icon.tex and not soft.Icon.r and soft.Icon.desaturated == nil)
 end
 fire("PLAYER_ENTERING_WORLD")
 assert(writes == 0 and scans == 0)
@@ -126,10 +156,14 @@ assert(worldEffect == "1" and scans == 0 and writes == 0)
 local beforePreview = #frames
 config:Command("objects preview")
 local preview = frames[beforePreview + 1]
-assert(#frames == beforePreview + 2 and preview.marker.shown)
-assert(preview.marker.symbol.u == 0 and preview.marker.point[4] == 0)
+assert(#frames == beforePreview + 3 and preview.mine.point[4] < 0 and preview.shared.point[4] > 0)
+checkGear(preview.mine, false, false)
+checkGear(preview.shared, true, true)
+config:Command("objects preview")
+table.remove(queue, 1)()
+assert(preview.shown and preview.shared.OnUpdate and #frames == beforePreview + 3)
 runTimers()
-assert(not preview.shown and not ns.settings.objectIcons and writes == 0)
+assert(not preview.shown and not preview.shared.OnUpdate and not ns.settings.objectIcons and writes == 0)
 config:Command("objects on")
 runTimers()
 assert(scans > 0 and writes == 1, "A vendor must not receive an interaction plate")
@@ -147,14 +181,14 @@ available = true
 fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
 runTimers()
 local f = frames[#frames]
-assert(f.parent == plate and f.shown and f.point[2] == soft.Icon and f.symbol.u == 0)
-assert(f.symbol.tex == "Interface\\AddOns\\QuestieTogether\\ObjectMarkers.tga")
+assert(f.parent == plate and f.point[2] == soft.Icon)
+checkGear(f, false, false)
 local firstScans = scans
 local function leaveObject(value)
     local before = writes
     face(value)
     targeting(false) -- release immediately, before the queued redraw
-    assert(not f.shown and not f.point and writes == before + 1)
+    assert(not f.shown and not f.point and not f.anchor and not f.OnUpdate and writes == before + 1)
     fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
     runTimers()
     assert(not f.shown and writes == before + 1)
@@ -214,22 +248,51 @@ count.have = 7
 refresh()
 targeting(true)
 leaveObject(vendor)
-assert(f.shown and f.symbol.u == 0 and scans == firstScans+1)
+assert(scans == firstScans+1)
+checkGear(f, false, false)
 config:Command("objects status")
 assert(messages[#messages]:find("630588") and messages[#messages]:find("Gold"))
+-- A live count can turn the same gear blue without a new target or new
+-- interaction settings. Finishing the other slot doesn't affect mushrooms.
+local beforeProgress = writes
+local other, mushrooms = {kind="item",have=12,need=15}, {kind="item",have=5,need=8}
+peer.status, peer.quests = "live", {[id]={objectives={other,mushrooms}}}
+soft.Icon:Show()
+refresh()
+assert(f.anchor == soft.Icon and not f.point and soft.Icon.shown)
+checkGear(f, true, true)
+config:Command("objects status")
+assert(messages[#messages]:find("Blue") and messages[#messages]:find("shared"))
+local stars = f.stars
+other.have = 15
+refresh()
+checkGear(f, true, true)
+other.have, mushrooms.have = 12, 8
+refresh()
+checkGear(f, false, false)
+soft.Icon:Hide()
+mushrooms.have = 7
+refresh()
+checkGear(f, true, true)
+assert(not f.anchor and f.point[2] == soft.Icon and f.stars == stars and writes == beforeProgress)
 config:Command("sparkles off")
 runTimers()
-assert(f.shown and f.symbol.u == 0 and not f.OnUpdate and not worldEffect)
+checkGear(f, true, false)
+assert(not worldEffect)
 config:Command("sparkles on")
+runTimers()
+checkGear(f, true, true)
+leaveObject(vendor)
+checkGear(f, true, true)
 config:Command("icons off")
 runTimers()
-assert(worldEffect == "1" and not f.shown and not next(overrides))
+assert(worldEffect == "1" and not f.shown and not f.OnUpdate and not next(overrides))
 config:Command("objects on")
 runTimers()
-assert(f.shown and f.symbol.u == 0)
+checkGear(f, true, true)
 fire("UNIT_SPELLCAST_CHANNEL_START","player","cast",7620)
 runTimers()
-assert(not f.shown and not next(overrides))
+assert(not f.shown and not f.OnUpdate and not next(overrides))
 fire("UNIT_SPELLCAST_CHANNEL_STOP","player","cast",7620)
 runTimers()
 assert(f.shown)
@@ -237,14 +300,14 @@ assert(f.shown)
 -- and targeting even if that removal event has not arrived yet.
 count.have = 8
 refresh()
-assert(not f.shown and not f.point and not next(overrides))
+assert(not f.shown and not f.point and not f.OnUpdate and not next(overrides))
 whenFinished = writes
 me.quests = {}
 refresh()
 assert(not f.shown and not next(overrides) and writes == whenFinished)
 me.quests[id],count.have = quest,7
 refresh()
-assert(f.shown and f.symbol.u == 0)
+checkGear(f, true, true)
 fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
 available = false
 runTimers()
@@ -284,4 +347,4 @@ runTimers()
 assert(not next(overrides) and C_CVar.GetCVar("SoftTargetNameplateInteract") == "1")
 assert(C_CVar.GetCVar("nameplateShowFriendlyNPCs") == "1" and writes == before + 2)
 assert(not unexpected, unexpected)
-print("Personal object markers solo and grouped, preview, target changes, fishing and cleanup passed")
+print("Native gear, shared glints, same-target updates, preview, fishing and cleanup passed")
