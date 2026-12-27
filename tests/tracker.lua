@@ -790,7 +790,7 @@ ns.settings.focus = true
 -- must have context without relying on the far side of the tooltip.
 ns.members[1].quests, ns.members[2].quests = ns.members[2].quests, ns.members[1].quests
 ns.rows, ns.byID = ns.Goals.Build(ns.members, chain, "catchup")
-GameTooltip = {SetOwner = noop, Show = noop, AddLine = tip.AddLine,
+GameTooltip = {SetOwner = function(self) self.lines = {} end, Show = noop, AddLine = tip.AddLine,
     SetText = function(self, text) self.lines = {text} end}
 ns:ShowTooltip(title, ns.byID[892])
 assert(#GameTooltip.lines == 4 and GameTooltip.lines[2] == "Quest chain")

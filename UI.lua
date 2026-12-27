@@ -592,11 +592,14 @@ end
 
 local partyTip
 function ns:ShowTooltip(frame, row, refresh)
-    if not row or not GameTooltip then return end
-    GameTooltip:SetOwner(frame, "ANCHOR_LEFT")
-    GameTooltip:SetText(self:QuestTitle(row, true), 1, 1, 0)
-    partyBody(GameTooltip, row)
-    GameTooltip:Show()
+    local tip = GameTooltip
+    if not row or not tip then return end
+    tip:SetOwner(frame, "ANCHOR_LEFT")
+    -- SetText can show the title before the counters exist. Like DaylightUI's
+    -- own map pins, build the whole tooltip before its first Show.
+    tip:AddLine(self:QuestTitle(row, true), 1, 1, 0)
+    partyBody(tip, row)
+    tip:Show()
     partyTip = {owner = frame, id = row.id, session = self.session, preview = self.preview,
         details = expanded(), refresh = refresh}
 end

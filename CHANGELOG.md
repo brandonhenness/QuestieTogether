@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.48 · December 26, 2026
+
+- Party badges now show the quest title and party details together on the first hover. This helps DaylightUI display objective totals, each player's progress and quest chain details in the same tooltip.
+- After hovering a party badge on the map, use `/qtg status` to see the last quest ID and how many tooltip lines QT supplied. The count stays available after closing the map.
+
 ## 0.1.0-beta.47 · December 24, 2026
 
 - In **Party quests** on the default map and OpenMap, left-click a quest you've accepted to see WoW's normal objectives, description and rewards. Right-click for party actions. Quests only your teammates have still open the party menu with either button.

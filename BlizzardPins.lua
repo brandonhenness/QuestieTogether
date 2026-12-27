@@ -6,6 +6,7 @@ ns.BlizzardPins = Pins
 -- watches, map providers, or personal pins (including the new turn-in).
 local entries, shown, spare, session = {}, {}, {}, nil
 local hovered, selected
+local lastTipID, lastTipLines
 local stitchSet, stitchOwner
 local function enabled()
     if not (ns.active and not ns.preview and ns.settings and ns.settings.enabled and ns.settings.partyPins) then return false end
@@ -249,7 +250,12 @@ local function enter(b)
     local changed = hovered ~= b
     hovered, b.qtgRow = b, row
     if changed then journalHover(row.id) end
+    -- A tooltip skin can draw fewer lines than it received. Keep just the
+    -- badge ID and line count for /qtg status, even after closing the map.
+    lastTipID, lastTipLines = row.id, nil
     ns:ShowTooltip(b, row)
+    local tip = GameTooltip
+    if tip and read(tip.GetOwner, tip) == b then lastTipLines = read(tip.NumLines, tip) end
     highlight()
 end
 
@@ -572,6 +578,7 @@ local function refresh()
     if not on or session ~= ns.session then
         clear()
         entries, session = {}, ns.session
+        lastTipID, lastTipLines = nil, nil
         if not on then return end
     end
     local current, native, personal = {}, {}, false
@@ -612,10 +619,17 @@ end
 function Pins:Status()
     local prefix = "Blizzard party map  ·  "
     if not enabled() then return prefix .. "Quest Objectives off" end
-    if not (WorldMapFrame and WorldMapFrame:IsShown()) then return prefix .. "Quest Objectives on" end
-    local count = 0
-    for _ in pairs(shown) do count = count + 1 end
-    return prefix .. count .. " added by QT"
+    local info = "Quest Objectives on"
+    if WorldMapFrame and WorldMapFrame:IsShown() then
+        local count = 0
+        for _ in pairs(shown) do count = count + 1 end
+        info = count .. " added by QT"
+    end
+    if lastTipID and session == ns.session then
+        local lines = lastTipLines and (lastTipLines .. (lastTipLines == 1 and " line" or " lines")) or "count unavailable"
+        info = info .. "  ·  Last badge tooltip " .. lastTipID .. "  ·  " .. lines
+    end
+    return prefix .. info
 end
 
 function Pins:MapForQuest(id)

@@ -780,7 +780,8 @@ do
     local gameTip = GameTooltip
     function IsShiftKeyDown() return shift end
     GameTooltip = {
-        SetOwner = gameTip.SetOwner, GetOwner = gameTip.GetOwner, Show = noop,
+        SetOwner = function(self, owner) self.owner, lines = owner, {} end,
+        GetOwner = gameTip.GetOwner, Show = noop,
         IsShown = function() return true end,
         SetText = function(_, text) lines = {text} end,
         AddLine = function(_, text) lines[#lines+1] = text end,

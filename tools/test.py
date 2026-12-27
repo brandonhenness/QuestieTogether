@@ -76,13 +76,13 @@ def main() -> None:
         # DaylightUI's own test host resolves its source files from its checkout.
         try:
             os.chdir(daylight)
-            for fixture in ("daylight_toast_fixture.lua", "daylight_journal_fixture.lua"):
+            for fixture in ("daylight_toast_fixture.lua", "daylight_journal_fixture.lua", "daylight_tooltip_fixture.lua"):
                 runtime = LuaRuntime()
                 runtime.globals().QuestieTogetherRoot = ROOT.as_posix()
                 runtime.eval("dofile")((ROOT / "tools" / fixture).as_posix())
         finally:
             os.chdir(ROOT)
-        print("Passed DaylightUI tracker, notification, settings and journal checks")
+        print("Passed DaylightUI tracker, notification, settings, journal and tooltip checks")
 
 
 if __name__ == "__main__":

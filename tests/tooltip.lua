@@ -34,7 +34,7 @@ local function plain(s) return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 local function tooltip()
     local tip = {owner = owner, lines = {}, counts = {}, wrap = {}}
     function tip:GetOwner() return self.owner end
-    function tip:SetOwner(frame) self.owner = frame end
+    function tip:SetOwner(frame) self.owner, self.lines, self.counts, self.wrap = frame, {}, {}, {} end
     function tip:Show() self.shown = true end
     function tip:IsShown() return self.shown end
     function tip:IsForbidden() return self.forbidden end

@@ -4,12 +4,12 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download Beta 47](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.47)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.47.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download Beta 48](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.1.0-beta.48)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/beta.48.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
 1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
-2. Extract `QuestieTogether-0.1.0-beta.47.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
+2. Extract `QuestieTogether-0.1.0-beta.48.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
@@ -78,7 +78,7 @@ With the badges off, hover a party quest in the Questie tracker or the map quest
 
 For nearby party objectives, turn on **Questie → Icons → Minimap Options → Enable Minimap Icons**. With OpenMap MiniMap, keep **Other Addons' Icons** enabled. The minimap follows your Questie, pfQuest or Custom theme, icon size, distance fading and edge settings. It works with world map icons off. Hovering a blue badge leaves minimap icons unchanged.
 
-Run `/qtg status` while grouped to check each layer. Use `/qtg status 442` with your quest ID to see whether it's pinned, whether its three dots qualify for a party badge and what Questie filters apply. DaylightUI can enable **Questie → Icons → Hide icons of untracked quests**. If that hides a quest's objective icons, track the quest or turn off that setting. Pinning changes priority and leaves your watches alone.
+Run `/qtg status` while grouped to check each layer. If a party badge shows only a title, hover it, then check **Last badge tooltip** in that report for the quest ID and line count. Use `/qtg status 442` with your quest ID to see whether it's pinned, whether its three dots qualify for a party badge and what Questie filters apply. DaylightUI can enable **Questie → Icons → Hide icons of untracked quests**. If that hides a quest's objective icons, track the quest or turn off that setting. Pinning changes priority and leaves your watches alone.
 
 QT uses local map data and respects Questie's tracking, focus, phase and icon limits when adding Questie markers. With Questie-only teammates, tracking and visibility reports also affect the data available. Membership alone cannot locate a target. **Only Show Local Party Quests** filters the list and still lets you browse the map.
 

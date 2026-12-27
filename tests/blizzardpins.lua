@@ -164,9 +164,13 @@ function widget:GetFrameLevel() return self.level end
 GameTooltip = {}
 function GameTooltip:SetOwner(owner) self.owner, self.lines = owner, {} end
 function GameTooltip:GetOwner() return self.owner end
-function GameTooltip:SetText(text) self.lines = {text} end
+function GameTooltip:SetText(text) self.lines = {text}; self:Show() end
 function GameTooltip:AddLine(text) self.lines[#self.lines + 1] = text end
-function GameTooltip:Show() self.shown = true end
+function GameTooltip:NumLines() return #self.lines end
+function GameTooltip:Show()
+    assert(#self.lines > 1, "A party badge showed just the title")
+    self.shown = true
+end
 function GameTooltip:Hide() self.owner, self.shown = nil, false end
 function GameTooltip:IsShown() return self.shown end
 
@@ -320,6 +324,8 @@ assert(not text:find("estimate"))
 ally.quests[id].objectives[1].have = 3
 check(.31, .53)
 assert(table.concat(GameTooltip.lines, " "):find("3/5"), "Stale hovered progress")
+local lastTip = "Last badge tooltip 111  ·  " .. GameTooltip:NumLines() .. " lines"
+assert(pins:Status():find(lastTip, 1, true))
 b.scripts.OnLeave(b)
 assert(not GameTooltip.owner)
 
@@ -342,6 +348,7 @@ mapID = 1413
 check(.31, .53, true)
 open = false
 check(nil, nil, true)
+assert(pins:Status():find(lastTip, 1, true))
 click(b, "LeftButton")
 click(b, "RightButton")
 assert(clicks == 4 and menus == 1)
@@ -382,6 +389,7 @@ check()
 ns.preview = false
 check(.25, .45)
 assert(pins:Status():find("1 added by QT"))
+assert(not pins:Status():find("Last badge tooltip"))
 
 -- Two camps for one unfinished objective. Clicking the newly covered
 -- Blizzard marker focuses both locations, just like the first badge.
@@ -406,6 +414,7 @@ sites[.31].scripts.OnEnter(sites[.31])
 sites[.67].scripts.OnEnter(sites[.67])
 sites[.31].scripts.OnLeave(sites[.31])
 assert(#journal.events == 2 and journal.events[2] == id, "Late leave cleared the new hover")
+assert(GameTooltip.owner == sites[.67] and #GameTooltip.lines > 1)
 sites[.67].scripts.OnLeave(sites[.67])
 assert(#journal.events == 3 and journal.events[3] == false)
 ns.DaylightJournal = nil
