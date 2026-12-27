@@ -239,6 +239,7 @@ local function controls(f, row, margins, profile)
             f.questFocus:SetNormalTexture(icon)
             f.questFocus:SetHighlightTexture(icon, "ADD")
             place("questFocus", margins.focusButtonRight, profile.trackerFadeQuestFocusButtons)
+            if ns.BlizzardPins then ns.BlizzardPins:TrackerBadge(f.questFocus, row) end
         end
     end
 end
@@ -516,10 +517,11 @@ local function exclusion(row)
     if status == "Questie tracker hidden or unavailable" then return status end
 end
 
-function Tracker:Exclusion(row)
+function Tracker:Exclusion(row, forStatus)
     if not (ns.active and row and row.mine) then return end
     if not ns.settings.partySection then return "Party grouping is off" end
-    if row.outOfArea then return "Outside QT's current area" end
+    -- Area filtering is diagnostic only. Stop here before checking membership.
+    if row.outOfArea then return forStatus and "Outside QT's current area" or nil end
     if not ns.PartyFocus:ShouldGroup(row) then return "No teammate confirmed on this quest" end
     local ok, reason = pcall(exclusion, row)
     if ok then return reason end

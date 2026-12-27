@@ -72,43 +72,108 @@ focus:Toggle(preview)
 focus:Toggle(mine)
 assert(not focus:FocusedID() and #opened == 0)
 
--- A teammate's badge links to its tracker button even without an openable
--- Questie marker. Never pass those IDs to the game's personal navigation.
+-- A teammate's badge pauses a prior personal selection. Never pass the
+-- teammate ID to Questie or Blizzard, including when changing teammates.
 local selected = 9
-local writes = 0
-local function reject()
-    writes = writes + 1
-    error("Unexpected native write")
+local writes, clears, invalid = 0, 0, 0
+local function track(q)
+    if q ~= 0 and q ~= 9 then invalid = invalid + 1 end
+    writes, selected = writes + 1, q
+    focus:SuperChanged()
 end
-C_SuperTrack = {GetSuperTrackedQuestID = function() return selected end, SetSuperTrackedQuestID = reject}
-Questie.API = {SetFocusQuest = reject, ClearFocusQuest = reject}
+C_SuperTrack = {GetSuperTrackedQuestID = function() return selected end, SetSuperTrackedQuestID = track}
+Questie.API = {
+    SetFocusQuest = function(q) Questie.db.char.TrackerFocus = q; track(q) end,
+    ClearFocusQuest = function()
+        clears = clears + 1
+        if selected == Questie.db.char.TrackerFocus then track(0) end
+        Questie.db.char.TrackerFocus = nil
+    end,
+}
 ns.session = {}
 ns.pins = {[9] = true, [7] = true}
+selected = 0
+assert(focus:MapTarget() == 9, "Lost a quest focused only in Questie's tracker")
+selected = 9
 local function pinsIntact()
     return focus:IsPinned(7) and focus:IsPinned(9) and not focus:IsPinned(8)
 end
 focus:Toggle(second, true)
 assert(pinsIntact() and focus:IsFocused(second) and #opened == 0)
-focus:SuperChanged() -- repeat the unrelated personal navigation target
+assert(clears == 1 and selected == 0 and not Questie.db.char.TrackerFocus)
+focus:SuperChanged() -- the delayed native clear must not undo party focus
 drain()
 assert(pinsIntact() and focus:IsFocused(second))
-selected = 0
-focus:SuperChanged()
+focus:Toggle(first, true)
 drain()
-assert(pinsIntact() and focus:IsFocused(second), "Personal clear changed a teammate-only highlight")
-focus:Toggle(second, true)
-assert(pinsIntact() and not focus:FocusedID() and writes == 0)
+assert(focus:IsFocused(first) and clears == 1 and selected == 0)
+focus:Toggle(first, true)
+drain()
+assert(pinsIntact() and focus:IsFocused(mine) and selected == 9 and Questie.db.char.TrackerFocus == 9)
+focus:Toggle(mine, true)
+drain()
+assert(not focus:FocusedID() and selected == 0)
 selected = 9
 focus:SuperChanged()
 ns.session = {}
 drain()
 assert(pinsIntact() and not focus:FocusedID(), "A previous roster's pending focus crossed the session boundary")
 focus:Toggle(first, true)
-assert(pinsIntact() and focus:IsFocused(first) and nearby.questLogHovered and #opened == 0)
+assert(pinsIntact() and focus:IsFocused(first) and nearby.questLogHovered and #opened == 0 and selected == 0)
+local before = writes
+C_SuperTrack.IsSuperTrackingUserWaypoint = function() return true end
 focus:Toggle(first)
-assert(pinsIntact() and not nearby.questLogHovered and #opened == 0 and writes == 0)
-nearby.changes = 0
+assert(pinsIntact() and not nearby.questLogHovered and #opened == 0 and writes == before)
+C_SuperTrack.IsSuperTrackingUserWaypoint = nil
+drain()
+-- The same old personal quest can be deliberately selected again.
+track(9)
+drain()
+focus:Toggle(first, true)
+drain()
+assert(focus:IsFocused(first) and selected == 0)
+track(9)
+drain()
+assert(focus:IsFocused(mine) and not nearby.questLogHovered)
+assert(invalid == 0 and pinsIntact())
+-- A native selection for a newly accepted quest can beat QT's log scan.
+focus:Toggle(first, true)
+drain()
+selected = 123
+focus:SuperChanged()
+drain()
+assert(selected == 123 and not focus:FocusedID() and not nearby.questLogHovered)
+track(9)
+drain()
+focus:Toggle(mine, true)
+drain()
+Questie.db.char.TrackerFocus = 9
 C_SuperTrack, Questie.API = nil, nil
+-- Never light up a second quest if an old Questie build cannot release its focus.
+focus:Toggle(first, true)
+assert(not focus:FocusedID() and Questie.db.char.TrackerFocus == 9 and messages[1]:find("previous quest focus"))
+Questie.db.char.TrackerFocus, nearby.changes, messages = nil, 0, {}
+
+-- Journal focus glides to the nearest point at the user's current zoom.
+local glides = 0
+WorldMapFrame = {IsShown = function() return true end, GetMapID = function() return 105 end}
+OpenMapAPI = {
+    WorldFromMap = function(zone, x, y)
+        if zone == 105 and x == .44 and y == .31 then return .4, .8 end
+    end,
+    ShowWorld = function(u, v, zoom)
+        if u == .4 and v == .8 and zoom == nil then glides = glides + 1 end
+        return true
+    end,
+}
+focus:Toggle(first, "journal")
+assert(focus:IsFocused(first) and glides == 1 and #opened == 0)
+focus:Toggle(first, "journal")
+OpenMapAPI = nil
+focus:Toggle(first, "journal")
+assert(focus:IsFocused(first) and #opened == 0, "Reopened the same zone in the map log")
+focus:Toggle(first, "journal")
+WorldMapFrame, nearby.changes = nil, 0
 
 -- Opening chooses the nearest party objective's zone and highlights both
 -- its world and minimap icons, leaving unrelated and hidden notes alone.
@@ -165,6 +230,12 @@ ns.PartyPins = nil
 hover.ClearQuest()
 drain()
 assert(not nearby.questLogHovered)
+second.ready = true
+focus:Toggle(second)
+assert(focus:MapTarget() == 8 and #messages == 2, "Ready teammate quest has no remaining camp")
+focus:Toggle(second)
+assert(not focus:FocusedID())
+second.ready = nil
 focus:Toggle(first)
 local replacement = icon(7, 6)
 frames[7][1] = replacement
@@ -199,7 +270,7 @@ ns.byID = {}
 focus:Refresh()
 drain()
 assert(not focus:FocusedID() and not replacement.questLogHovered and not twin.questLogHovered)
-assert(Questie.db.char.TrackerFocus == 9)
+assert(not Questie.db.char.TrackerFocus)
 
 -- A preset can switch off WoW's badges. With only Questie's icon layer,
 -- the log and tracker still light QT's extra world icons alongside its own.

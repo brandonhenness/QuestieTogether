@@ -213,6 +213,7 @@ local function clearPins(keep)
     for line, id in pairs(pinnedLines) do
         if not keep or keep[id] ~= line then
             ns.PinButton:Detach(line)
+            if ns.BlizzardPins then ns.BlizzardPins:TrackerBadge(line.questFocus, nil) end
             pinnedLines[line] = nil
         end
     end
@@ -453,7 +454,11 @@ local function update(byID)
         if not main[id] and (not collapsed or automatic) then apply(line, row) end
         -- The title survives a fold and can have no inline text at all.
         if margins and ns.PartyFocus:ShouldGroup(row) then
-            if not locked() and Rows:TitlePin(line, row, margins) then pinnedLines[line] = id end
+            if not locked() then
+                local pin = Rows:TitlePin(line, row, margins)
+                local badge = ns.BlizzardPins and ns.BlizzardPins:TrackerBadge(line.questFocus, row)
+                if pin or badge then pinnedLines[line] = id end
+            end
             pins[id] = line
         end
     end

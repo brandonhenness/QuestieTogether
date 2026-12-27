@@ -71,6 +71,19 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.release_type("1.0.0", "v1.0.1", False)
 
+    def test_local_build_never_attaches_a_release_asset_or_uploads_to_curseforge(self):
+        local = "0.2.0-local.3"
+        self.tag = self.release["tag_name"] = self.event["release"]["tag_name"] = "v" + local
+        self.env["GITHUB_REF"] = "refs/tags/" + self.tag
+        self.release["assets"] = []
+        with patch.object(p, "load_source", return_value=(local, self.files)):
+            for prerelease in (True, False):
+                self.release["prerelease"] = prerelease
+                with self.subTest(prerelease=prerelease), self.assertRaisesRegex(ValueError, "Local builds"):
+                    p.publish(self.event, self.env)
+        self.assertFalse(any(c.args[0] == "release" for c in self.github.call_args_list))
+        self.cf.assert_not_called()
+
     def test_forever_version_must_be_unique_and_match_type(self):
         correct = {"gameVersionTypeID": 88568, "name": "1.60.1", "id": 12}
         for versions in ([], [dict(correct, gameVersionTypeID=517)], [dict(correct, name="1.60.0")],

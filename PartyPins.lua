@@ -15,6 +15,11 @@ local function valid(frame, data)
     return frame and owned[frame] == data and frame.data == data and not frame._needsUnload
 end
 
+function Pins:OwnsIcon(frame)
+    local data = owned[frame]
+    return data and valid(frame, data) and frame._loaded
+end
+
 local function recycle(frame, hbd)
     if frame.questLogHovered then frame:SetHoverHighlight(false) end
     if frame.data.touchedPins then
@@ -94,14 +99,14 @@ local function settings()
 end
 
 local UNTRACKED = "Hide icons of untracked quests"
-local function allowed(profile, char, id, index)
+local function allowed(profile, char, id, index, ignoreFocus)
     if (char.hidden and char.hidden[id]) or (char.TrackerHiddenQuests and char.TrackerHiddenQuests[id]) then
         return false, "Quest hidden in Questie"
     end
     if index and char.TrackerHiddenObjectives and char.TrackerHiddenObjectives[id .. " " .. index] then
         return false, "Objective hidden in Questie"
     end
-    if profile.hideUnfocusedQuestObjectiveIcons and char.TrackerFocus and char.TrackerFocus ~= id then
+    if not ignoreFocus and profile.hideUnfocusedQuestObjectiveIcons and char.TrackerFocus and char.TrackerFocus ~= id then
         return false, "Only the focused quest is shown"
     end
     if profile.hideUntrackedQuestsMapIcons then
@@ -146,7 +151,7 @@ end
 -- Both marker layers show just the objectives someone still needs. A full
 -- counter closes a slot even without a ready flag from a Questie peer.
 -- Unknown membership alone cannot open a quest or keep it alive.
-function Pins:Goals(row, includeOwn)
+function Pins:Goals(row, includeOwn, localReady)
     if not row or not ns.active or ns.preview then return {} end
     -- A grouped one-holder quest may use a badge on its existing POI.
     -- This opt-in never seeds the supplemental map/minimap renderer.
@@ -155,7 +160,7 @@ function Pins:Goals(row, includeOwn)
     local teammate
     for i, player in ipairs(row.players) do
         local q = player.quest
-        if q and (player.verified or player.source == "questie")
+        if q and not (i == 1 and localReady) and (player.verified or player.source == "questie")
             and (i == 1 or visible(player, ns.members[i], row.id)) then
             if i > 1 then teammate = true end
             for index, obj in ipairs(q.objectives) do
@@ -462,6 +467,24 @@ function Pins:Locations(id, index, goal)
         points[i] = {pos[1], pos[2], area = pos.area, map = pos.map, phase = pos.phase}
     end
     return points
+end
+
+-- A focus switch can reveal hidden objectives. Still honor the user's
+-- other tracking, objective and map visibility settings.
+function Pins:FocusLocation(row)
+    local profile = settings()
+    local char = Questie and Questie.db and Questie.db.char
+    if not (profile and profile.enableMapIcons and profile.hideUnfocusedQuestObjectiveIcons
+        and char and char.TrackerFocus) then return end
+    local goals = self:Goals(row)
+    for i = 1, #row.objectives do
+        if goals[i] and allowed(profile, char, row.id, i, true) then
+            local goal = goals[i]
+            local ok, points = pcall(locations, {id = row.id, index = i, kind = goal.kind, need = goal.need}, profile)
+            local pos = ok and points and points[1]
+            if pos and pos.map then return pos.map, pos[1], pos[2] end
+        end
+    end
 end
 
 -- Questie starts minimap textures transparent and normally fades them via

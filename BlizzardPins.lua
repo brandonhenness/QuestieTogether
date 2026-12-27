@@ -5,7 +5,8 @@ ns.BlizzardPins = Pins
 -- The game's questPOI setting owns this layer. Never change the CVar,
 -- watches, map providers, or personal pins (including the new turn-in).
 local entries, shown, spare, session = {}, {}, {}, nil
-local hovered, selected
+local shared, turnInLayers = {}, {}
+local hovered, selected, canRestoreTip
 local lastTipID, lastTipLines
 local stitchSet, stitchOwner
 local function enabled()
@@ -26,9 +27,18 @@ local function coord(n)
     return not (issecretvalue and issecretvalue(n)) and type(n) == "number" and n >= 0 and n <= 1
 end
 
+-- A live turn-in can arrive between party snapshots. Do not let a stale
+-- in-progress pin or our old counters cover the host's question mark.
+local function localReady(row)
+    if not row.mine then return false end
+    local mine = row.players and row.players[1] and row.players[1].quest
+    if mine and mine.ready then return true end
+    return not ns.preview and ns.Adapter and ns.Adapter.ReadyForTurnIn and ns.Adapter:ReadyForTurnIn(row.id)
+end
+
 local function working(row, goals)
     local mine = row.players[1].quest
-    if not mine or mine.ready or read(C_QuestLog and C_QuestLog.IsComplete, row.id) then return false end
+    if not mine then return false end
     local only
     for i, o in ipairs(mine.objectives) do
         if goals[i] and not o.done and (not o.need or not o.have or o.have < o.need) then
@@ -45,9 +55,21 @@ local function markable(row)
     return row.mine and (row.shared or ns.PartyFocus:ShouldGroup(row))
 end
 
+-- Grouping also lists ordinary personal quests. A party hand-in needs
+-- a teammate, a chain link or an explicit party pin. Keep its color
+-- when the first player hands in just before the others.
+function Pins:PartyTurnIn(row)
+    return row and (not row.mine or row.shared or row.chain or row.retained
+        or (session == ns.session and shared[row.id]) or ns.PartyFocus:IsPinned(row.id))
+end
+
+function Pins:CanMarkTurnIn(row, hostReady)
+    return row and row.mine and enabled() and self:PartyTurnIn(row) and (hostReady or localReady(row))
+end
+
 -- The original zone row can be visible without the objective's map open.
 function Pins:CanMark(row)
-    if not (row and markable(row) and enabled()) then return false end
+    if not (row and markable(row) and enabled()) or localReady(row) then return false end
     local active = working(row, ns.PartyPins:Goals(row, true))
     return active
 end
@@ -228,14 +250,17 @@ end
 -- Tell Daylight's journal directly, without firing Blizzard's map events.
 local function journalHover(id)
     local journal = ns.DaylightJournal
-    if journal and journal.MapHover then journal:MapHover(id) end
+    if journal and journal.MapHover then
+        local ok, err = pcall(journal.MapHover, journal, id)
+        if not ok then journal.lastError = tostring(err) end
+    end
 end
 
 local function leave(b)
     b.qtgRow = nil
     if hovered == b or selected == b then
         if hovered == b then
-            hovered = nil
+            hovered, canRestoreTip = nil, nil
             journalHover(nil)
         end
         if selected == b and not b:IsVisible() then selected = nil end
@@ -244,44 +269,95 @@ local function leave(b)
     if GameTooltip and GameTooltip:GetOwner() == b then GameTooltip:Hide() end
 end
 
-local function enter(b)
-    local row = b.qtgSession == ns.session and ns.byID[b.qtgID]
-    if not (enabled() and row and entries[row.id] and shown[b.qtgKey] == b and b:IsVisible()) then return end
-    local changed = hovered ~= b
-    hovered, b.qtgRow = b, row
-    if changed then journalHover(row.id) end
+local function badgeRow(b)
+    if b.qtgSession ~= ns.session or shown[b.qtgKey] ~= b or not b:IsVisible() or not enabled() then return end
+    local row = ns.byID[b.qtgID]
+    if row and entries[row.id] then return row end
+end
+
+local function showTip(b, row)
+    b.qtgRow = row
     -- A tooltip skin can draw fewer lines than it received. Keep just the
     -- badge ID and line count for /qtg status, even after closing the map.
     lastTipID, lastTipLines = row.id, nil
-    ns:ShowTooltip(b, row)
+    ns:ShowTooltip(b, row, showTip)
     local tip = GameTooltip
     if tip and read(tip.GetOwner, tip) == b then lastTipLines = read(tip.NumLines, tip) end
+end
+
+-- Daylight's journal and tracker rows hide GameTooltip on leave, even
+-- if a map badge has since taken ownership. Repair a lost card once per
+-- hover, using the current party snapshot, without revealing a row again.
+local function restoreTip()
+    local b, tip = hovered, GameTooltip
+    if not canRestoreTip or not b or not tip or (tip.IsForbidden and tip:IsForbidden()) then return end
+    local owner = tip:GetOwner()
+    if (issecretvalue and issecretvalue(owner)) or (owner and owner ~= b) then
+        canRestoreTip = nil
+        return
+    end
+    if tip:IsShown() then
+        if owner ~= b or not lastTipLines or lastTipLines <= 1 or read(tip.NumLines, tip) ~= 1 then return end
+    end
+    canRestoreTip = nil
+    local row = badgeRow(b)
+    if row and not InCombatLockdown() and read(b.IsMouseMotionFocus, b) then showTip(b, row) end
+end
+
+local function enter(b)
+    local row = badgeRow(b)
+    if not row then return end
+    if hovered ~= b then
+        hovered = b
+        journalHover(row.id)
+        canRestoreTip = DaylightUI ~= nil
+        if canRestoreTip then C_Timer.After(0, restoreTip) end
+    end
+    showTip(b, row)
     highlight()
 end
 
 local function click(b, button)
-    if b.qtgSession ~= ns.session or shown[b.qtgKey] ~= b or not b:IsVisible()
-        or not enabled() or InCombatLockdown() then return end
-    local row = ns.byID[b.qtgID]
-    if not row or not entries[row.id] then return end
+    local row = badgeRow(b)
+    if not row or InCombatLockdown() then return end
     local left = button == "LeftButton" or (button == nil and b.qtgStitch)
     if button == "RightButton" or (left and b.qtgStitch and IsShiftKeyDown and IsShiftKeyDown()) then
-        ns:Open(row.id, b)
+        canRestoreTip = nil
+        -- Match the Party quests log. A pooled badge can move or disappear
+        -- while the menu is open, so let Questie anchor it to the cursor.
+        ns:Open(row.id)
+        return true
     elseif left then
         ns.PartyFocus:Toggle(row, true)
         Pins:Refresh()
     end
 end
 
+-- Stitched pins send right clicks to the canvas after OpenMap checks for
+-- drags. Only our own current badge may claim a click from that path.
+function Pins:OpenHoveredMenu(pin)
+    if pin and pin == hovered and pin.qtgStitch then return click(pin, "RightButton") end
+end
+
 -- The upper-right tile is the blue two-person symbol. Its transparent
 -- margin leaves about 22 pixels of visible art on a 24-pixel button.
 local badge = {texture = "Interface\\AddOns\\" .. addon .. "\\ObjectMarkers.tga", coords = {.5, 1, 0, .5}, size = 24}
 
-local function tint(texture, focused)
-    texture:SetDesaturated(focused)
-    if focused then texture:SetVertexColor(1, .82, .16)
+local function badgeColor(texture, blue)
+    texture:SetDesaturated(blue and true or false)
+    if blue then texture:SetVertexColor(.38, .79, 1)
     else texture:SetVertexColor(1, 1, 1) end
 end
+
+-- The original dark party disc is opaque. Replace its face on focus
+-- just as the game replaces the three-dot button when super tracking.
+local goldFace = "UI-QuestPoi-QuestNumber-SuperTracked"
+local normalFace = "UI-QuestPoi-QuestNumber"
+local questionMark = "UI-QuestIcon-TurnIn-Normal"
+
+-- The idle badge includes its blue disc. The focused texture contains
+-- only the outlined figures, leaving the game's gold face visible.
+local focusedParty = "Interface\\AddOns\\" .. addon .. "\\PartyFocus.tga"
 
 -- Draw a small outlined » in the lower right. Lines scale with the icon
 -- and leave its click target, drag handling and quest-chain tooltip alone.
@@ -318,18 +394,156 @@ local function catchup(b, row)
     end
 end
 
-function Pins:StyleBadge(b, focused, row)
-    b.icon:SetTexture(badge.texture)
-    b.icon:SetTexCoord(unpack(badge.coords))
-    tint(b.icon, focused)
+-- Forever's POIButton uses three centered atlases with different bounds.
+-- Match each live texture when we have a pin. Standalone log buttons use
+-- the original atlas sizes, scaled together only for compact tracker slots.
+local function poiPart(texture, owner, atlas, scale, live)
+    texture:ClearAllPoints()
+    texture:SetTexCoord(0, 1, 0, 1)
+    texture:SetAtlas(atlas, live == nil)
+    texture:SetScale(scale)
+    if live then texture:SetAllPoints(live)
+    else texture:SetPoint("CENTER", owner, "CENTER", 0, 0) end
+end
+
+-- Both foregrounds use the same native disc and glow. A blue in-progress
+-- badge already includes its own backing, so hide both on deselection.
+local function backing(b, face, scale, ring)
+    if not face then
+        if b.disc then b.disc:Hide() end
+        if b.qtgGlow then b.qtgGlow:Hide() end
+        return
+    end
+    b.disc = b.disc or b:CreateTexture(nil, "BACKGROUND")
+    poiPart(b.disc, b, face, scale, ring)
+    b.disc:Show()
+    if face == goldFace then
+        b.qtgGlow = b.qtgGlow or b:CreateTexture(nil, "BACKGROUND", nil, -1)
+        poiPart(b.qtgGlow, b, "UI-QuestPoi-OuterGlow", scale)
+        b.qtgGlow:SetBlendMode("ADD")
+        b.qtgGlow:Show()
+    elseif b.qtgGlow then
+        b.qtgGlow:Hide()
+    end
+end
+
+local function partyArt(b, icon, focused, scale, highlight)
+    backing(b, focused and goldFace, scale, b.qtgRing)
+    if focused then badgeColor(b.disc, false) end
+    local function face(tex)
+        tex:ClearAllPoints()
+        tex:SetScale(1)
+        tex:SetAllPoints(b)
+        tex:SetTexture(focused and focusedParty or badge.texture)
+        if focused then tex:SetTexCoord(0, 1, 0, 1)
+        else tex:SetTexCoord(unpack(badge.coords)) end
+        badgeColor(tex, false)
+    end
+    face(icon)
+    if highlight then
+        face(highlight)
+        highlight:SetAlpha(.3)
+    end
+end
+
+local function turnInArt(b, focused, scale, mark, ring, atlas)
+    backing(b, focused and goldFace or normalFace, scale, ring)
+    poiPart(b.icon, b, atlas or questionMark, scale, mark)
+end
+
+function Pins:StyleBadge(b, focused, row, hostReady)
+    local ready = hostReady == true or (row and (row.ready or localReady(row))) or false
+    focused = focused == true
+    local width = (ready or focused) and read(b.GetWidth, b)
+    local scale = width and width > 0 and math.min(1, width / badge.size) or 1
+    if b.qtgTurnIn ~= ready or b.qtgFocused ~= focused or b.qtgArtScale ~= scale then
+        if ready then
+            turnInArt(b, focused, scale)
+        else
+            partyArt(b, b.icon, focused, scale)
+        end
+        b.qtgTurnIn, b.qtgFocused, b.qtgArtScale = ready, focused, scale
+    end
+    if ready then
+        local blue = not focused and self:PartyTurnIn(row)
+        badgeColor(b.disc, blue)
+        badgeColor(b.icon, blue)
+    end
     catchup(b, row)
+end
+
+local function iconLayer(parent)
+    local layer = CreateFrame("Frame", nil, parent)
+    layer:EnableMouse(false)
+    -- Hosts pool these controls and can show them again for another quest.
+    layer:SetScript("OnHide", function(self) self:Hide() end)
+    layer.icon = layer:CreateTexture(nil, "ARTWORK")
+    layer.icon:SetAllPoints()
+    return layer
+end
+
+-- Keep Questie's own focus button, its click script and fade settings.
+-- Draw the same native turn-in as the journal over Questie's button.
+local trackerLayers = {}
+function Pins:TrackerBadge(button, row)
+    if not button then return end
+    local layer = trackerLayers[button]
+    local ready = row and (row.ready or localReady(row))
+    if not row or not button:IsShown() or (ready and not self:PartyTurnIn(row)) then
+        if layer then layer:Hide() end
+        return
+    end
+    if not layer then
+        if InCombatLockdown() then return end
+        layer = iconLayer(button)
+        layer:SetAllPoints(button)
+        trackerLayers[button] = layer
+    end
+    self:StyleBadge(layer, ns.PartyFocus:MapTarget() == row.id, row, ready)
+    layer:Show()
+    return layer
+end
+
+-- The native pin already supplies the selected gold face, glow and glyph.
+-- When idle, follow both parts of its art without changing the pooled pin.
+function Pins:TurnInLayer(pool, pin, focused, stitchedPin)
+    if focused then return end
+    local display = stitchedPin and pin or pin.Display
+    local mark = display and display.Icon
+    if stitchedPin then mark = pin.questMark end
+    if not mark or (mark.IsShown and not mark:IsShown()) then return end
+    local atlas = read(mark.GetAtlas, mark)
+    if atlas and atlas ~= questionMark and atlas ~= "QuestTurnin" then return end
+    local layer = pool[pin]
+    if not layer then
+        if InCombatLockdown() then return end
+        layer = iconLayer(display)
+        layer:SetFlattensRenderLayers(true)
+        pool[pin] = layer
+    end
+    local ring = stitchedPin and pin.Icon or pin.NormalTexture
+    if layer.mark ~= mark or layer.atlas ~= atlas or layer.ring ~= ring then
+        layer:ClearAllPoints()
+        if ring and atlas then
+            layer:SetAllPoints(mark)
+            turnInArt(layer, false, 1, mark, ring, atlas)
+        else
+            layer:SetSize(badge.size, badge.size)
+            layer:SetPoint("CENTER", ring or mark, "CENTER", 0, 0)
+            turnInArt(layer, false, 1)
+        end
+        badgeColor(layer.disc, true)
+        badgeColor(layer.icon, true)
+        layer.mark, layer.atlas, layer.ring = mark, atlas, ring
+    end
+    layer:Show()
+    return layer
 end
 
 local function style(b, focused)
     catchup(b, ns.byID[b.qtgID])
     if b.qtgFocused == focused then return end
-    tint(b.Icon, focused)
-    if b.Highlight then tint(b.Highlight, focused) end
+    partyArt(b, b.Icon, focused, 1, b.Highlight)
     b.qtgFocused = focused
 end
 
@@ -340,9 +554,8 @@ local function acquire(s, canvas, x, y, key)
             stitchSet, stitchOwner = s.PinSet("QuestieTogether", 1, 7), s
         end
         b = s.AddPin(stitchSet, x, y, badge, {})
-        -- OpenMap dispatches pin:OnClick() only for an actual left click
-        -- (or controller press). It owns drags and right-click zoom, so
-        -- Shift-click opens the party menu here.
+        -- OpenMap dispatches pin:OnClick() for a left click or controller
+        -- press. Keep Shift-click as a shortcut alongside canvas right-click.
         b.OnClick = click
     else
         -- Creating children directly under the open map can trigger a
@@ -358,12 +571,14 @@ local function acquire(s, canvas, x, y, key)
                 texture:SetTexCoord(unpack(badge.coords))
             end
             b.Highlight:SetBlendMode("ADD")
-            b.Highlight:SetAlpha(.3)
             b:SetSize(badge.size, badge.size)
             b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             b:SetScript("OnClick", click)
         end
     end
+    -- At the same frame level WoW otherwise draws all the discs before
+    -- any of the figures, letting a neighbouring badge split this one.
+    b:SetFlattensRenderLayers(true)
     b:SetScript("OnEnter", enter)
     b:SetScript("OnLeave", leave)
     b:SetScript("OnHide", leave)
@@ -376,6 +591,7 @@ local function remove(key, b)
     if selected == b then selected = nil end
     shown[key], b.qtgKey, b.qtgID, b.qtgSession = nil, nil, nil, nil
     catchup(b, nil)
+    backing(b, nil)
     leave(b)
     if b.qtgStitch then
         b.qtgStitch.RemovePin(b.qtgSet, b)
@@ -388,6 +604,7 @@ end
 local function clear()
     selected = nil
     for key, b in pairs(shown) do remove(key, b) end
+    for _, layer in pairs(turnInLayers) do layer:Hide() end
     highlight()
 end
 
@@ -447,18 +664,26 @@ local function matchPin(native, mapID, pin)
         -- displaced display coordinate as a permanent objective location.
         noteNative(native, id, mapID, x, y, not (objective and x), pin, true)
     end
+    return id, style
 end
 
-local function paint(map, mapID, native)
+local function paint(map, mapID, native, ready)
     local canvas = map.GetCanvas and map:GetCanvas()
     if not (canvas and mapID) then clear() return end
     local s, zoneOnly = stitched()
     if s and s.WorldPinsHidden and s.WorldPinsHidden("quests") then clear() return end
+    local focus, keep = ns.PartyFocus:MapTarget(), {}
+    local function markTurnIn(pin, id, stitchedPin)
+        local layer = Pins:TurnInLayer(turnInLayers, pin, id == focus, stitchedPin)
+        if layer then keep[layer] = true end
+    end
     if map.EnumeratePinsByTemplate then
+        local complete = POIButtonUtil and POIButtonUtil.Style and POIButtonUtil.Style.QuestComplete
         if native[mapID] then native[mapID].enumerated = true end
         for pin in map:EnumeratePinsByTemplate("QuestPinTemplate") do
             if not pin.IsShown or pin:IsShown() then
-                matchPin(native, mapID, pin)
+                local id, style = matchPin(native, mapID, pin)
+                if complete and style == complete and ready[id] then markTurnIn(pin, id) end
             end
         end
     end
@@ -467,6 +692,7 @@ local function paint(map, mapID, native)
         for _, pin in ipairs(set and set.pins or {}) do
             local d = pin.data
             if d and d.id and d.map and pin:IsShown() then
+                if d.complete and ready[d.id] then markTurnIn(pin, d.id, true) end
                 local x, y
                 if pin.u and pin.v then
                     local left, right, top, bottom = s.Rect(d.map)
@@ -478,9 +704,11 @@ local function paint(map, mapID, native)
             end
         end
     end
-    local focus = ns.PartyFocus:MapTarget()
+    for _, layer in pairs(turnInLayers) do
+        if not keep[layer] then layer:Hide() end
+    end
     selected = nil
-    local keep = {}
+    local highestIdle = 0
     local function show(entry, zone, pos, pin)
         if (not s or zoneOnly) and zone ~= mapID then return end
         if not canPlace(native[zone], entry, pos, pin) then return end
@@ -509,7 +737,6 @@ local function paint(map, mapID, native)
             level = math.max(level, (read(pin.GetFrameLevel, pin) or 0) + 1,
                 (display and read(display.GetFrameLevel, display) or 0) + 1)
         end
-        if not b.GetFrameLevel or b:GetFrameLevel() ~= level then b:SetFrameLevel(level) end
         -- OpenMap owns the anchor. Its quest pins stay full size even
         -- when the user scales down its other icons.
         if s then
@@ -530,6 +757,7 @@ local function paint(map, mapID, native)
         end
         keep[key] = level
         local focused = entry.id == focus
+        if not focused then highestIdle = math.max(highestIdle, level) end
         style(b, focused)
         if focused and (not selected or zone == mapID) then selected = b end
     end
@@ -567,9 +795,20 @@ local function paint(map, mapID, native)
             if not entry.saved[zone] and not (sites and sites.active[entry.id]) then show(entry, zone, point) end
         end
     end
-    for key, b in pairs(shown) do if not keep[key] then remove(key, b) end end
+    -- Wait for both hosts and all sites before raising the selected quest.
+    -- Start from the current host levels on every redraw so clearing focus
+    -- or recycling a button restores its normal stacking order.
+    for key, b in pairs(shown) do
+        local level = keep[key]
+        if level then
+            if b.qtgFocused then level = math.max(level, highestIdle + 1) end
+            if b:GetFrameLevel() ~= level then b:SetFrameLevel(level) end
+        else
+            remove(key, b)
+        end
+    end
     if hovered and hovered.qtgRow ~= ns.byID[hovered.qtgID] and GameTooltip
-        and GameTooltip:GetOwner() == hovered then enter(hovered) end
+        and GameTooltip:IsShown() and GameTooltip:GetOwner() == hovered then enter(hovered) end
     highlight()
 end
 
@@ -577,14 +816,20 @@ local function refresh()
     local on = enabled()
     if not on or session ~= ns.session then
         clear()
-        entries, session = {}, ns.session
+        entries, session, shared = {}, ns.session, {}
         lastTipID, lastTipLines = nil, nil
         if not on then return end
     end
-    local current, native, personal = {}, {}, false
+    local current, native, personal, turnIns = {}, {}, false, {}
+    for id in pairs(shared) do
+        if not ns.byID[id] or not ns.byID[id].mine then shared[id] = nil end
+    end
     for _, row in ipairs(ns.rows) do
+        if row.shared then shared[row.id] = true end
         local mark = markable(row)
-        local goals = ns.PartyPins:Goals(row, mark)
+        local ready = localReady(row)
+        if ready and Pins:PartyTurnIn(row) then turnIns[row.id] = true end
+        local goals = ns.PartyPins:Goals(row, mark, ready)
         if next(goals) then
             -- Only cover current three-dot pins for a personal quest
             -- grouped by location. Previously shared quests keep camps.
@@ -594,14 +839,15 @@ local function refresh()
                 entry = {id = row.id, saved = {}, nativeOnly = nativeOnly}
             end
             updateGoals(entry, goals)
-            entry.mine, entry.only = working(row, goals)
+            entry.mine, entry.only = false, nil
+            if not ready then entry.mine, entry.only = working(row, goals) end
             entry.mark = mark
             personal = personal or row.mine
             current[row.id] = entry
         end
     end
     entries = current
-    if not next(entries) then clear() return end
+    if not next(entries) and not next(turnIns) then clear() return end
     local map = WorldMapFrame
     local open = map and map:IsShown()
     local mapID = open and map:GetMapID()
@@ -613,7 +859,7 @@ local function refresh()
         return
     end
     remember(mapID, native)
-    paint(map, mapID, native)
+    paint(map, mapID, native, turnIns)
 end
 
 function Pins:Status()
@@ -637,8 +883,10 @@ function Pins:MapForQuest(id)
     if not entry or entry.nativeOnly or not enabled() then return end
     local here = read(C_Map and C_Map.GetBestMapForUnit, "player")
     local points = locations(entry)
-    if here and (points[here] or entry.saved[here]) then return here end
-    return next(entry.saved) or next(points)
+    local map = here and (points[here] or entry.saved[here]) and here or next(entry.saved) or next(points)
+    if not map then return end
+    local pos = entry.saved[map] and entry.saved[map][1] or points[map]
+    if pos then return map, pos.x * 100, pos.y * 100 end
 end
 
 function Pins:Refresh()
@@ -656,5 +904,6 @@ function Pins:Tick()
     local on = enabled()
     local visible = on and WorldMapFrame and WorldMapFrame:IsShown()
     if visible or open or wasEnabled ~= on then self:Refresh() end
+    if visible and canRestoreTip then restoreTip() end
     open, wasEnabled = visible, on
 end

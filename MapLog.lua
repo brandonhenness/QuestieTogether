@@ -6,7 +6,7 @@ ns.MapLog = MapLog
 -- ordinary layout child scrolls and clips like the other headers. It shares
 -- the game's watch and focus state without claiming a native title button.
 local section, watched, updating, queued, deferred, refreshJournal
-local zoneBadges, hooked = {}, false
+local zoneBadges, turnIns, hooked = {}, {}, false
 local HEADER, ROW = 22, 42
 local SOURCE = "QuestieTogetherMapLog"
 
@@ -130,7 +130,7 @@ function MapLog:NewFocus(b)
         local row = released(self)
         if not row then return end
         if mouse == "RightButton" then ns:Open(row.id) return end
-        ns.PartyFocus:Toggle(row, true)
+        ns.PartyFocus:Toggle(row, "journal")
         if b.journal then ns.DaylightJournal:Refresh() else MapLog:Refresh() end
     end)
     return focus
@@ -256,6 +256,8 @@ local function zoneBadge(poi)
         layer:SetSize(24, 24)
         layer:SetPoint("CENTER")
         layer:SetFrameLevel(poi:GetFrameLevel() + 3)
+        -- Follow the existing rim exactly when the game selects this POI.
+        layer.qtgRing = poi.NormalTexture
         layer.icon = layer:CreateTexture(nil, "ARTWORK")
         layer.icon:SetAllPoints()
         -- A pooled button can reappear for a different quest before the
@@ -268,23 +270,27 @@ end
 
 local function updateZones(contents, target)
     local pool = contents and contents.buttonPool
-    local progress = POIButtonUtil and POIButtonUtil.Style and POIButtonUtil.Style.QuestInProgress
+    local styles = POIButtonUtil and POIButtonUtil.Style
     local keep = {}
-    if pool and pool.EnumerateActive and progress and not ns.preview then
+    if pool and pool.EnumerateActive and styles and not ns.preview then
         for poi in pool:EnumerateActive() do
             local id = poi.GetQuestID and poi:GetQuestID()
-            if not (issecretvalue and issecretvalue(id)) and id and poi:IsShown()
-                and poi.GetStyle and poi:GetStyle() == progress and ns.BlizzardPins:CanMark(ns.byID[id]) then
-                local layer = zoneBadge(poi)
-                ns.BlizzardPins:StyleBadge(layer, target == id, ns.byID[id])
-                layer:Show()
-                keep[poi] = true
+            if not (issecretvalue and issecretvalue(id)) and id and poi:IsShown() and poi.GetStyle then
+                local style, row = poi:GetStyle(), ns.byID[id]
+                if style and style == styles.QuestInProgress and ns.BlizzardPins:CanMark(row) then
+                    local layer = zoneBadge(poi)
+                    ns.BlizzardPins:StyleBadge(layer, target == id, row)
+                    layer:Show()
+                    keep[layer] = true
+                elseif style and style == styles.QuestComplete and ns.BlizzardPins:CanMarkTurnIn(row) then
+                    local layer = ns.BlizzardPins:TurnInLayer(turnIns, poi, target == id)
+                    if layer then keep[layer] = true end
+                end
             end
         end
     end
-    for poi, layer in pairs(zoneBadges) do
-        if not keep[poi] then layer:Hide() end
-    end
+    for _, layer in pairs(zoneBadges) do if not keep[layer] then layer:Hide() end end
+    for _, layer in pairs(turnIns) do if not keep[layer] then layer:Hide() end end
 end
 
 local function hide()
@@ -323,12 +329,22 @@ function MapLog:Schedule()
     schedule()
 end
 
+-- Entering or leaving any map pin rebuilds every zone POI. Recheck the
+-- recycled buttons before this frame paints, or three dots flash through
+-- unrelated badges. Keep the full layout refresh out of Blizzard's redraw.
+local function afterLogUpdate()
+    schedule()
+    if updating or locked() or not ns.active or not section or not section:IsVisible() then return end
+    local ok, err = pcall(updateZones, section:GetParent(), ns.PartyFocus:MapTarget())
+    if not ok then MapLog.lastError = tostring(err) end
+end
+
 local function watch(scroll)
     if watched == scroll then return end
     if section and section:GetParent() ~= scroll.Contents then hide() section = nil end
     watched = scroll
     if not hooked and hooksecurefunc and QuestLogQuests_Update then
-        hooked = pcall(hooksecurefunc, "QuestLogQuests_Update", schedule)
+        hooked = pcall(hooksecurefunc, "QuestLogQuests_Update", afterLogUpdate)
     end
     scroll:HookScript("OnShow", schedule)
     scroll:HookScript("OnSizeChanged", schedule)
@@ -437,7 +453,7 @@ local function sharedTooltip(button, id)
     if not ns.active or ns.preview or not ns.settings.inline or not tip or not tip:IsShown()
         or tip:GetOwner() ~= button or (issecretvalue and issecretvalue(id)) then return end
     local row = ns.byID[id]
-    if not (row and row.mine and (row.shared or row.explanation or row.hasTurnIns or row.levelNote) and ns.AddPartySummary) then return end
+    if not (row and row.mine and (row.shared or row.explanation or row.hasTurnIns or row.levelNote or row.classNote) and ns.AddPartySummary) then return end
     ns.AddPartySummary(tip, row)
     tip:Show()
 end

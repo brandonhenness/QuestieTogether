@@ -60,6 +60,7 @@ assert(loadfile(QuestieTogetherRoot .. "/MapLog.lua"))("QuestieTogether", ns)
 assert(loadfile(QuestieTogetherRoot .. "/DaylightJournal.lua"))("QuestieTogether", ns)
 -- Only the first accepted quest has a working objective on this map.
 function ns.BlizzardPins:CanMark(row) return ns.active and row and row.id == 1 and row.shared end
+function ns.BlizzardPins:CanMarkTurnIn(row, ready) return row.shared and ready end
 
 -- The tracker can have an independently folded source zone and fewer
 -- watched quests than the log. Exercise actual Daylight buttons and redraws.
@@ -236,6 +237,54 @@ ns.DaylightJournal:Refresh()
 local pieces = expect(grouped)
 assert(pieces[1].zone == "Party quests" and pieces[2].quest.id == 1 and pieces[3].quest.id == 3)
 assert(pieces[2].quest == pieces[6].quest and pieces[3].quest == pieces[9].quest)
+-- Daylight reads the live hand-in flag before QT gets the next party log.
+-- The summary and zone use round blue question marks and return to the
+-- party symbol on reuse.
+do
+    local oldReady = C_QuestLog.ReadyForTurnIn
+    function C_QuestLog.ReadyForTurnIn(id) return id == 1 end
+    assert(not C_QuestLog.IsComplete(1))
+    ns.byID[5].ready = true
+    host.Refresh(false)
+    pieces = expect(grouped)
+    assert(pieces[2].quest.state == "ready" and pieces[6].qtgControls:IsVisible())
+    local turnIn = "UI-QuestIcon-TurnIn-Normal"
+    for _, i in ipairs({2, 4, 6}) do
+        local button = pieces[i].qtgControls.focus
+        local icon, disc = button.icon, button.disc
+        assert(icon:GetAtlas() == turnIn and icon.__desaturated)
+        assert(disc:GetAtlas() == "UI-QuestPoi-QuestNumber" and disc.__desaturated)
+        assert(icon:GetScale() == 18/24 and disc:GetScale() == 18/24)
+        assert(icon:GetPoint(1) == "CENTER" and disc:GetPoint(1) == "CENTER")
+        local r, g, b = icon:GetVertexColor()
+        assert(r == .38 and g == .79 and b == 1)
+    end
+    local extra = pieces[4].qtgControls.focus
+    extra:Click()
+    assert(extra.icon:GetAtlas() == turnIn and not extra.icon.__desaturated)
+    assert(extra.disc:GetAtlas() == "UI-QuestPoi-QuestNumber-SuperTracked" and not extra.disc.__desaturated)
+    assert(extra.qtgGlow:GetAtlas() == "UI-QuestPoi-OuterGlow" and extra.qtgGlow:IsShown())
+    assert(extra.qtgGlow:GetScale() == 18/24)
+    extra:Click()
+    assert(extra.icon:GetAtlas() == turnIn and extra.icon.__desaturated and not extra.qtgGlow:IsShown())
+    C_QuestLog.ReadyForTurnIn, ns.byID[5].ready = oldReady, nil
+    host.Refresh(false)
+    pieces = expect(grouped)
+    assert(pieces[6].qtgControls:IsVisible())
+    for _, i in ipairs({2, 4, 6}) do
+        local icon = pieces[i].qtgControls.focus.icon
+        assert(icon:GetTexture():find("ObjectMarkers.tga", 1, true) and icon:GetTexCoord() == .5)
+        assert(icon:GetScale() == 1 and not pieces[i].qtgControls.focus.disc:IsShown())
+    end
+end
+do
+    local icon = CreateFrame("Button", nil, UIParent)
+    icon:SetSize(18, 18)
+    icon:SetPoint("CENTER")
+    assert(ns.DaylightJournal:OpenMapMenu(1, icon))
+    assert(DaylightUI.Widgets.menuOwner == icon and not ns.opened, "Map icon missed the regular zone menu")
+    DaylightUI.Widgets.CloseMenu()
+end
 assert(not pieces[4].quest and not pieces[4].zone)
 local journalMine, journalPeer = assert(pinFor(pieces[2])), assert(pinFor(pieces[4]))
 assert(journalMine.id == 1 and pinFor(pieces[3]).id == 3 and journalPeer.id == 5)
@@ -263,7 +312,20 @@ do
         ns.Daylight:Refresh(ns.rows, ns.byID)
         pieces = expect(grouped)
         for _, badge in ipairs({tracked.qtgBadge, summary.focus, zone.focus}) do
-            assert(badge:IsVisible() and badge.icon.__desaturated == on)
+            assert(badge:IsVisible() and not badge.icon.__desaturated)
+            assert(badge.icon:GetScale() == 1)
+            if on then
+                assert(badge.icon:GetTexture():find("PartyFocus.tga", 1, true) and badge.icon:GetTexCoord() == 0)
+                assert(badge.disc:GetAtlas() == "UI-QuestPoi-QuestNumber-SuperTracked" and not badge.disc.__desaturated)
+                assert(badge.qtgGlow:GetAtlas() == "UI-QuestPoi-OuterGlow")
+                for _, tex in ipairs({badge.disc, badge.qtgGlow}) do
+                    assert(tex:GetPoint(1) == "CENTER" and tex:GetScale() == math.min(1, badge:GetWidth()/24))
+                end
+            else
+                assert(badge.icon:GetTexture():find("ObjectMarkers.tga", 1, true) and badge.icon:GetTexCoord() == .5)
+            end
+            assert((badge.disc and badge.disc:IsShown() or false) == on)
+            assert((badge.qtgGlow and badge.qtgGlow:IsShown() or false) == on)
             assert(badge.qtgChevrons[1]:IsShown() == on)
         end
         assert(not next(ns.pins) and summary.id == 1 and not extra.focus.icon.__desaturated)
@@ -275,9 +337,9 @@ do
     zone.focus:Click()
     checkFocus(false)
     extra.focus:Click()
-    assert(extra.focus.icon.__desaturated and world.state.focus == 0)
+    assert(extra.focus.qtgGlow:IsShown() and world.state.focus == 0)
     extra.focus:Click()
-    assert(not extra.focus.icon.__desaturated and world.state.focus == 0)
+    assert(not extra.focus.qtgGlow:IsShown() and world.state.focus == 0)
     pieces[2]:Click("RightButton")
     assert(ns.opened == 1 and not ns.anchor and host.S.page == "list")
     extra.focus:Click("RightButton")

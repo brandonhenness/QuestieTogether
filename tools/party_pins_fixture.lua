@@ -424,6 +424,43 @@ end
 assert(next(native), "Questie did not populate its party icons")
 check(refresh())
 
+-- The same Questie button factory serves QT's private objectives and
+-- Questie's normal pins. Only a world icon can claim a canvas click.
+do
+    local target, click, normal, party
+    local previous = C_QuestLog
+    WorldMapFrame = {IsShown = yes, AddCanvasClickHandler = function(_, fn) click = fn end}
+    C_QuestLog = {IsOnQuest = yes}
+    function GetMouseFoci() return {target} end
+    function QuestMapLogTitleButton_CreateContextMenu(q) normal = q.questID end
+    function ns:Open(id) party = id end
+    assert(loadfile("MapMenus.lua"))("QuestieTogether", ns)
+    ns.MapMenus:Connect()
+    local regular, extra = 0, 0
+    for frame, owner in pairs(registered) do
+        if frame.data.Id == quest.Id then
+            local visible = frame.shown
+            frame:Show()
+            target, normal, party = frame, nil, nil
+            local handled = click(WorldMapFrame, "RightButton")
+            assert(not ns.MapMenus.lastError, ns.MapMenus.lastError)
+            if frame.miniMapIcon then
+                assert(not handled and not normal and not party)
+            elseif owner == Questie then
+                assert(handled and normal == quest.Id and not party)
+                regular = regular + 1
+            else
+                assert(handled and party == quest.Id and not normal)
+                extra = extra + 1
+            end
+            frame.shown = visible
+        end
+    end
+    assert(regular > 0 and extra > 0)
+    WorldMapFrame, C_QuestLog, GetMouseFoci = nil, previous, nil
+    QuestMapLogTitleButton_CreateContextMenu, ns.Open = nil, nil
+end
+
 -- Toggle only the QT extension in a mixed quest. Every existing native
 -- frame, including Questie's own party icons, must keep its registration.
 ns.settings.partyPins = false

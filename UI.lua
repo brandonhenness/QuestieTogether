@@ -279,7 +279,7 @@ end
 
 local function playerLine(p, row, labels)
     if p.turnedIn then return color(GREEN, "Already turned in") end
-    if not p.quest then return p.state end
+    if not p.quest then return p.classReason or p.state end
     if p.source == "membership" then return "On quest  ·  No counts" end
     local counts = {}
     for _, o in ipairs(row.objectives) do
@@ -536,7 +536,8 @@ end
 -- Native tracker and quest log tooltips already have a title and objectives.
 function ns.AddPartySummary(tip, row, nativeProgress)
     local history = ns:TurnInText(row, row.finisherIndex)
-    if (history or row.levelNote) and not (row.explanation or row.shared or row.requested) then
+    if row.classNote then tip:AddLine(row.classNote, 1, .82, 0, true) end
+    if (history or row.levelNote or row.classNote) and not (row.explanation or row.shared or row.requested) then
         if row.levelNote then tip:AddLine("   " .. row.levelNote, .8, .8, .8, true) end
         if history then tip:AddLine("   " .. history, .93, .93, .93, true) end
         return
@@ -549,10 +550,22 @@ function ns.AddPartySummary(tip, row, nativeProgress)
     if history then tip:AddLine("   " .. history, .93, .93, .93, true) end
 end
 
+-- Standalone tooltips and menus name a blocked player's requirement
+-- directly. A separate heading is useful only if no such line is shown.
+local function classHeading(row)
+    if not row.classNote then return end
+    for _, p in ipairs(row.players) do
+        if p.classReason then return end
+    end
+    return row.classNote
+end
+
 -- Standalone map/party entries and Questie's public party tooltip share
 -- one layout. Keep statuses that aren't conveyed by the counters.
 local function partyBody(tip, row)
     local allReady = row.ready and row.all and row.shared
+    local class = row.explanation and row.classNote or classHeading(row)
+    if class then tip:AddLine(class, 1, .82, 0, true) end
     if row.chain and row.turnedIn then
         tip:AddLine("You already turned this in.", .16, 1, .16)
     end
@@ -595,6 +608,10 @@ function ns:ShowTooltip(frame, row, refresh)
     local tip = GameTooltip
     if not row or not tip then return end
     tip:SetOwner(frame, "ANCHOR_LEFT")
+    -- A folded journal may have no row tooltip between a native map title
+    -- and our badge. Explicitly discard the previous owner's cached card
+    -- before supplying our own lines to DaylightUI's Rich renderer.
+    if tip.ClearLines then tip:ClearLines() end
     -- SetText can show the title before the counters exist. Like DaylightUI's
     -- own map pins, build the whole tooltip before its first Show.
     tip:AddLine(self:QuestTitle(row, true), 1, 1, 0)
@@ -737,7 +754,7 @@ local function enrich(tip)
     local title, shortcut, nativeProgress
     if tip.SetText then title, shortcut = trackerLayout(lines, row) end
     if not title then nativeProgress = orderPartyLines(lines) end
-    if not (row.shared or row.requested or row.explanation or row.hasTurnIns or row.levelNote) then return end
+    if not (row.shared or row.requested or row.explanation or row.hasTurnIns or row.levelNote or row.classNote) then return end
     writing = true
     local rendered = pcall(function()
         if title then
@@ -785,6 +802,8 @@ end
 
 local function actions(row)
     local entries = {title(ns:QuestTitle(row))}
+    local class = classHeading(row)
+    if class then entries[#entries + 1] = title(class) end
     local labels = objectiveLabels(row)
     local detail = ns.Priority and ns.Priority:Describe(row, not expanded())
     if detail then entries[#entries + 1] = title(detail) end
@@ -822,11 +841,11 @@ local function actions(row)
         end)
     elseif ns.active and not row.mine then
         local ask = command(row, "Ask party", function(current)
-            if current.mine or current.turnedIn or not ns.active then return end
+            if current.mine or current.turnedIn or current.players[1].classReason or not ns.active then return end
             local _, message = ns.Sync:Ask(current.id)
             ns:Print(message)
         end)
-        ask.disabled = row.turnedIn or not ns.transport or not ns.members[1].complete
+        ask.disabled = row.turnedIn or row.players[1].classReason ~= nil or not ns.transport or not ns.members[1].complete
         entries[#entries + 1] = ask
     end
     return entries

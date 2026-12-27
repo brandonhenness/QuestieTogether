@@ -69,7 +69,7 @@ local options = {
         "Under the sword or bag, a green check means the player finished that objective. A light gray ? means progress is unknown. Each player keeps a full slot.\n\nTurn this off to use thin lines for completed objectives and missing quests, and thick gray lines for unknown progress."},
     {"partyPins", "Show Extra Party Quest Icons",
         "Show markers for objectives you or a teammate still need. Turning this off removes only Questie Together's additions.\n\n" ..
-        "With WoW's Quest Objectives on, blue party badges replace the three dots on shared quests. Hover a badge to highlight matching world map icons. Click to keep them highlighted. If none are visible, only the badge lights up.\n\n" ..
+        "With WoW's Quest Objectives on, blue party badges replace the three dots on shared quests. A blue question mark means a party quest is ready to turn in. Hover a badge to highlight matching world map icons. Click to focus the quest. Its badges fill with gold.\n\n" ..
         "Questie's map settings control the Questie, pfQuest or Custom icons. Enable Minimap Icons shows nearby party targets even with world map icons off. You can use either layer or both."},
     {"objectIcons", "Show Quest Object Icons",
         "Show WoW's gold gear above a quest object you still need. It turns blue when a teammate also needs that objective. WoW selects one nearby object at a time.\n\n" ..
@@ -205,6 +205,12 @@ local function actionClick(action, source)
     end
 end
 
+-- Questie passes even untranslated hints through string.format when it
+-- builds or searches a tab. WoW and DaylightUI use the original plain text.
+local function questieHint(text)
+    return (text:gsub("%%", "%%%%"))
+end
+
 local function partyPage()
     local tracker, chat, sharing, tools = {}, {}, {}, {}
     local items = {
@@ -216,7 +222,7 @@ local function partyPage()
     for order, spec in ipairs(options) do
         local key, title, hint, choices = unpack(spec)
         local control = {
-            type = "checkbox", order = order, title = title, tooltip = hint, width = "half",
+            type = "checkbox", order = order, title = title, tooltip = questieHint(hint), width = "half",
             get = function() return (ns.settings or defaults)[key] end,
             set = function(_, value) Config:Set(key, value, "questie") end,
         }
@@ -254,7 +260,7 @@ local function partyPage()
                 local target = key == "stop" and sharing or key == "chatpreview" and chat or tools
                 target[key] = {type = "button", order = order, width = "half", align = "LEFT",
                     title = action.title, btnLabel = key == "stop" and "Cancel queued offers" or action.title,
-                    tooltip = action.hint, enabled = action.enabled, func = actionClick(action, "questie")}
+                    tooltip = questieHint(action.hint), enabled = action.enabled, func = actionClick(action, "questie")}
             end
         end
     end

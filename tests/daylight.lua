@@ -20,8 +20,9 @@ function CreateFrame(kind, _, parent)
     return f
 end
 ns.BlizzardPins = {}
-function ns.BlizzardPins:StyleBadge(b, focused, row)
-    b.icon.gold, b.icon.row = focused, row
+function ns.BlizzardPins:PartyTurnIn(row) return row.shared end
+function ns.BlizzardPins:StyleBadge(b, focused, row, ready)
+    b.icon.gold, b.icon.row, b.icon.ready = focused, row, ready
 end
 local n = {Rows = {}, Clicks = {}, Tracker = {
     built = true, Wanted = function() return state.selected end,
@@ -42,6 +43,8 @@ function n.Rows.Paint(f, b)
     f.lines = {title = {label = {SetWidth = function(_, width) f.room = width end}}}
     f.ring = f.ring or CreateFrame("Texture")
     f.ring.shown = b.quest.state == "active"
+    f.ready = f.ready or CreateFrame("Texture")
+    f.ready.shown = b.quest.state == "ready"
 end
 function n.Rows.Dim(f, alpha) f.dim = alpha end
 function n.Rows.Free(f) f.block = nil end
@@ -429,8 +432,9 @@ assert(badge.alpha == .35)
 n.Rows.Dim(pooled, 1)
 selected, sample.chain = nil, nil
 n.Rows.Paint(pooled, list[3])
-assert(not badge.shown and not pooled.ring.shown and pooled.pin == 12, "Keep Daylight's hand-in icon")
+assert(badge.shown and badge.icon.ready and not pooled.ready.shown and not pooled.ring.shown and pooled.pin == 12)
 n.Rows.Paint(pooled, list[4])
+assert(not badge.icon.ready and not pooled.ready.shown and badge.icon.row == sample)
 state.narrow, ns.pins = true, {[11] = true, [missed.id] = true}
 local marked = build(zones)
 local longer = marked[4]

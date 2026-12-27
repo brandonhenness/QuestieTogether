@@ -370,6 +370,20 @@ profile.hideUnfocusedQuestObjectiveIcons, Questie.db.char.TrackerFocus = true, 1
 refresh()
 assert(count(10) == 0 and ns.PartyPins.status:find("focused"))
 assert(ns.PartyPins:QuestStatus(ns.byID[10]):find("focused"))
+local peerMap, peerX, peerY = ns.PartyPins:FocusLocation(ns.byID[10])
+assert(peerMap == 101 and peerX == 10 and peerY == 20 and count(10) == 0)
+watched[10] = nil
+assert(not ns.PartyPins:FocusLocation(ns.byID[10]))
+watched[10] = true
+-- A click can reveal the party markers without disabling any preferences.
+Questie.API = {ClearFocusQuest = function() Questie.db.char.TrackerFocus = nil end}
+opened = nil
+ns.PartyFocus:Toggle(ns.byID[10])
+drain()
+assert(opened == 101 and count(10) == 2 and ordered(10)[1].questLogHovered)
+assert(profile.hideUnfocusedQuestObjectiveIcons and not Questie.db.char.TrackerFocus)
+ns.PartyFocus:Toggle(ns.byID[10])
+Questie.API = nil
 Questie.db.char.TrackerFocus = 10
 refresh()
 assert(count(10) == 2)

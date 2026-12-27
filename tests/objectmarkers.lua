@@ -18,7 +18,7 @@ local function fire(event, ...)
 end
 local function region()
     local t = {shown=true, events={}, EnableMouse=noop, SetFrameStrata=noop, SetFrameLevel=noop,
-        SetColorTexture=noop, SetText=noop, SetTextColor=noop}
+        SetColorTexture=noop, SetText=noop}
     function t:SetPoint(...) self.point = {...} end
     function t:SetAllPoints(anchor) self.anchor = anchor end
     function t:ClearAllPoints() self.point, self.anchor = nil, nil end
@@ -32,6 +32,7 @@ local function region()
     function t:SetBlendMode(v) self.blend = v end
     function t:SetDesaturated(v) self.desaturated = v end
     function t:SetVertexColor(r,g,b) self.r, self.g, self.b = r,g,b end
+    t.SetTextColor = t.SetVertexColor
     function t:SetSize(x,y) self.width, self.height = x,y end
     function t:SetTexture(tex) self.tex = tex end
     function t:SetTexCoord(...) self.coords = {...} end
@@ -42,7 +43,13 @@ end
 UIParent = region()
 function CreateFrame(_, _, parent)
     local f = region()
-    f.CreateTexture, f.CreateFontString, f.parent = region, region, parent
+    f.CreateTexture, f.parent = region, parent
+    function f:CreateFontString()
+        self.labels = self.labels or {}
+        local label = region()
+        self.labels[#self.labels + 1] = label
+        return label
+    end
     frames[#frames+1] = f
     return f
 end
@@ -127,16 +134,21 @@ local function refresh()
     markers:Refresh()
     runTimers()
 end
+local function blue(texture)
+    return texture.r == .23 and texture.g == .68 and texture.b == 1
+end
 local function checkGear(f, shared, glints)
     local gear = f.symbol
     assert(f.shown and gear.tex == "Interface\\CURSOR\\Interact" and not gear.coords)
     assert(gear.desaturated == shared and gear.b == 1)
-    if shared then assert(gear.r < gear.g and gear.g < gear.b)
+    if shared then assert(blue(gear))
     else assert(gear.r == 1 and gear.g == 1) end
     assert((f.OnUpdate ~= nil) == glints)
     if glints then
         local star = f.stars[1]
-        assert(star.shown and star.blend == "ADD" and star.b == 1 and star.r < star.g and star.g < star.b)
+        for _, glint in ipairs(f.stars) do
+            assert(glint.shown and glint.blend == "ADD" and blue(glint))
+        end
         assert(star.tex == "Interface\\AddOns\\QuestieTogether\\ObjectMarkers.tga")
         assert(star.coords[1] == 0 and star.coords[3] == .5 and star.coords[4] == 1)
         local alpha = star.alpha
@@ -159,6 +171,7 @@ local preview = frames[beforePreview + 1]
 assert(#frames == beforePreview + 3 and preview.mine.point[4] < 0 and preview.shared.point[4] > 0)
 checkGear(preview.mine, false, false)
 checkGear(preview.shared, true, true)
+assert(preview.labels[1].r == 1 and preview.labels[1].g == .70 and blue(preview.labels[2]))
 config:Command("objects preview")
 table.remove(queue, 1)()
 assert(preview.shown and preview.shared.OnUpdate and #frames == beforePreview + 3)

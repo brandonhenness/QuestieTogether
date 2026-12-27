@@ -15,12 +15,19 @@ end
 -- lastPickup below can follow an item across two different report sources.
 local function comparable(a, b)
     if not a or a.holders ~= b.holders or #a.players ~= #b.players then return false end
-    if not b.shared and (b.mine or b.outOfArea or a.outOfArea) then return false end
+    if not b.shared and b.mine then return false end
     for i, p in ipairs(a.players) do
         local q = b.players[i]
         if p.key ~= q.key or p.status ~= q.status or p.source ~= q.source or (not p.quest) ~= (not q.quest) then return false end
     end
     return true
+end
+
+-- The last local objective can be the only reason a teammate's quest
+-- appears here. Start from a visible quest, then keep that completion
+-- through the batching window even if the quest leaves the local list.
+local function canNotify(row, objective)
+    return row.shared or not row.outOfArea or (objective and objective.complete)
 end
 
 -- Some events have no quota. Their explicit completion flag is one step,
@@ -116,7 +123,7 @@ local function stillValid(event, previous, current, finishes)
         event.report = lastPickup(event.baseline, b, finishes)
         return event.report
     end
-    if not b or not comparable(a, b) then return false end
+    if not b or not comparable(a, b) or not canNotify(b, b.objectives[event.index]) then return false end
     if not event.index then return b.ready end
     local old, new = a.objectives[event.index], b.objectives[event.index]
     if not old or not new or new.incomplete or old.kind ~= new.kind or old.need ~= new.need then return false end
@@ -179,8 +186,10 @@ function Alerts:Compare(previous, current, finishes)
         if report then
             local event = collect(report, report.objectives[1], baseline)
             if event then event.baseline, event.report = baseline, report end
-        elseif same then
-            for _, o in ipairs(row.objectives) do collect(row, o, prior) end
+        elseif same and canNotify(prior) then
+            for _, o in ipairs(row.objectives) do
+                if canNotify(row, o) then collect(row, o, prior) end
+            end
             if row.ready and not prior.ready and not row.partial then
                 -- Promote the last credit instead of showing two completion toasts.
                 local found
@@ -189,7 +198,7 @@ function Alerts:Compare(previous, current, finishes)
                 end
                 if found then
                     found.ready = true
-                elseif not recentFinal[id] and #queue < 6 then
+                elseif canNotify(row) and not recentFinal[id] and #queue < 6 then
                     queue[#queue + 1] = {id = id, ready = true, previousReady = prior.finished, at = GetTime() + 0.85}
                 end
             end
@@ -280,7 +289,13 @@ local function notification(row, event)
     elseif reportedComplete then
         scope = missing > 0 and (o.reporting .. " done, " .. missing .. " unknown") or "Reported complete"
     elseif missing > 0 then scope = o.reporting .. " reporting" end
-    local card = {id = row.id, index = o.index, title = row.title, kind = o.kind, objective = o.label,
+    -- Peer snapshots carry counters only. Resolve labels locally with the
+    -- same objective checks used by the party tooltip.
+    local label = o.label
+    if label == "Objective " .. o.index and ns.Adapter and ns.Adapter.ObjectiveLabels then
+        label = ns.Adapter:ObjectiveLabels(row)[o.index] or label
+    end
+    local card = {id = row.id, index = o.index, title = row.title, kind = o.kind, objective = label,
         count = have .. "/" .. need .. (row.partial and " *" or ""), have = have, need = need,
         complete = complete, reportedComplete = reportedComplete, scope = scope,
         shortScope = reportedComplete and (o.reporting .. " done") or nil,

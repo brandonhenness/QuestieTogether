@@ -73,6 +73,8 @@ def multipart(metadata, filename, data):
 
 
 def release_type(version, tag, prerelease):
+    if "-local." in version:
+        raise ValueError("Local builds cannot be published. Prepare a public version in both manifests.")
     if tag not in (version, "v" + version):
         raise ValueError("GitHub tag must match the version in both addon manifests")
     if "-alpha." in version:

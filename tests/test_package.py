@@ -10,6 +10,23 @@ from unittest.mock import patch
 from tools import package
 
 
+class VersionTests(unittest.TestCase):
+    def test_current_build_matches_both_manifests_and_newest_changelog_entry(self):
+        version, _ = package.load_source()
+        package.load_companion(version)
+        changelog = (package.ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        headings = [line.split()[1] for line in changelog.splitlines() if line.startswith("## ")]
+        self.assertEqual(headings[0], version)
+        self.assertEqual(headings.count(version), 1)
+
+    def test_packager_accepts_local_builds_and_public_betas(self):
+        metadata, files = package._manifest(package.ROOT, package.ADDON)
+        for version in ("0.2.0-local.12", "0.2.0-beta.1"):
+            metadata["Version"] = version
+            with self.subTest(version=version), patch.object(package, "_manifest", return_value=(metadata, files)):
+                self.assertEqual(package.load_source()[0], version)
+
+
 class SettingsTests(unittest.TestCase):
     def test_account_preferences_and_legacy_source_use_distinct_scopes(self):
         metadata, files = package._manifest(package.ROOT, package.ADDON)
@@ -34,6 +51,7 @@ class TextureTests(unittest.TestCase):
             self.assertEqual(names, [
                 "QuestieTogether/ChatLogo.tga",
                 "QuestieTogether/ObjectMarkers.tga",
+                "QuestieTogether/PartyFocus.tga",
                 "QuestieTogether/Pin.tga",
                 "QuestieTogether/ToastGlow.tga",
                 "QuestieTogether/ToastRim.tga",
@@ -41,6 +59,26 @@ class TextureTests(unittest.TestCase):
             ])
             for name in names:
                 self.assertEqual(archive.read(name), (package.ROOT / Path(name).name).read_bytes())
+
+    def test_focused_party_symbol_leaves_the_native_disc_visible(self):
+        data = package._read(package.ROOT / "PartyFocus.tga")[18:]
+
+        def pixel(x, y):
+            # Read the bottom-up BGRA texture in screen coordinates.
+            start = ((63 - y) * 64 + x) * 4
+            b, g, r, a = data[start:start + 4]
+            return r, g, b, a
+
+        for x, y in [(5, 32), (58, 32), (32, 5), (32, 58)]:
+            self.assertEqual(pixel(x, y)[3], 0)
+        # Gold inside both figures, with a dark stroke between the heads
+        # and under each chin to keep them distinct at tracker size.
+        for x, y in [(25, 22), (41, 21), (25, 41), (43, 36)]:
+            r, g, b, a = pixel(x, y)
+            self.assertTrue(r > 200 and r > g > 120 > b and a == 255)
+        for x, y in [(33, 22), (25, 32), (41, 29)]:
+            r, g, b, a = pixel(x, y)
+            self.assertTrue(max(r, g, b) < 55 and a == 255)
 
     def test_reject_wrong_headers_and_pixel_lengths(self):
         for name in package.TEXTURES:

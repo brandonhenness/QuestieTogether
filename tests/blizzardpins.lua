@@ -7,6 +7,8 @@ local tracked, focused, objectiveX, sources = nil, nil, .32, true
 local turnX, turnY = .78, .14
 local combat, shift, clicks, menus = false, false, 0, 0
 local partyTexture = "Interface\\AddOns\\QuestieTogether\\ObjectMarkers.tga"
+local focusedTexture = "Interface\\AddOns\\QuestieTogether\\PartyFocus.tga"
+local selectedFace = "UI-QuestPoi-QuestNumber-SuperTracked"
 local function noop() end
 local function forbidden()
     writes = writes + 1
@@ -45,7 +47,7 @@ Questie = {db = {profile = readOnly(profile), char = {hidden = {}}}}
 local ns = {active = true, ready = true, preview = false, session = {}, members = {me, ally},
     settings = {enabled = true, inline = true, partyPins = true}}
 function ns:Module() end
-for _, file in ipairs({"Goals", "UI", "PartyPins", "PartyFocus"}) do
+for _, file in ipairs({"QuestieAdapter", "Goals", "UI", "PartyPins", "PartyFocus"}) do
     assert(loadfile(file .. ".lua"))("QuestieTogether", ns)
 end
 local databaseLocations = ns.PartyPins.Locations
@@ -60,8 +62,8 @@ function ns.PartyFocus:Toggle(row, fromMap)
     clicks = clicks + 1
     if focused == id then focused = nil else focused = id end
 end
-function ns:Open(questID, b)
-    assert(questID == id and b.qtgID == questID and b.qtgSession == self.session)
+function ns:Open(questID, anchor)
+    assert(questID == id and not anchor, "Party quest menus must stay at the cursor")
     menus = menus + 1
 end
 C_SuperTrack = {GetSuperTrackedQuestID = function() return tracked end, SetSuperTrackedQuestID = forbidden}
@@ -69,7 +71,8 @@ C_Map = {GetBestMapForUnit = function(unit) assert(unit == "player"); return 141
 
 local hostX, hostY, hostStyle, hideHost, otherPOI, secondPin
 POIButtonUtil = {Style = {QuestInProgress = 1, Waypoint = 2, QuestComplete = 3}}
-local native = readOnly({questID = id, GetQuestID = function() return id end,
+local display, layers = {}, {}
+local native = readOnly({Display = display, NormalTexture = readOnly({}), questID = id, GetQuestID = function() return id end,
     GetPosition = function() return hostX, hostY end,
     GetStyle = function() return hostStyle end, GetFrameLevel = function() return 2500 end,
     IsShown = function() return not hideHost end, Show = forbidden, Hide = forbidden, SetPoint = forbidden})
@@ -77,7 +80,13 @@ local canvas = readOnly({GetWidth = function() return width end, GetHeight = fun
     GetSize = function() return width, height end, GetEffectiveScale = function() return zoom end,
     GetFrameLevel = function() return 2000 end, IsShown = function() return open end})
 UIParent = {GetEffectiveScale = function() return 1 end}
+local target, canvasClick
+function GetMouseFoci() return {target} end
 WorldMapFrame = readOnly({
+    AddCanvasClickHandler = function(_, fn, priority)
+        assert(not canvasClick and priority == 0)
+        canvasClick = fn
+    end,
     GetCanvas = function() return canvas end, GetMapID = function() return mapID end,
     IsShown = function() return open end, IsVisible = function() return open end,
     GetCanvasScale = function() return zoom end, GetGlobalPinScale = function() return 1 end,
@@ -108,7 +117,8 @@ function CreateFrame(kind, _, parent)
     assert(not (combat and parent == canvas), "The controller blocks creation under the open map in combat")
     local f = setmetatable({parent = parent, scripts = {}, shown = true}, widget)
     if kind == "Button" then buttons[#buttons + 1] = f end
-    assert(kind == "Button" or kind == "Texture", "Unexpected area highlight")
+    if kind == "Frame" then layers[parent] = f end
+    assert(kind == "Button" or kind == "Texture" or kind == "Frame", "Unexpected area highlight")
     return f
 end
 function widget:CreateTexture()
@@ -135,7 +145,8 @@ function widget:SetPoint(_, parent, _, x, y) self.anchor, self.dx, self.dy = par
 function widget:SetScale(scale) self.scale = scale end
 function widget:GetScale() return self.scale or 1 end
 function widget:SetSize(w, h) self.w, self.h = w, h end
-function widget:SetTexture(texture) self.texture = texture end
+function widget:SetTexture(texture) self.texture, self.atlas = texture, nil end
+function widget:SetAtlas(atlas, useSize) self.atlas, self.texture, self.useSize = atlas, nil, useSize end
 function widget:SetVertexColor(r, g, b, alpha) self.r, self.g, self.b, self.alpha = r, g, b, alpha end
 function widget:SetTexCoord(...) self.coords = table.concat({...}, ",") end
 function widget:SetDesaturated(value) self.desaturated = value end
@@ -155,11 +166,15 @@ function widget:Show() self:SetShown(true) end
 function widget:IsShown() return self.shown end
 function widget:IsVisible() return self.shown and open end
 for _, name in ipairs({"SetAllPoints", "ClearAllPoints", "SetAlpha", "SetFrameLevel",
-    "SetFixedFrameLevel", "SetBlendMode",
+    "SetFixedFrameLevel",
     "SetHighlightTexture", "SetNormalTexture", "SetPassThroughButtons"}) do
     widget[name] = noop
 end
 function widget:SetFrameLevel(level) self.level = level end
+function widget:SetFlattensRenderLayers(flatten) self.flatten = flatten end
+function widget:SetBlendMode(mode) self.blend = mode end
+function widget:SetAlpha(alpha) self.alpha = alpha end
+function widget:SetAllPoints(region) self.anchor = region end
 function widget:GetFrameLevel() return self.level end
 GameTooltip = {}
 function GameTooltip:SetOwner(owner) self.owner, self.lines = owner, {} end
@@ -175,16 +190,29 @@ function GameTooltip:Hide() self.owner, self.shown = nil, false end
 function GameTooltip:IsShown() return self.shown end
 
 assert(loadfile("BlizzardPins.lua"))("QuestieTogether", ns)
+assert(loadfile("MapMenus.lua"))("QuestieTogether", ns)
+ns.MapMenus:Connect()
 local pins = ns.BlizzardPins
 local function art(b, gold)
     local function verify(tex)
-        assert(tex.texture == partyTexture and tex.coords == "0.5,1,0,0.5", "Wrong party symbol")
-        assert(tex.desaturated == gold and tex.r == 1 and tex.g == (gold and .82 or 1)
-            and tex.b == (gold and .16 or 1), "Wrong party focus color")
+        assert(tex.anchor == b and tex.scale == 1)
+        if gold then assert(tex.texture == focusedTexture and tex.coords == "0,1,0,1", "Wrong focused party symbol")
+        else assert(tex.texture == partyTexture and tex.coords == "0.5,1,0,0.5", "Wrong party symbol") end
+        assert(not tex.desaturated and tex.r == 1 and tex.g == 1 and tex.b == 1, "Unexpected recoloring")
     end
     assert(b.w == 24 and b.h == 24 and not b.qtgMark)
     verify(b.Icon)
     verify(b.Highlight)
+    assert(b.Highlight.alpha == .3, "Hover washed out the selected symbol")
+    assert((b.disc and b.disc:IsShown() or false) == gold)
+    assert((b.qtgGlow and b.qtgGlow:IsShown() or false) == gold)
+    if gold then
+        assert(b.disc.atlas == selectedFace and not b.disc.desaturated)
+        assert(b.qtgGlow.atlas == "UI-QuestPoi-OuterGlow" and b.qtgGlow.blend == "ADD")
+        for _, tex in ipairs({b.disc, b.qtgGlow}) do
+            assert(tex.anchor == b and tex.dx == 0 and tex.dy == 0 and tex.useSize and tex.scale == 1)
+        end
+    end
 end
 local function positioned(f, x, y)
     local scale = f.scale or 1
@@ -263,8 +291,74 @@ otherPOI = {questID = id + 1, mapID = zone, inProgress = false, x = hostX, y = h
 check(nil, nil, true) -- Never cover another quest's turn-in.
 b.scripts.OnLeave(b)
 assert(#journal.events == 4 and journal.events[3] == id and journal.events[4] == false)
-ns.DaylightJournal = nil
 otherPOI = nil
+
+-- A disappearing Daylight row can still run its OnLeave after the badge
+-- receives the mouse. Recover once, without scrolling or opening a zone.
+DaylightUI = {}
+b = check(hostX, hostY, true)
+function b:IsMouseMotionFocus() return target == self end
+target = b
+b.scripts.OnEnter(b)
+GameTooltip:Hide()
+drain()
+assert(GameTooltip.shown and GameTooltip.owner == b and table.concat(GameTooltip.lines, " "):find("Mira"))
+GameTooltip:Hide()
+check(hostX, hostY, true)
+assert(not GameTooltip.shown and #journal.events == 5, "Repeated tooltip recovery or journal reveal")
+b.scripts.OnLeave(b)
+b.scripts.OnEnter(b)
+GameTooltip.lines = {"Harbor patrol"}
+drain()
+assert(GameTooltip:NumLines() > 1, "A shortened tooltip retained only the title")
+b.scripts.OnLeave(b)
+
+-- Never take another owner's tooltip, reopen after leaving, or paint
+-- through an overlapping control, even if the hover event was delayed.
+b.scripts.OnEnter(b)
+local other = {}
+GameTooltip:SetOwner(other)
+GameTooltip:AddLine("Another owner")
+drain()
+assert(GameTooltip.owner == other)
+b.scripts.OnLeave(b)
+GameTooltip:Hide()
+b.scripts.OnEnter(b)
+GameTooltip:Hide()
+target = other
+check(hostX, hostY, true)
+assert(not GameTooltip.shown)
+target = b
+b.scripts.OnLeave(b)
+drain()
+assert(not GameTooltip.shown)
+
+-- Opening the cursor menu or leaving the session cancels a pending repair.
+local beforeMenus = menus
+b.scripts.OnEnter(b)
+b.scripts.OnClick(b, "RightButton")
+GameTooltip:Hide()
+drain()
+assert(not GameTooltip.shown and menus == beforeMenus + 1)
+menus = beforeMenus
+b.scripts.OnLeave(b)
+local beforeSession = ns.session
+b.scripts.OnEnter(b)
+GameTooltip:Hide()
+ns.session = {}
+drain()
+assert(not GameTooltip.shown)
+ns.session = beforeSession
+b.scripts.OnLeave(b)
+
+-- A journal between layouts must never prevent the badge from drawing.
+ns.DaylightJournal = {MapHover = function() error("journal unavailable") end}
+b.scripts.OnEnter(b)
+assert(GameTooltip.owner == b and GameTooltip:NumLines() > 1 and ns.DaylightJournal.lastError:find("journal unavailable"))
+b.scripts.OnLeave(b)
+drain()
+assert(not GameTooltip.shown)
+target, DaylightUI, ns.DaylightJournal = nil, nil, nil
 ally.quests[id] = nil
 check() -- Return the spot to Blizzard when the quest stops being shared.
 ally.quests[id] = quest(1)
@@ -352,7 +446,8 @@ assert(pins:Status():find(lastTip, 1, true))
 click(b, "LeftButton")
 click(b, "RightButton")
 assert(clicks == 4 and menus == 1)
-assert(pins:MapForQuest(id) == 1413)
+local peerMap, peerX, peerY = pins:MapForQuest(id)
+assert(peerMap == 1413 and peerX == 31 and peerY == 53)
 open = true
 b = check(.31, .53, true)
 b.scripts.OnEnter(b)
@@ -365,6 +460,8 @@ ns.active, ns.session, focused, sources = false, {}, nil, true
 check()
 ns.active, ally.quests[id] = true, quest(2)
 check(.25, .45)
+peerMap, peerX, peerY = pins:MapForQuest(id)
+assert(peerMap == 1413 and peerX == 25 and peerY == 45)
 art(b, false)
 ns.settings.partyPins = false
 check(nil, nil, true)
@@ -445,7 +542,7 @@ function stitch.Rect(map) assert(map == zone); return .1, .6, .2, .8 end
 function stitch.GetPinSet(name) assert(name == "quests"); return {pins = {host, handIn}} end
 function stitch.PinSet(name, _, level) assert(name == "QuestieTogether" and level == 7); return private end
 function stitch.AddPin(set, u, v, look)
-    assert(set == private and #set.pins == 0, "Only add to the party set")
+    assert(set == private, "Only add to the party set")
     local pin = CreateFrame("Button", nil, canvas)
     pin.Icon, pin.u, pin.v = pin:CreateTexture(), u, v
     pin.Highlight = pin:CreateTexture()
@@ -455,12 +552,19 @@ function stitch.AddPin(set, u, v, look)
         tex:SetTexCoord(unpack(look.coords))
     end
     pin.anchor, pin.SetPoint, pin.ClearAllPoints = {}, forbidden, forbidden
-    set.pins[1] = pin
+    set.pins[#set.pins + 1] = pin
     return pin
 end
 function stitch.RemovePin(set, pin)
-    assert(set == private and table.remove(set.pins) == pin, "Only remove party pins")
-    pin:Hide()
+    assert(set == private)
+    for i, other in ipairs(set.pins) do
+        if other == pin then
+            table.remove(set.pins, i)
+            pin:Hide()
+            return
+        end
+    end
+    error("Only remove party pins")
 end
 local options = {allQuests = true}
 local view, hidden = "normal", false
@@ -495,9 +599,15 @@ assert(clicks == 8 and not focused)
 art(b, false)
 ns.DaylightJournal, journal.events = journal, {}
 b.scripts.OnEnter(b)
+target = b
+assert(not canvasClick(WorldMapFrame, "LeftButton"))
+assert(canvasClick(WorldMapFrame, "RightButton"))
+assert(menus == 3 and clicks == 8 and not focused)
 occupied = true
 check(nil, nil, true)
 assert(#private.pins == 0)
+assert(not canvasClick(WorldMapFrame, "RightButton") and not ns.MapMenus.lastError)
+target = nil
 assert(#journal.events == 2 and journal.events[1] == id and journal.events[2] == false)
 occupied = false
 b = check(.25, .45, true)
@@ -509,7 +619,7 @@ assert(#private.pins == 0)
 assert(#journal.events == 2, "Removing a focused pin without a hover must not clear Daylight's row")
 ns.DaylightJournal = nil
 b:OnClick()
-assert(clicks == 8 and menus == 2, "A recycled OpenMap button dispatched an action")
+assert(clicks == 8 and menus == 3, "A recycled OpenMap button dispatched an action")
 hidden, view = false, "controller"
 assert(check(.25, .45, true) == private.pins[1])
 view = "combat"
@@ -526,6 +636,12 @@ hostProps.u, hostProps.v, stitch.iconScale = .225, .47, .6
 b = check(.25, .45, true)
 assert(private.pins[1] == b and b.level > host:GetFrameLevel() and b:GetScale() == 1)
 art(b, true)
+-- OpenMap can still have a cached in-progress pin at the hand-in.
+function C_QuestLog.ReadyForTurnIn(q) return q == id end
+check(nil, nil, true)
+assert(#private.pins == 0 and not hostData.complete)
+C_QuestLog.ReadyForTurnIn = nil
+art(check(.25, .45, true), true)
 hostData.complete = true
 check(nil, nil, true)
 hostProps.u, hostProps.v = nil, nil
@@ -753,9 +869,10 @@ b = check(.48, .53, true)
 assert(not spirit.questLogHovered and not screecher.questLogHovered)
 click(b, "LeftButton")
 assert(spirit.questLogHovered and screecher.questLogHovered)
-local badge = {icon = CreateFrame("Texture")}
+local badge = setmetatable({icon = CreateFrame("Texture")}, widget)
 pins:StyleBadge(badge, true)
-assert(badge.icon.texture == b.Icon.texture and badge.icon.coords == b.Icon.coords and badge.icon.desaturated and badge.icon.g == b.Icon.g)
+assert(badge.icon.texture == focusedTexture and badge.icon.texture == b.Icon.texture)
+assert(badge.disc.atlas == selectedFace and badge.disc.atlas == b.disc.atlas and badge.qtgGlow:IsShown())
 -- No guessing on multi-objective quests. A real link only follows its own slot.
 data.ObjectiveData[2] = {Id = 123, Type = "monster"}
 for _, index in ipairs({0, 1, 2}) do
@@ -776,7 +893,8 @@ assert(not screecher.questLogHovered)
 screecher.data.ObjectiveIndex, screecher.data.ObjectiveData = 0, special
 click(b, "LeftButton")
 pins:StyleBadge(badge, false)
-assert(not badge.icon.desaturated and badge.icon.g == 1 and badge.icon.b == 1)
+assert(badge.icon.texture == partyTexture and not badge.icon.desaturated and not badge.qtgGlow:IsShown())
+assert(not badge.disc:IsShown())
 -- Never manufacture additional camps or cover a turn-in or waypoint.
 objectiveX = .52
 check(.52, .53, true)
@@ -925,5 +1043,122 @@ do
     check(hostX, hostY, true)
     me.quests[id].ready, ally.quests[id].ready = true, true
     check()
+end
+
+-- A hand-in can be ready before IsComplete, the pin style and our
+-- personal objective counters update. Only Mira's distant camp remains.
+do
+    id, ns.session, DaylightUI = 552, {}, {}
+    local function rod(done)
+        return {title = "Helcular's Revenge", ready = done, objectives = {
+            {kind = "item", label = "Helcular's Rod", have = done and 1 or 0, need = 1}}}
+    end
+    me.quests, ally.quests = {[id] = rod(false)}, {[id] = rod(false)}
+    function C_QuestLog.GetQuestsOnMap(map)
+        if map ~= zone then return {} end
+        return {{questID = id, mapID = zone, x = hostX, y = hostY, inProgress = false}}
+    end
+    hostX, hostY, hostStyle = .637, .195, 1
+    check(hostX, hostY)
+    assert(pins:CanMark(ns.byID[id]))
+    function C_QuestLog.ReadyForTurnIn(q) return q == id end
+    check(.61, .35, true)
+    assert(not pins:CanMark(ns.byID[id]))
+    hostStyle = 3
+    local atlas = "UI-QuestIcon-TurnIn-Normal"
+    display.Icon = readOnly({GetAtlas = function() return atlas end, SetVertexColor = forbidden})
+    tracked = id
+    check(.61, .35, true)
+    assert(not layers[display] or not layers[display]:IsShown(), "Let WoW draw the focused hand-in")
+    tracked = nil
+    ally.quests[id] = rod(true)
+    check()
+    local mark = assert(layers[display])
+    assert(mark:IsShown() and mark.flatten and mark.mouse == false and mark.anchor == display.Icon and mark.icon.atlas == atlas)
+    assert(mark.icon.desaturated and mark.icon.g == .79 and mark.icon.b == 1)
+    assert(mark.disc.anchor == native.NormalTexture and mark.disc.atlas == "UI-QuestPoi-QuestNumber")
+    assert(mark.disc.desaturated and mark.disc.g == .79)
+    tracked = id
+    check(nil, nil, true)
+    assert(not mark:IsShown(), "The blue layer masked a new gold selection")
+    tracked = nil
+    atlas = "UI-QuestPoiRecurring-QuestBangTurnIn"
+    check(nil, nil, true)
+    assert(not mark:IsShown(), "Covered a special hand-in icon")
+    atlas = "UI-QuestIcon-TurnIn-Normal"
+    check(nil, nil, true)
+    assert(layers[display] == mark and mark:IsShown())
+    hostStyle = 2
+    check(nil, nil, true)
+    assert(not mark:IsShown(), "A waypoint inherited the question mark")
+    hostStyle = 3
+    OpenMap, hostData.id, hostData.map, hostData.complete = stitchedMap, id, zone, true
+    hostProps.questMark, hostProps.u, hostProps.v, hostProps.Icon = display.Icon, .4, .31, readOnly({})
+    function stitch.GetPinSet() return {pins = {host}} end
+    check(nil, nil, true)
+    local stitchedMark = assert(layers[host])
+    assert(stitchedMark.flatten and stitchedMark.anchor == hostProps.questMark and stitchedMark.icon.g == .79)
+    assert(stitchedMark.disc.anchor == hostProps.Icon)
+    hostData.complete = false
+    check(nil, nil, true)
+    assert(not stitchedMark:IsShown() and mark:IsShown())
+    OpenMap = nil
+    ally.quests[id] = nil
+    check()
+    assert(mark:IsShown(), "Handing in first must not change the second player's color")
+    ns.session = {}
+    check()
+    assert(not mark:IsShown(), "A personal quest inherited the previous party's color")
+    ally.quests[id] = rod(true)
+    check()
+    assert(mark:IsShown())
+    hostStyle = 1
+    check(nil, nil, true)
+    assert(not mark:IsShown())
+    C_QuestLog.ReadyForTurnIn, DaylightUI = nil, nil
+    check(hostX, hostY, true)
+end
+-- The two badges overlap by 14 pixels. WoW must draw the gold disc,
+-- people and hover as one button, above the entire blue badge.
+do
+    local other, level = 501, 2500
+    width, height, zoom = 1000, 600, 1
+    hostX, hostY, hostStyle = .5, .5, 1
+    me.quests, ally.quests = {[id] = quest(2), [other] = quest(2)}, {[id] = quest(1), [other] = quest(1)}
+    function C_QuestLog.GetQuestsOnMap() return {} end
+    function stitch.GetPinSet() return {pins = {}} end
+    secondPin = readOnly({questID = other, GetStyle = function() return 1 end,
+        GetPosition = function() return .51, .5 end, GetFrameLevel = function() return level end})
+    for _, stitchedView in ipairs({false, true}) do
+        OpenMap = stitchedView and stitchedMap or nil
+        tracked, ns.session, level = id, {}, 2500
+        refresh()
+        local left, right
+        for _, button in ipairs(buttons) do
+            if button:IsShown() then
+                if button.qtgID == id then left = button else right = button end
+            end
+        end
+        assert(left.qtgX == .5 and right.qtgX == .51 and right.qtgID == other)
+        assert(left.level > right.level, "Focused badge shared the idle badge's frame level")
+        assert(left.flatten and right.flatten, "Overlapping badges can interleave their textures")
+        level = 2680
+        refresh(true)
+        assert(left.level > right.level and right.level > level)
+        local raised = left.level
+        refresh(true)
+        assert(left.level == raised, "Repeated refresh raised the selected badge again")
+        tracked = other
+        refresh(true)
+        art(left, false)
+        art(right, true)
+        assert(left.level == 2501 and right.level == 2681)
+        tracked, level = nil, 2500
+        refresh(true)
+        assert(left.level == 2501 and right.level == left.level, "Clearing focus kept a raised badge")
+    end
+    ns.active = false
+    check()
+    assert(#private.pins == 0)
 end
 print("Blizzard party badges, per-objective cleanup, OpenMap zoom and themed highlights passed")

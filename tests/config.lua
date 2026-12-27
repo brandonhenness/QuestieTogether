@@ -10,7 +10,7 @@ local function fixture(engine, ready)
         CreateSettingsListSectionHeaderInitializer = function(name) return {heading = name} end,
         CreateSettingsButtonInitializer = function(name, label, click, hint, searchable)
             assert(label and click and hint and searchable == false)
-            return {name = name, click = click, AddModifyPredicate = predicate}
+            return {name = name, click = click, hint = hint, AddModifyPredicate = predicate}
         end,
         Settings = {
             RegisterVerticalLayoutCategory = function(name)
@@ -147,6 +147,18 @@ config:Open()
 assert(f.categories == 1 and f.opened == 91)
 f.messages = {}
 local page = engine.tabs.questieTogether:Initialize()
+-- Questie formats every label and tooltip even when no arguments were
+-- supplied. A bad format string prevents both layout and search.
+local function checkQuestieText(item)
+    for _, field in ipairs({"title", "subtitle", "description", "tooltip", "btnLabel"}) do
+        if item[field] then string.format(item[field]) end
+    end
+    for _, child in pairs(item.items or {}) do checkQuestieText(child) end
+end
+checkQuestieText(page)
+local resetHint = f.buttons["Reset notification position"].hint
+assert(resetHint:find("18% from the top", 1, true))
+assert(string.format(page.items.tools.items.reset.tooltip) == resetHint)
 env.Questie.API.isReady = true
 config:Register()
 assert(f.categories == 1 and page.title == "Party" and page.order > 2 and page.order < 3)
@@ -233,7 +245,8 @@ assert(pins.get() and pins.width == "full" and pins.title == "Show Extra Party Q
 assert(wowPins.get() and pins.tooltip == wowPins.tooltip)
 assert(pins.tooltip:find("Questie, pfQuest or Custom", 1, true) and pins.tooltip:find("WoW's Quest Objectives", 1, true))
 assert(pins.tooltip:find("Questie's map settings", 1, true) and pins.tooltip:find("either layer or both", 1, true))
-assert(pins.tooltip:find("only the badge lights up", 1, true) and pins.tooltip:find("highlight matching world map icons", 1, true))
+assert(pins.tooltip:find("blue question mark", 1, true) and pins.tooltip:find("highlight matching world map icons", 1, true))
+assert(pins.tooltip:find("blue party badges", 1, true) and pins.tooltip:find("fill with gold", 1, true))
 assert(pins.tooltip:find("Enable Minimap Icons", 1, true))
 assert(not trackerItems.blizzardPins and not f.checks.QuestieTogether_blizzardPins and ns.settings.blizzardPins == nil)
 wowPins.set(false)
@@ -591,6 +604,7 @@ assert(not env.QuestieTogetherAccountDB.personalProgress and f.calls.progress ==
 daylightToasts.set(false)
 assert(daylightPersonal.disabled() and not daylightPersonal.get())
 assert(notifications.items[3].label == "Test notification" and notifications.items[5].label == "Reset notification position")
+assert(notifications.items[5].desc == resetHint)
 -- All three settings surfaces share the same independent chat options.
 -- Preview is local even while all three message types are disabled.
 do

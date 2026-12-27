@@ -13,6 +13,7 @@ COMPANION = ADDON + "_DaylightUI"
 TEXTURES = {
     "ChatLogo.tga": ("chat compass", 64, 64),
     "ObjectMarkers.tga": ("quest object markers", 128, 128),
+    "PartyFocus.tga": ("focused party symbol", 64, 64),
     "Pin.tga": ("pushpin", 64, 32),
     "ToastGlow.tga": ("toast glow", 128, 128),
     "ToastRim.tga": ("toast rim", 128, 128),
@@ -80,7 +81,7 @@ def _required(metadata: dict[str, str]) -> set[str]:
 def load_source(root: Path = ROOT) -> tuple[str, dict[str, bytes]]:
     metadata, files = _manifest(root, ADDON)
     version = metadata.get("Version", "")
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-(?:alpha|beta|rc)\.[0-9]+)?", version):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-(?:local|alpha|beta|rc)\.[0-9]+)?", version):
         raise ValueError(f"Invalid addon version: {version!r}")
     if metadata.get("Interface") != "16001" or not metadata.get("Title"):
         raise ValueError("Expected a titled WoW Forever 16001 manifest")

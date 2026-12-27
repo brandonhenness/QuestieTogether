@@ -2,6 +2,10 @@
 -- Blizzard's window and when OpenMap positions the log next to the map.
 local combat, timers, handlers, events = false, {}, {}, nil
 local function noop() end
+local gold = "UI-QuestPoi-QuestNumber-SuperTracked"
+local normal = "UI-QuestPoi-QuestNumber"
+local turnIn = "UI-QuestIcon-TurnIn-Normal"
+local partyFocus = "Interface\\AddOns\\QuestieTogether\\PartyFocus.tga"
 function InCombatLockdown() return combat end
 function issecretvalue(value) return value == "restricted" end
 C_Timer = {After = function(_, fn) timers[#timers + 1] = fn end}
@@ -45,10 +49,15 @@ local function frame(parent)
     function f:CreateTexture()
         local t = frame()
         t.parent = self
-        t.SetAllPoints = noop
-        function t:SetTexture(value) self.file = value end
-        function t:SetTexCoord(left) self.left = left end
-        function t:SetAtlas(value) self.atlas = value end
+        function t:SetAllPoints(owner) self.fill = owner or self.parent end
+        function t:ClearAllPoints() self.CENTER, self.fill = nil, nil end
+        function t:SetBlendMode(mode) self.blend = mode end
+        function t:SetScale(scale) self.scale = scale end
+        function t:SetTexture(value) self.file, self.atlas = value, nil end
+        function t:SetTexCoord(left, right, top, bottom)
+            self.left, self.right, self.top, self.bottom = left, right, top, bottom
+        end
+        function t:SetAtlas(value, useSize) self.atlas, self.file, self.useSize = value, nil, useSize end
         function t:SetVertexColor(r,g,b) self.green = g end
         function t:SetDesaturated(value) self.desaturated = value end
         return t
@@ -60,10 +69,12 @@ local function frame(parent)
     end
     function f:GetFrameLevel() return self.level or 1 end
     function f:SetFrameLevel(level) self.level = level end
+    function f:SetFlattensRenderLayers(value) self.flatten = value end
     function f:SetPoint(point, anchor, rel, x, y)
         self[point] = {anchor = anchor, rel = rel, x = x, y = y}
     end
     f.ClearAllPoints, f.SetHitRectInsets = noop, noop
+    f.SetAllPoints, f.EnableMouse = noop, noop
     f.SetWordWrap, f.SetTextColor, f.SetJustifyH = noop, noop, noop
     f.RegisterEvent, f.RegisterForClicks, f.SetHighlightAtlas = noop, noop, noop
     return f
@@ -114,7 +125,7 @@ local hover = {
     ClearQuest = function(source) assert(source == "QuestieTogetherMapLog") lit = nil end,
 }
 function ns:Module(key)
-    if key == "QuestieLib" then return end
+    if key == "QuestieLib" or key == "QuestFocusButton" then return end
     assert(key == "QuestMapHover")
     return hover
 end
@@ -163,8 +174,25 @@ function contents:Layout()
     self.height = y
     layouts = layouts + 1
 end
+-- A map pin enter or leave rebuilds the native list synchronously. As
+-- Contents:ResetUsage releases each POI, its visible children get OnHide.
+function QuestLogQuests_Update()
+    for poi in contents.buttonPool:EnumerateActive() do
+        poi:Hide()
+        for _, child in ipairs(poi.children) do
+            if child:IsShown() and child.scripts.OnHide then child.scripts.OnHide(child) end
+        end
+        poi:Show()
+    end
+end
+function hooksecurefunc(name, after)
+    assert(name == "QuestLogQuests_Update")
+    local original = _G[name]
+    _G[name] = function() original() after() end
+end
 events.scripts.OnEvent(events, "ADDON_LOADED")
 drain()
+hooksecurefunc = nil
 local block = assert(contents.children[2], ns.MapLog.lastError)
 assert(block:GetParent() == contents and personal.layoutIndex == 1 and personal.y > block.height)
 assert(block.header.text == "Party quests (7)" and block.items[1].title.text == "[42] Quest 3")
@@ -537,19 +565,56 @@ end
 function GetCVar(key) assert(key == "questPOI"); return poiOn and "1" or "0" end
 POIButtonUtil = {Style = {QuestInProgress = 2, QuestComplete = 3}}
 local poi = frame()
+poi.NormalTexture = poi:CreateTexture()
 poi.id, poi.style, poi.scripts.OnClick = 3520, 2, noop
 function poi:GetQuestID() return self.id end
 function poi:GetStyle() return self.style end
 contents.buttonPool = {EnumerateActive = function() return pairs({[poi] = true}) end}
 refresh()
 local peer, focus, box = block.items[2], b.focus, assert(b.watch)
-assert(focus.icon.file:find("ObjectMarkers.tga", 1, true) and focus.icon.desaturated and focus.icon.green == .82)
+local function checkFocused(btn, rim)
+    local icon, disc, glow = btn.icon, btn.disc, btn.qtgGlow
+    assert(icon.file == partyFocus and not icon.desaturated and icon.green == 1)
+    assert(icon.fill == btn and not icon.CENTER and icon.scale == 1)
+    assert(icon.left == 0 and icon.right == 1 and icon.top == 0 and icon.bottom == 1)
+    assert(disc:IsShown() and disc.atlas == gold and not disc.desaturated and disc.scale == 1)
+    if rim then
+        assert(disc.fill == rim and not disc.useSize, "Zone badge shrank inside the native rim")
+    else
+        assert(disc.useSize and disc.CENTER.anchor == btn and not disc.fill)
+    end
+    assert(glow:IsShown() and glow.atlas == "UI-QuestPoi-OuterGlow" and glow.blend == "ADD")
+    assert(glow.useSize and glow.CENTER.anchor == btn and glow.scale == 1)
+end
+checkFocused(focus)
 assert(box:IsVisible() and box.check.shown and not peer.watch and peer.focus:IsVisible())
 assert(focus.TOPLEFT.x + focus.width < b.title.TOPLEFT.x)
 assert(box.TOPRIGHT.y - box.height > pin.TOPRIGHT.y and b.detail.TOPRIGHT.x < -pin.width)
 assert(box.check.atlas == "questlog-icon-checkmark-yellow" and b.title.TOPRIGHT.x == -21)
 local layer = assert(poi.children[1])
-assert(layer:IsVisible() and layer.icon.desaturated and poi.scripts.OnClick == noop)
+assert(layer:IsVisible() and poi.scripts.OnClick == noop)
+checkFocused(layer, poi.NormalTexture)
+-- Hovering a turn-in such as Helcular's Revenge also recycles the POI of
+-- unrelated in-progress quests such as Elixir of Agony. Never expose the
+-- three dots while the next frame's layout and party refresh are pending.
+do
+    local before = layouts
+    for i = 1, 4 do
+        scroll.calloutQuestID = i % 2 == 1 and 552 or nil
+        QuestLogQuests_Update()
+        assert(layer:IsVisible(), "Unrelated zone badge flashed on map hover")
+        checkFocused(layer, poi.NormalTexture)
+    end
+    assert(layouts == before and #timers == 1 and #poi.children == 1)
+    poi.style = 3
+    QuestLogQuests_Update()
+    assert(not layer:IsShown(), "A recycled turn-in inherited the in-progress overlay")
+    poi.style = 2
+    QuestLogQuests_Update()
+    assert(layer:IsVisible())
+    drain()
+    assert(layer:IsVisible() and layouts == before)
+end
 -- Forward clicks to the real title even when it was recycled during
 -- the press. The visible control is resolved at release, never cached.
 do
@@ -583,11 +648,31 @@ do
     drain()
     -- Ready quests in folded zones still have local quest details.
     native.shown, screecher.players[1].quest.ready = false, true
+    refresh()
+    assert(focus.icon.atlas == turnIn and focus.disc.atlas == gold and not layer:IsShown())
+    assert(focus.icon.CENTER.anchor == focus and not focus.icon.fill and focus.qtgGlow:IsShown())
+    assert(not focus.icon.desaturated and focus.icon.green == 1, "A personal hand-in must stay yellow")
+    poi.Display, poi.style, screecher.shared = frame(), 3, true
+    poi.Display.Icon = poi.Display:CreateTexture()
+    tracked = 0
+    refresh()
+    local mark = assert(poi.Display.children[1])
+    assert(mark:IsShown() and mark.flatten and mark.icon.green == .79 and focus.icon.green == .79)
+    assert(focus.icon.atlas == turnIn and focus.disc.atlas == normal and focus.width == 24)
+    assert(mark.width == 24 and mark.icon.atlas == turnIn and mark.disc.atlas == normal)
+    assert(mark.icon.useSize and mark.disc.useSize, "Missing native pin layers should use the full native art")
+    tracked = 3520
+    refresh()
+    assert(not mark:IsShown() and focus.icon.atlas == turnIn and focus.disc.atlas == gold)
+    screecher.shared, poi.style = false, 2
+    refresh()
+    assert(not mark:IsShown() and focus.icon.green == 1)
     b:Click("LeftButton")
     assert(forwarded == 1 and #details == 3 and details[3] == 3520 and not ns.open)
     screecher.players[1].quest.ready = false
     scroll:Show()
     drain()
+    checkFocused(focus)
     assert(b.id == 3520 and tracked == 3520 and watched and changes == 0)
     QuestLogQuests_GetQuestButton = nil
 end
@@ -606,9 +691,12 @@ assert(not focus.qtgChevrons[1]:IsShown() and not layer.qtgChevrons[1]:IsShown()
 screecher.chain = nil
 -- Clicking the original map target clears it even if it predates the group.
 focus.scripts.OnClick(focus, "LeftButton")
-assert(tracked == 0 and not focus.icon.desaturated and not layer.icon.desaturated)
+assert(tracked == 0 and not focus.qtgGlow:IsShown() and not layer.qtgGlow:IsShown())
+assert(focus.icon.file:find("ObjectMarkers.tga", 1, true) and focus.icon.left == .5 and not focus.icon.desaturated)
+assert(layer.icon.fill == layer and focus.icon.fill == focus and not focus.icon.CENTER)
+assert(not layer.disc:IsShown() and not focus.disc:IsShown())
 focus.scripts.OnClick(focus, "LeftButton")
-assert(tracked == 3520 and focus.icon.desaturated and layer.icon.desaturated and not next(ns.pins))
+assert(tracked == 3520 and focus.qtgGlow:IsShown() and layer.qtgGlow:IsShown() and not next(ns.pins))
 box.scripts.OnClick(box, "LeftButton")
 assert(changes == 1 and tracked == 3520 and not box.check.shown and not next(ns.pins))
 watched = true
@@ -616,9 +704,36 @@ events.scripts.OnEvent(events, "QUEST_WATCH_LIST_CHANGED", 3520)
 drain()
 assert(box.check.shown and changes == 1)
 peer.focus.scripts.OnClick(peer.focus, "LeftButton")
-assert(peer.focus.icon.desaturated and not focus.icon.desaturated and tracked == 3520)
+assert(peer.focus.qtgGlow:IsShown() and not focus.qtgGlow:IsShown() and tracked == 0)
+checkFocused(peer.focus)
+assert(not focus.disc:IsShown() and focus.icon.file:find("ObjectMarkers.tga", 1, true))
 peer.focus.scripts.OnClick(peer.focus, "LeftButton")
-assert(not peer.focus.icon.desaturated and tracked == 3520)
+assert(not peer.focus.qtgGlow:IsShown() and tracked == 3520)
+-- Alliance Relations is ready only for a teammate. Its summary has no
+-- underlying zone POI, so the button supplies the entire round face.
+ns.byID[7721].ready = true
+refresh()
+local function checkHandIn(selected)
+    local btn = peer.focus
+    assert(btn.icon.atlas == turnIn and btn.disc.atlas == (selected and gold or normal))
+    for _, tex in ipairs({btn.icon, btn.disc}) do
+        assert(tex.useSize and tex.CENTER.anchor == btn and not tex.fill and tex.scale == 1)
+        assert(tex.desaturated == not selected and tex.green == (selected and 1 or .79))
+    end
+    local glow = btn.qtgGlow
+    if selected then
+        assert(glow:IsShown() and glow.atlas == "UI-QuestPoi-OuterGlow" and glow.blend == "ADD")
+        assert(glow.useSize and glow.CENTER.anchor == btn and glow.scale == 1)
+    else
+        assert(not glow or not glow:IsShown())
+    end
+end
+checkHandIn(false)
+peer.focus.scripts.OnClick(peer.focus, "LeftButton")
+checkHandIn(true)
+peer.focus.scripts.OnClick(peer.focus, "LeftButton")
+checkHandIn(false)
+ns.byID[7721].ready = nil
 -- Never change turn-ins, recycled POIs, or buttons hidden by map settings.
 poi.style = 3
 refresh()
@@ -669,7 +784,7 @@ assert(b.id == 7721 and not box.shown and not play.shown and b.title.TOPRIGHT.x 
 box.scripts.OnClick(box, "LeftButton")
 focus.scripts.OnClick(focus, "LeftButton")
 b:Click("LeftButton")
-assert(not ns.open and changes == 1 and not ns.PartyFocus:FocusedID() and #details == 3)
+assert(not ns.open and changes == 1 and ns.PartyFocus:FocusedID() == 3520 and #details == 3)
 ns.active, ns.rows, ns.byID = false, {}, {}
 refresh()
 assert(not block.shown and not layer.shown)

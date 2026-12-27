@@ -56,7 +56,8 @@ local function matches(mask, unit, race)
     local lookup = UnitClass
     if race then lookup = UnitRace end
     local ok, _, _, id = pcall(lookup, unit)
-    if not ok or not count(id) or id == 0 then return false end
+    -- Unknown is different from a confirmed class mismatch.
+    if not ok or not count(id) or id == 0 or (not race and id > 32) then return nil end
     local flag
     if race then
         local provider = ns:Module("LibQuestieDB")
@@ -66,6 +67,30 @@ local function matches(mask, unit, race)
         flag = 2 ^ (id - 1)
     end
     return count(flag) and flag > 0 and mask % (2 * flag) >= flag
+end
+
+-- Questie knows class restrictions even for a quest only a teammate
+-- holds. Keep log membership intact for grouping, credit and sync.
+local function describeClasses(row)
+    local db = ns:Module("QuestieDB")
+    if not (db and db.QueryQuestSingle) then return end
+    local mask = db.QueryQuestSingle(row.id, "requiredClasses")
+    if not count(mask) or mask == 0 or (db.classKeys and mask == db.classKeys.ALL_CLASSES) then return end
+    local lib = ns:Module("QuestieLib")
+    local names = lib and lib.GetClassString and lib:GetClassString(mask)
+    if not readable(names) or type(names) ~= "string" or names == "" then return end
+    row.classNote = "Class quest  ·  " .. names
+    for i, p in ipairs(row.players) do
+        local m = ns.members[i]
+        if p.state == "Not in log" and not p.quest and not p.turnedIn and not p.pastStep
+            and m and m.key == p.key and matches(mask, m.unit, false) == false then
+            p.classReason = names .. " only"
+        end
+    end
+end
+
+function Eligibility:DescribeClasses(row)
+    if not ns.preview then pcall(describeClasses, row) end
 end
 
 -- This is only a scheduling hint. Clearing the minimum level does not

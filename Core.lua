@@ -130,6 +130,9 @@ local function refresh()
     local old = ns.byID
     ns.rows, ns.byID = ns.Goals.Build(ns.members, ns.preview and demo or ns.Adapter, ns.settings.priority,
         pins, ns.active and ns.PartyChains)
+    if ns.active then
+        for _, row in ipairs(ns.rows) do ns.Eligibility:DescribeClasses(row) end
+    end
     updatePins(pins)
     ns.PartyLocation:Apply(ns.rows)
     ns.Priority:Apply(ns.rows, old)
@@ -243,6 +246,7 @@ local function tick()
 end
 
 function ns:UpdateRoster(event)
+    if self.ready and self.MapMenus then self.MapMenus:Connect() end
     local grouped = self.ready and self.settings.enabled and IsInGroup() and not IsInRaid()
     local members = grouped and self.Adapter:Roster() or {}
     if self.preview and not IsInGroup() then return end
@@ -392,7 +396,7 @@ function ns:Status(id)
             if self.PartyFocus:IsPeerQuest(row) then return self:Print("Held by a teammate. No personal quest slot used.") end
             return self:Print("Waiting for your quest log to finish loading.")
         end
-        local reason = self.Tracker:Exclusion(row)
+        local reason = self.Tracker:Exclusion(row, true)
         self:Print("Party tracker  ·  " .. (reason or "Eligible"))
         return
     end
@@ -435,7 +439,7 @@ function ns:Status(id)
     if self.active and (self.settings.autoShare or self.settings.autoAccept) and self.Exchange.status then
         self:Print("Automatic sharing  ·  " .. self.Exchange.status)
     end
-    for _, name in ipairs({"PartyFocus", "PartyLocation", "Priority", "PartyPins", "BlizzardPins", "MapProgress", "NativeMapTooltip", "DaylightJournal", "MapLog", "Nameplates", "ObjectMarkers", "ObjectTargeting", "Tracker", "QuestieRows", "Alerts", "Announcements", "PartyCompletions", "ChatLogo", "Config"}) do
+    for _, name in ipairs({"PartyFocus", "PartyLocation", "Priority", "PartyPins", "BlizzardPins", "MapProgress", "NativeMapTooltip", "MapMenus", "DaylightJournal", "MapLog", "Nameplates", "ObjectMarkers", "ObjectTargeting", "Tracker", "QuestieRows", "Alerts", "Announcements", "PartyCompletions", "ChatLogo", "Config"}) do
         local component = self[name]
         if component and component.lastError then self:Print(name .. "  ·  " .. component.lastError) end
     end
@@ -485,6 +489,7 @@ local function onEvent(_, event, ...)
     if event == "ADDON_LOADED" then
         local name = ...
         if not ns.ready and (name == "Questie" or name == "QuestieDB") then ns.Adapter:Connect(questieReady) end
+        if ns.ready and ns.MapMenus and WorldMapFrame and not ns.MapMenus.map then ns.MapMenus:Connect() end
         return
     end
     if not ns.ready and (event == "PLAYER_ENTERING_WORLD" or event == "GROUP_ROSTER_UPDATE" or event == "QUEST_LOG_UPDATE") then

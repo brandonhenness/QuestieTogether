@@ -3,10 +3,10 @@ local Focus = {}
 ns.PartyFocus = Focus
 
 -- Only accepted quests can use native navigation. A teammate-only step
--- borrows the map hover glow and never changes the player's own target.
+-- uses objective highlights while the old personal quest is unfocused.
 local id, preview, queued, badge, hovered
 local glowing, hooks = {}, {}
-local linked, pending, lastTracked
+local linked, pending, lastTracked, suspended
 
 local function release(icon, owner)
     glowing[icon] = nil
@@ -140,7 +140,7 @@ local function nearestMap(icons)
     for icon in pairs(icons) do
         local area, map = icon.AreaID, icon.UiMapID
         if not icon.miniMapIcon and type(map) == "number" and map > 0 then
-            fallback = math.min(fallback or map, map)
+            if not fallback or map < fallback.UiMapID then fallback = icon end
             if area and icon.x and icon.y then
                 byArea[area] = map
                 spawns[area] = spawns[area] or {}
@@ -150,10 +150,10 @@ local function nearestMap(icons)
     end
     local distances = ns:Module("DistanceUtils")
     if next(spawns) and distances and distances.GetNearestSpawn then
-        local ok, _, area = pcall(distances.GetNearestSpawn, spawns)
-        if ok and byArea[area] then return byArea[area] end
+        local ok, point, area = pcall(distances.GetNearestSpawn, spawns)
+        if ok and byArea[area] and point then return byArea[area], point[1], point[2] end
     end
-    return fallback
+    if fallback then return fallback.UiMapID, fallback.x, fallback.y end
 end
 
 function Focus:FocusedID()
@@ -219,15 +219,20 @@ local function tracked()
     if type(value) == "number" and value >= 0 and value % 1 == 0 then return value end
 end
 
--- The map can already have a gold target when this party forms.
-function Focus:MapTarget()
-    return self:FocusedID() or (ns.active and not ns.preview and tracked())
-end
-
 local function questieFocus()
     local char = Questie and Questie.db and Questie.db.char
     local value = char and char.TrackerFocus
     if not (issecretvalue and issecretvalue(value)) then return value end
+end
+
+-- Joining a party can leave an existing focus on either host. A real
+-- navigation target takes priority over Questie's tracker-only selection.
+function Focus:MapTarget()
+    local selected = self:FocusedID()
+    if selected or not ns.active or ns.preview then return selected end
+    local target = tracked()
+    if target and target > 0 then return target end
+    return questieFocus() or target
 end
 
 -- Use Questie's own eligibility checks, icon updates and tracker redraw.
@@ -254,6 +259,47 @@ local function nativeFocus(questID, enabled, fromGame, previous)
     lastTracked = tracked()
 end
 
+-- Leaving TrackerFocus set fades other quests and can hide the party
+-- markers altogether. Questie's API also clears a matching WoW target.
+local function pausePersonal()
+    local old, target = questieFocus(), tracked()
+    local api = Questie and Questie.API
+    if old then
+        if not (api and api.ClearFocusQuest) then return false end
+        if not pcall(api.ClearFocusQuest) or questieFocus() then return false end
+    end
+    local now = tracked()
+    if now and now > 0 then
+        if now ~= target or not C_SuperTrack.SetSuperTrackedQuestID then return false end
+        pcall(C_SuperTrack.SetSuperTrackedQuestID, 0)
+        if tracked() ~= 0 then return false end
+    end
+    if target and target > 0 then
+        suspended = {id = target, questie = old == target, session = ns.session}
+    end
+    return true
+end
+
+-- Restore only on an explicit toggle off, never on a roster change,
+-- accepting the quest, or picking a different navigation target.
+local function resumePersonal()
+    local saved = suspended
+    suspended = nil
+    if not saved or saved.session ~= ns.session or tracked() ~= 0 or questieFocus() then return end
+    local row = ns.byID[saved.id]
+    if not (row and row.mine) or (ns.Adapter and ns.Adapter.InLog and ns.Adapter:InLog(saved.id) ~= true) then return end
+    if C_SuperTrack.IsSuperTrackingUserWaypoint then
+        local ok, waypoint = pcall(C_SuperTrack.IsSuperTrackingUserWaypoint)
+        if not ok or (issecretvalue and issecretvalue(waypoint)) or waypoint then return end
+    end
+    if saved.questie then
+        nativeFocus(saved.id, true, false)
+    elseif C_SuperTrack.SetSuperTrackedQuestID then
+        pcall(C_SuperTrack.SetSuperTrackedQuestID, saved.id)
+    end
+    if tracked() == saved.id then linked = saved.id end
+end
+
 -- Navigation is personal. Selecting a map target never publishes a party
 -- goal and a received priority change never calls the navigation APIs.
 function Focus:SetFocus(row, enabled, fromGame)
@@ -264,17 +310,30 @@ function Focus:SetFocus(row, enabled, fromGame)
     -- next local log scan. Never navigate to a stale personal entry.
     if enabled and row.mine and ns.Adapter and ns.Adapter.InLog and ns.Adapter:InLog(row.id) == false then return end
     pending = nil
+    if enabled and not row.mine and not pausePersonal() then
+        return ns:Print("Could not clear the previous quest focus. Try again after the map updates.")
+    end
     id, preview = nil, nil
     local previous = linked
     linked = row.mine and enabled and row.id or nil
     if row.mine then
+        suspended = nil
         nativeFocus(row.id, enabled, fromGame, previous)
     else
-        lastTracked = tracked()
         if enabled then
             id, preview = row.id, false
             observe()
+            if badge and badge.id ~= id then badge = nil end
+            if hovered and hovered.id ~= id then
+                local hover = ns:Module("QuestMapHover")
+                if hover and hover.ClearQuest then pcall(hover.ClearQuest, hovered.source) end
+                hovered = nil
+            end
+            if ns.PartyPins and ns.PartyPins.Ensure then ns.PartyPins:Ensure(id) end
+        else
+            resumePersonal()
         end
+        lastTracked = tracked()
     end
     highlight()
     ns:RequestRefresh()
@@ -294,7 +353,15 @@ local function followTarget(token)
         if linked then Focus:SetFocus(ns.byID[linked], false, true) end
     else
         local row = ns.byID[target]
-        if row and row.mine then Focus:SetFocus(row, true, true) end
+        if row and row.mine then
+            Focus:SetFocus(row, true, true)
+        elseif id then
+            -- A new personal selection can precede QT's next log scan.
+            -- Yield immediately without writing to the new native target.
+            id, preview, suspended = nil, nil, nil
+            highlight()
+            ns:RequestRefresh()
+        end
     end
 end
 
@@ -312,7 +379,7 @@ end
 
 function Focus:Refresh()
     if not ns.active or ns.preview or not next(ns.byID) then
-        linked, pending, lastTracked = nil, nil, nil
+        linked, pending, lastTracked, suspended = nil, nil, nil, nil
     else
         if pending then followTarget(pending) end
         -- Joining a group isn't a new click. Ignore notifications that
@@ -328,12 +395,45 @@ function Focus:Refresh()
     if not id and not badge and not hovered and not next(glowing) then return end
     local row = ns.byID[id]
     if id and (not row or preview ~= ns.preview or (not preview and (not ns.active or row.mine))) then
-        id, preview = nil, nil
+        id, preview, suspended = nil, nil, nil
     end
     highlight()
 end
 
-function Focus:Toggle(row, fromMap)
+local function peerLocation(row)
+    local map, x, y = nearestMap(iconsFor(row.id))
+    if not map and ns.PartyPins and ns.PartyPins.Ensure then
+        ns.PartyPins:Ensure(row.id)
+        map, x, y = nearestMap(iconsFor(row.id))
+    end
+    if not map and ns.BlizzardPins and ns.BlizzardPins.MapForQuest then
+        map, x, y = ns.BlizzardPins:MapForQuest(row.id)
+    end
+    -- Questie's focus filter may have hidden every marker for this quest.
+    -- Locate a known goal before releasing the old personal selection.
+    if not map and ns.PartyPins and ns.PartyPins.FocusLocation then
+        return ns.PartyPins:FocusLocation(row)
+    end
+    return map, x, y
+end
+
+local function openPeerMap(map, x, y)
+    local api, frame = OpenMapAPI, WorldMapFrame
+    local open = frame and frame:IsShown()
+    if open and x and y and api and api.WorldFromMap and api.ShowWorld then
+        local ok, u, v = pcall(api.WorldFromMap, map, x / 100, y / 100)
+        if ok and u and v then
+            local shown, moved = pcall(api.ShowWorld, u, v)
+            if shown and moved then return true end
+        end
+    end
+    if open and frame:GetMapID() == map then return true end
+    local compat = ns:Module("QuestieCompat")
+    local ok, opened = pcall(compat and compat.OpenWorldMap, map)
+    return ok and opened
+end
+
+function Focus:Toggle(row, source)
     if not row or ns.byID[row.id] ~= row then return end
     if ns.preview then
         local selected = self:IsFocused(row)
@@ -341,31 +441,29 @@ function Focus:Toggle(row, fromMap)
         if not selected then id, preview = row.id, true end
         return ns:RequestRefresh()
     end
-    if not ns.active or (row.mine and not fromMap) then return end
-    if fromMap and row.mine and not linked and not id and tracked() == row.id then
+    if not ns.active or (row.mine and not source) then return end
+    if source and row.mine and not linked and not id and self:MapTarget() == row.id then
         -- Adopt a pre-existing target only on an explicit click to clear it.
         linked = row.id
     end
     if self:IsFocused(row) then return self:SetFocus(row, false) end
-    if not fromMap then
+    -- A badge click is already at the desired location. A tracker or
+    -- journal selection can be on a completely different part of the map.
+    if not row.mine and (not source or source == "journal") then
         if InCombatLockdown() then return ns:Print("Focus a party quest after combat.") end
-        local icons = iconsFor(row.id)
-        local map = nearestMap(icons)
-        if not map and ns.PartyPins then
-            ns.PartyPins:Ensure(row.id)
-            map = nearestMap(iconsFor(row.id))
-        end
-        if not map and ns.BlizzardPins then map = ns.BlizzardPins:MapForQuest(row.id) end
-        if not map then
+        local map, x, y = peerLocation(row)
+        -- A teammate's ready quest can be selected even though their
+        -- last objective has disappeared and we have no personal hand-in.
+        if not map and not source and not row.ready then
             local db = Questie and Questie.db
             if db and db.profile and db.profile.showPartyQuestObjectives == false then
                 return ns:Print("Enable Show party members' tracked quest objectives in Questie's General settings.")
             end
             return ns:Print("No visible Questie objective markers for " .. row.title .. ". Check party tracking and map filters.")
         end
-        local compat = ns:Module("QuestieCompat")
-        local ok, opened = pcall(compat and compat.OpenWorldMap, map)
-        if not ok or not opened then return ns:Print("Questie could not open the map for " .. row.title .. ".") end
+        if map and not openPeerMap(map, x, y) and not source then
+            return ns:Print("Questie could not open the map for " .. row.title .. ".")
+        end
     end
     self:SetFocus(row, true)
 end

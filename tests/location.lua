@@ -293,4 +293,79 @@ assert(ns.byID[2].localQuest == nil)
 ns.settings.localPartyQuests, ns.preview = true, true
 ns.PartyLocation:Apply(ns.rows)
 assert(not ns.byID[1].outOfArea)
-print("Zone and dungeon filtering, locations, priorities, pins and opt-out passed")
+
+-- Brutal Armor has one Hillsbrad objective. The final Powdered Azurite
+-- removes the teammate's quest from the local list before alerts run.
+do
+    assert(loadfile("Alerts.lua"))("QuestieTogether", ns)
+    local id, now, cards = 1838, 0, {}
+    current, zones[id], ns.settings.toasts, ns.preview = 267, -81, true, false
+    function GetTime() return now end
+    function ns:Toast(card) cards[#cards + 1] = card end
+    local group = {
+        {key = "me", unit = "player", status = "live", complete = true, quests = {}},
+        {key = "friend", name = "Friend", unit = "party1", status = "live", complete = true, quests = {}},
+    }
+    data[id] = {Id = id, ObjectiveData = {
+        {Type = "item", Id = 7126}, {Type = "item", Id = 7127},
+        {Type = "item", Id = 3575}, {Type = "item", Id = 6841},
+    }, Finisher = {NPC = {5878}}}
+    modules.QuestieDB.GetItem = function(_, key)
+        if key == 7127 then return {Id = key, Sources = {{Type = "monster", Id = 2269}}} end
+    end
+    modules.QuestieDB.GetNPC = function(_, npc)
+        if npc == 2269 then return {spawns = {[267] = {{29, 57}}}} end
+        if npc == 5878 then return {spawns = {[17] = {{57, 30}}}} end
+    end
+    modules.QuestieDB.QueryItemSingle = function(key, field)
+        if key == 7127 and field == "name" then return "Powdered Azurite" end
+    end
+    local function report(powder, bars)
+        -- QT sends counters without localized names.
+        group[2].quests[id] = {title = "Brutal Armor", objectives = {
+            {kind = "item", have = 15, need = 15},
+            {kind = "item", have = powder, need = 10},
+            {kind = "item", have = bars or 0, need = 10},
+            {kind = "item", have = 0, need = 1},
+        }}
+        local rows, index = ns.Goals.Build(group, ns.Adapter, "shared")
+        ns.PartyLocation:Apply(rows)
+        local row = index[id]
+        assert(not row.mine and not row.shared and not row.ready and row.localQuest == (powder < 10))
+        assert(row.outOfArea == (powder == 10))
+        ns.Alerts:Compare(ns.byID, index)
+        ns.byID = index
+    end
+    local function tick(seconds)
+        now = now + seconds
+        ns.Alerts:Tick()
+    end
+    report(8)
+    report(9)
+    tick(1)
+    assert(#cards == 1 and cards[1].count == "9/10")
+    report(10)
+    tick(.2)
+    report(10) -- a refresh while the toast is waiting must keep it alive
+    tick(3)
+    assert(#cards == 2, "Lost the last local objective when the quest left the zone list")
+    local card = cards[2]
+    assert(card.id == id and card.index == 2 and card.complete and card.count == "10/10")
+    assert(card.previous == 9 and card.gain == 1 and not card.personal and card.objective == "Powdered Azurite")
+    report(10, 1)
+    report(10, 10)
+    tick(3)
+    assert(#cards == 2, "An already distant objective produced a notification")
+    report(9)
+    report(10)
+    report(9)
+    tick(3)
+    assert(#cards == 2, "A corrected completion produced a notification")
+    report(8)
+    report(9)
+    report(10)
+    tick(3)
+    assert(#cards == 3 and cards[3].gain == 2 and cards[3].previous == 8 and cards[3].count == "10/10")
+end
+
+print("Zone and dungeon filtering, locations, priorities, pins, final objective notifications and opt-out passed")

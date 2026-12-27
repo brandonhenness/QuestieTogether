@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.2.0-beta.1 · December 27, 2026
+
+- Click a party badge to focus the quest, even if only your teammate has it. Click again to return to your previous quest if it's still available.
+- Focused party badges use outlined gold figures and the same glow as turn-ins. Overlapping markers stay in one piece, with the selected badge on top. Party turn-ins show a blue question mark that turns gold on focus.
+- Right-click a party badge on the map for **Party progress**. Regular Questie objectives and turn-ins for quests in your log open the usual quest menu.
+- Class quests explain who can take them. Fixed missing notifications for a teammate's final pickup and a blank **Questie → Party** settings tab.
+- Fixed missing map tooltip details in DaylightUI, incorrect turn-in icons and a quest log badge that flashed when hovering another quest. Removed the area warning from party tooltips and menus.
+
+## 0.2.0-local.6 · Local build
+
+- Overlapping party badges stay in one piece on the world map and OpenMap. The focused gold badge sits above nearby blue badges.
+
+## 0.2.0-local.5 · Local build
+
+- Focused party quests use a shaded gold two-person symbol with a dark outline. The gold circle and glow now match the focused turn-in question mark.
+
+## 0.2.0-local.4 · Local build
+
+- Focused party quests now show two distinct figures on a full-size gold circle. Fixed the extra rim around the selected quest in the zone list.
+
+## 0.2.0-local.3 · Local build
+
+- Party turn-ins now use WoW's outlined question mark, round backing and focus glow in the quest log and tracker, including DaylightUI. The icon is blue until you select it, then it uses WoW's usual gold colors.
+
+## 0.2.0-local.2 · Local build
+
+- Restored blue party badges, shared quest gears and glints. Selecting a quest now fills the badge with gold and shows a dark symbol.
+- Party turn-ins use round blue question marks. Teammate-only turn-ins such as Alliance Relations now have a full-size badge in **Party quests** and can be selected from the tracker even after the last objective disappears.
+
+## 0.2.0-local.1 · Local build
+
+Local test builds now have their own numbers. We reserve beta numbers for public releases. This build has the same in-game behavior as `0.1.0-beta.55`.
+
+## 0.1.0-beta.55 · Local build
+
+- Party quest badges and turn-in question marks are now violet. A gold glow marks your current focus on the map, in the log and on the tracker, including in DaylightUI.
+- Shared quest objects now have a violet gear and matching glints. Personal gears stay gold and WoW's ground sparkles keep their usual color.
+
+## 0.1.0-beta.54 · Local build
+
+- Restored the final pickup notification when completing an objective removes a teammate's quest from the local list. This includes the tenth Powdered Azurite for Brutal Armor.
+- Fixed a brief flash on unrelated quest log badges when hovering a quest on the world map.
+- Turn-ins keep their question marks on the map, including when DaylightUI reports a quest ready before the map updates. The **Party quests** summary also shows a question mark for ready quests. Separate objectives that a teammate still needs keep their party badges.
+
+## 0.1.0-beta.53 · Local build
+
+- Focusing a teammate's quest now pauses your previous quest and highlights the teammate's objectives. Click again to restore your previous quest if it's still in your log and you haven't picked another target.
+- Party tooltips and **Party progress** now show class requirements. For Brutal Armor, a non-Warrior sees **You · Warrior only**. QT disables **Ask party** for confirmed class mismatches.
+
+## 0.1.0-beta.52 · Local build
+
+- Removed “Outside QT's current area” from quest log tooltips and **Party progress**. The local quest filter still works, and `/qtg status <quest ID>` still explains why a quest is filtered out.
+
+## 0.1.0-beta.51 · Local build
+
+- DaylightUI map badges now clear cached quest titles and restore party details if a disappearing quest row hides the tooltip. You can keep **Party quests**, the quest's zone and the tracker section collapsed.
+
+## 0.1.0-beta.50 · Local build
+
+- Right-click a party badge on the world map to open **Party progress** at the cursor. This also works in OpenMap's stitched view, where Shift-click remains available.
+- Right-click a regular Questie objective or turn-in for a quest in your log to open its usual quest menu, including in DaylightUI. Quests only a teammate has use party actions.
+
+## 0.1.0-beta.49 · Local build
+
+- Fixed a blank **Questie → Party** tab. Questie can now display and search the **Reset notification position** tooltip without losing the rest of the settings.
+
 ## 0.1.0-beta.48 · December 26, 2026
 
 - Party badges now show the quest title and party details together on the first hover. This helps DaylightUI display objective totals, each player's progress and quest chain details in the same tooltip.

@@ -605,6 +605,12 @@ end}
 fire("ZONE_CHANGED")
 advance(.4)
 assert(ns.byID[1].outOfArea and ns.PartyFocus:ShouldGroup(ns.byID[2]) and ns:IsPriority(ns.byID[2]))
+-- Area filtering belongs in diagnostics. The hover hint and Party progress
+-- menu must not mistake a filtered shared quest for a missing teammate.
+assert(questStatus(1):find("Outside QT's current area", 1, true))
+assert(not ns.Tracker:Exclusion(ns.byID[1]))
+ns:Open(1)
+assert(entry(menu, "Unpin party goal") and not entry(menu, "Outside QT's current area"))
 command("status")
 assert(table.concat(chat, " "):find("1/2 shared quests in this area", 1, true))
 assert(table.concat(chat, " "):find("1 pinned  ·  1 outside the current area  ·  Sync Party Pins on", 1, true))

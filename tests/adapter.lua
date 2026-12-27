@@ -189,6 +189,18 @@ assert(mine[13].objectives[2].done == nil and mine[13].objectives[3].done == fal
 rows[1].have = 99
 assert(cache[11].objectives[1].numFulfilled == 0 and cache[11].objectives[1].text == "Viande : 0/6")
 
+-- Daylight can see a hand-in while IsComplete and Questie's cache
+-- still report progress. Never use a protected result as confirmation.
+function C_QuestLog.ReadyForTurnIn(id)
+    if id == 11 then return true end
+    if id == 13 then return secret end
+    error("unavailable")
+end
+local handIn = adapter:LocalLog()
+assert(handIn[11].ready and not handIn[11].objectives[1])
+assert(handIn[12].ready and not handIn[13].ready and not adapter:ReadyForTurnIn(14))
+C_QuestLog.ReadyForTurnIn = nil
+
 entries[1].isCollapsed = true
 local partial, full = adapter:LocalLog()
 assert(full and partial[11] and partial[12] and partial[13])

@@ -42,6 +42,9 @@ def main() -> None:
     print(f"Passed {len(tests)} Lua test suites")
     if host:
         print("Checking local Questie modules with simulated WoW frames", flush=True)
+        settings = LuaRuntime()
+        settings.globals().QuestieModules = host.as_posix()
+        settings.eval("dofile")("tools/options_fixture.lua")
         tracker = LuaRuntime()
         tracker.globals().QuestieModules = host.as_posix()
         tracker.eval("dofile")("tools/questie_fixture.lua")
@@ -67,7 +70,7 @@ def main() -> None:
         logo = LuaRuntime()
         logo.globals().QuestieModules = host.as_posix()
         logo.eval("dofile")("tools/chatlogo_fixture.lua")
-        print("Passed local Questie tracker, tooltip, grouping, map, nameplate and announcement checks")
+        print("Passed local Questie settings, tracker, tooltip, grouping, map, nameplate and announcement checks")
     for daylight in checkouts:
         print(f"Checking DaylightUI with simulated WoW frames in {daylight}", flush=True)
         tracker = LuaRuntime()

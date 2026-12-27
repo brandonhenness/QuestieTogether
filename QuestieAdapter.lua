@@ -101,6 +101,13 @@ function Adapter:InLog(id)
     return present
 end
 
+-- The journal can report a hand-in before IsComplete or Questie's
+-- objective cache catches up. Neither flag means it was handed in.
+function Adapter:ReadyForTurnIn(id)
+    local log = C_QuestLog
+    return read(log and log.IsComplete, id) == true or read(log and log.ReadyForTurnIn, id) == true
+end
+
 -- A quest leaving the log can also mean abandonment, and a ready quest
 -- hasn't been turned in yet.
 function Adapter:TurnedIn(id)
@@ -320,10 +327,10 @@ function Adapter:LocalLog(previous)
     local found, valid, header = 0, true
     local function add(id, title, zoneName)
         local saved = read(cache and cache.TryGetQuest, id)
-        local ready = read(log.IsComplete, id)
+        local ready = self:ReadyForTurnIn(id)
         local raw = readable(saved) and saved.objectives
-        if not raw or (saved.isComplete == 1) ~= (ready == true) then raw = read(log.GetQuestObjectives, id) end
-        quests[id] = {title = title, header = zoneName, ready = ready == true, objectives = objectives(raw)}
+        if not raw or (saved.isComplete == 1) ~= ready then raw = read(log.GetQuestObjectives, id) end
+        quests[id] = {title = title, header = zoneName, ready = ready, objectives = objectives(raw)}
         found = found + 1
     end
 

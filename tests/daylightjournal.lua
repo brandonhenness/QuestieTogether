@@ -110,7 +110,7 @@ end
 function host.Apply(on) f.shown = on end
 function host.Tip(b) GameTooltip.owner = b end
 function host.Track(q) q.watched = not q.watched; host.FillList() end
-function host.Menu(q) host.menu = q end
+function host.Menu(q, owner) host.menu, host.menuOwner = q, owner end
 function host.MapHover(ids) host.hover = ids and ids[1] end
 local view = {}
 function view.Wrap(tbl, key, fn)
@@ -152,6 +152,7 @@ assert(loadfile("Spoken.lua"))("QuestieTogether", ns)
 function ns.MapLog:Refresh() transitions = transitions + 1 end
 ns.BlizzardPins = {}
 function ns.BlizzardPins:CanMark(row) return ns.active and row.mine and row.shared and not row.ready end
+function ns.BlizzardPins:CanMarkTurnIn(row, ready) return ns.active and row.mine and row.shared and (row.ready or ready) end
 function ns.BlizzardPins:StyleBadge(b, focused, row)
     b.questID, b.gold, b.behind = row.id, focused, row.chain and row.chain.index == 1
 end
@@ -190,6 +191,9 @@ host.Menu(original.quest, original)
 assert(opened[1] == 1 and not opened[2] and not host.menu)
 host.Menu(original.quest, stack.pieces[5])
 assert(host.menu == original.quest)
+local mapIcon = {}
+assert(journal:OpenMapMenu(1, mapIcon))
+assert(host.menu == original.quest and host.menuOwner == mapIcon and reads == 1)
 journal:MapHover(1)
 assert(host.hover == 1)
 journal:MapHover(3)
@@ -201,7 +205,7 @@ journal:Refresh()
 assert(native.focus.behind and zone.focus.behind and native.detail.value == mine.hint)
 mine.chain, mine.hint, mine.ready = nil, nil, true
 journal:Refresh()
-assert(not native.focus.behind and not zone:IsVisible() and native:IsVisible())
+assert(not native.focus.behind and zone:IsVisible() and native:IsVisible())
 mine.ready = nil
 journal:Refresh()
 assert(zone:IsVisible() and zone.id == 1)

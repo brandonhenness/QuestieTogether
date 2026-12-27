@@ -66,7 +66,7 @@ local function read(original, ...)
     local members = {}
     for _, zone in ipairs(data.groups) do
         for _, q in ipairs(zone.quests) do
-            inLog[q.id] = true
+            inLog[q.id] = q
             if grouped[q.id] then members[#members + 1] = q end
         end
     end
@@ -218,7 +218,7 @@ local function decorate(b, row, target, zone)
         if layer.detail then layer.detail:Hide() end
         layer:Show()
     end
-    ns.BlizzardPins:StyleBadge(layer.focus, target == row.id, row)
+    ns.BlizzardPins:StyleBadge(layer.focus, target == row.id, row, b.quest and b.quest.state == "ready")
     if zone then
         if fresh then placeTitle(b, layer, 6) end
         return
@@ -265,7 +265,9 @@ local function refreshControls(s, last, layout)
         end
         local row = ns.byID[partyID(b)]
         local zone = i > last
-        if row and (not zone or ns.BlizzardPins:CanMark(row)) then
+        local ready = b.quest and b.quest.state == "ready"
+        if row and (not zone or (not ready and ns.BlizzardPins:CanMark(row))
+            or ns.BlizzardPins:CanMarkTurnIn(row, ready)) then
             if layout and b.quest and not zone then
                 local extra = DaylightUI.Style.SIZE.small + 5
                 b:SetHeight(b:GetHeight() + extra)
@@ -466,7 +468,7 @@ end
 local function sharedTip(b)
     local tip, id = GameTooltip, b and b.quest and b.quest.id
     local row = id and ns.byID[id]
-    if not (ns.active and not ns.preview and ns.settings.inline and row and row.mine and (row.shared or row.explanation or row.hasTurnIns or row.levelNote)
+    if not (ns.active and not ns.preview and ns.settings.inline and row and row.mine and (row.shared or row.explanation or row.hasTurnIns or row.levelNote or row.classNote)
         and ns.AddPartySummary and tip and tip:GetOwner() == b and tip:IsShown()) then return end
     ns.AddPartySummary(tip, row)
     local reason = row.shared and ns.Tracker and ns.Tracker:Exclusion(row)
@@ -474,12 +476,37 @@ local function sharedTip(b)
     tip:Show()
 end
 
+local function getJournal()
+    local dui = DaylightUI
+    local mod = dui and dui.GetModule and dui:GetModule("Quests")
+    return mod and mod.ns and mod.ns.Journal
+end
+
+-- A regular map icon uses the original zone entry's menu, even when
+-- the same quest also appears under Party quests or its zone is folded.
+function Journal:OpenMapMenu(id, pin)
+    local j = host or getJournal()
+    if not (j and j.Menu and j.frame and j.frame:IsVisible()) then return false end
+    local quest = host and inLog and inLog[id]
+    if not quest and j.Read then
+        -- Solo players can open the map before any party hooks are needed.
+        for _, zone in ipairs(j.Read().groups) do
+            for _, q in ipairs(zone.quests) do
+                if q.id == id then quest = q break end
+            end
+            if quest then break end
+        end
+    end
+    if not quest then return false end
+    j.Menu(quest, pin)
+    return true
+end
+
 local function connect()
     local dui = DaylightUI
     local api = dui and dui.API
     if not (api and api.major == 1 and api.For and dui.GetModule and dui.Style and dui.Style.Text) then return end
-    local mod = dui:GetModule("Quests")
-    local j = mod and mod.ns and mod.ns.Journal
+    local j = getJournal()
     if not (j and j.S and j.Read and j.Refresh and j.FillList) then return end
     local view = api.For(addon)
     local hook = view and view.Wrap and view.Wrap(j, "FillList", fill)

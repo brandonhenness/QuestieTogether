@@ -45,7 +45,8 @@ local function hideBadge(f)
     badge:Hide()
     -- A departing row can still be visible during a slide or a fade.
     local q = f.block and f.block.quest
-    if q and q.state == "active" then f.ring:Show() end
+    if q and q.state == "active" then f.ring:Show()
+    elseif q and q.state == "ready" and f.ready then f.ready:Show() end
 end
 
 local function detach(f)
@@ -114,10 +115,11 @@ end
 local function paintBadge(f, b, row)
     if b.qtgFocused == nil or not f.ring or not ns.BlizzardPins then return hideBadge(f) end
     local badge = f.qtgBadge or newBadge(f, b.qtgID)
-    ns.BlizzardPins:StyleBadge(badge, b.qtgFocused, row)
+    ns.BlizzardPins:StyleBadge(badge, b.qtgFocused, row, b.qtgReady)
     badge.id, badge.session = row.id, ns.session
     badgedFrames[f] = badge
     f.ring:Hide()
+    if f.ready then f.ready:Hide() end
     badge:SetAlpha(f.dim or 1)
     badge:Show()
 end
@@ -132,8 +134,9 @@ local function reserveControls(b, o, measure, target)
     -- Daylight compares plain layout data before repainting, including
     -- changes that don't affect the text, row order or measurements.
     b.qtgPinned, b.qtgSession = ns.PartyFocus:IsPinned(id), generation
-    if b.qtgID or b.quest.state == "active" then
+    if b.qtgID or b.quest.state == "active" or (b.quest.state == "ready" and ns.BlizzardPins:PartyTurnIn(row)) then
         b.qtgFocused = target == id
+        b.qtgReady = b.quest.state == "ready" or row.ready == true
         b.qtgBehind = row.mine and row.chain and row.chain.index == 1 or false
     end
     local l, title = native.Layout, b.lines[1]
@@ -512,7 +515,7 @@ local function trackerTip(f)
     if not (byID and ns.active and not ns.preview and ns.settings.inline and ns.AddPartySummary
         and b and b.kind == "quest" and b.quest and not b.quest.popup and tip) then return end
     local row = byID[b.quest.id]
-    if not (row and row.mine and (row.chain or row.hasTurnIns or row.levelNote)) then return end
+    if not (row and row.mine and (row.chain or row.hasTurnIns or row.levelNote or row.classNote)) then return end
     if (tip.IsForbidden and tip:IsForbidden()) or tip:GetOwner() ~= f or not tip:IsShown() then return end
     if DaylightUI.Get and not DaylightUI:Get("Quests", "rowTips") then return end
     ns.AddPartySummary(tip, row)

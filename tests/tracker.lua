@@ -39,9 +39,16 @@ local function frame(h, width)
     f.SetAlpha = function(self, a) self.alpha = a end
     f.GetAlpha = function(self) return self.alpha or 1 end
     f.SetWidth = function(self, w) self.width = w end
-    f.ClearAllPoints = function(self) self.point = nil end
-    f.SetTexture, f.SetNormalTexture = function(self, value) self.icon = value end, function(self, value) self.icon = value end
-    f.SetHighlightTexture, f.SetFrameLevel, f.EnableMouse, f.SetAllPoints = noop, noop, noop, noop
+    f.ClearAllPoints = function(self) self.point, self.fill = nil, nil end
+    function f:SetTexture(value) self.icon, self.atlas = value, nil end
+    function f:SetNormalTexture(value) self.icon = value end
+    function f:SetAllPoints(owner) self.fill = owner end
+    f.SetHighlightTexture, f.SetFrameLevel, f.EnableMouse = noop, noop, noop
+    f.SetBlendMode, f.SetTexCoord, f.SetDesaturated = noop, noop, noop
+    function f:SetAtlas(atlas, useSize) self.atlas, self.useSize, self.icon = atlas, useSize, nil end
+    function f:SetScale(scale) self.scale = scale end
+    function f:SetVertexColor(r, g, b) self.red, self.green, self.blue = r, g, b end
+    function f:SetShown(shown) self.shown = shown end
     f.CreateTexture = function() return frame(0) end
     return f
 end
@@ -144,7 +151,7 @@ if QuestieButtonsFixture then QuestieButtonsFixture(mods) end
 local ns = {settings = {inline = true, focus = true, priority = "catchup"}, active = true, members = {}}
 function ns:Module(k) return mods[k] end
 function ns:RequestRefresh() self:QueueLayout() end
-for _, file in ipairs({"Goals", "UI", "PartyFocus", "QuestieRows", "Daylight", "Tracker"}) do
+for _, file in ipairs({"Goals", "UI", "PartyFocus", "BlizzardPins", "QuestieRows", "Daylight", "Tracker"}) do
     assert(loadfile(file .. ".lua"))("QuestieTogether", ns)
 end
 
@@ -474,6 +481,46 @@ local h = child.height
 frames[2]:OnClick("LeftButton")
 assert(lastMenu[1].text:find("[42D] Kindling", 1, true))
 local expand, focus = frames[2].expandQuest, frames[2].questFocus
+local art = ns.BlizzardPins:TrackerBadge(focus, frames[2].row)
+assert(art.icon.green == 1 and art.icon.icon:find("ObjectMarkers.tga", 1, true))
+do
+    local done = {id = 17, ready = true, mine = true, shared = true}
+    local turnIn = "UI-QuestIcon-TurnIn-Normal"
+    art:SetWidth(16)
+    assert(ns.BlizzardPins:TrackerBadge(focus, done) == art)
+    assert(art.icon.atlas == turnIn and art.icon.green == .79 and art.disc.atlas == "UI-QuestPoi-QuestNumber")
+    assert(art.icon.useSize and art.disc.useSize and art.icon.scale == 16/24 and art.disc.scale == 16/24)
+    local oldTarget = ns.PartyFocus.MapTarget
+    function ns.PartyFocus:MapTarget() return done.id end
+    local active = {id = done.id, shared = true, mine = true}
+    for _, width in ipairs({16, 18, 24, 16}) do
+        art:SetWidth(width)
+        ns.BlizzardPins:TrackerBadge(focus, active)
+        assert(art.icon.icon:find("PartyFocus.tga", 1, true) and art.icon.green == 1)
+        assert(art.icon.scale == 1 and art.icon.fill == art and not art.icon.point)
+        assert(art.disc.atlas == "UI-QuestPoi-QuestNumber-SuperTracked")
+        assert(art.qtgGlow.atlas == "UI-QuestPoi-OuterGlow")
+        for _, tex in ipairs({art.disc, art.qtgGlow}) do
+            assert(tex:IsShown() and tex.useSize and tex.scale == width/24 and tex.point[1] == "CENTER")
+        end
+    end
+    ns.BlizzardPins:TrackerBadge(focus, done)
+    assert(art.icon.point[1] == "CENTER" and not art.icon.fill and art.icon.scale == 16/24)
+    assert(art.icon.atlas == turnIn and art.icon.green == 1 and art.disc.atlas == "UI-QuestPoi-QuestNumber-SuperTracked")
+    assert(art.qtgGlow:IsShown() and art.qtgGlow.scale == 16/24)
+    art:SetWidth(18)
+    ns.BlizzardPins:TrackerBadge(focus, done)
+    assert(art.icon.scale == .75 and art.disc.scale == .75 and art.qtgGlow.scale == .75)
+    ns.PartyFocus.MapTarget = oldTarget
+    done.shared = false
+    assert(ns.BlizzardPins:TrackerBadge(focus, done) == art, "A pinned party goal keeps its blue question mark")
+    assert(art.icon.atlas == turnIn and art.icon.green == .79 and not art.qtgGlow:IsShown())
+    done.id = 99 -- The focus button is recycled for a personal quest.
+    assert(not ns.BlizzardPins:TrackerBadge(focus, done) and not art.shown)
+    ns.BlizzardPins:TrackerBadge(focus, frames[2].row)
+    assert(art.shown and art.icon.icon:find("ObjectMarkers.tga", 1, true))
+    assert(art.icon.scale == 1 and not art.disc:IsShown() and not art.qtgGlow:IsShown())
+end
 local glowing
 mods.QuestMapHover = {
     HighlightQuest = function(id) glowing = id end,
