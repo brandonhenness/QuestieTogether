@@ -42,7 +42,6 @@ local function setGlints(f, on)
     end
     f.glinting = on
     for _, star in ipairs(f.stars) do star:SetShown(on) end
-    f:SetScript("OnUpdate", on and animate or nil)
     if on then animate(f, .034) end
 end
 
@@ -58,11 +57,15 @@ local function createMarker(parent)
     return f
 end
 
-local function paint(f, shared, sparkles)
-    f.symbol:SetDesaturated(shared)
-    if shared then f.symbol:SetVertexColor(unpack(blue))
-    else f.symbol:SetVertexColor(1, 1, 1) end
+local function paint(f, shared, sparkles, watch)
+    f.symbol:SetShown(not f.native)
+    if not f.native then
+        f.symbol:SetDesaturated(shared)
+        if shared then f.symbol:SetVertexColor(unpack(blue))
+        else f.symbol:SetVertexColor(1, 1, 1) end
+    end
     setGlints(f, shared and sparkles)
+    f:SetScript("OnUpdate", watch or (f.glinting and animate or nil))
     f:Show()
 end
 
@@ -71,6 +74,7 @@ local sample, serial = nil, 0
 local function hidePreview()
     if not sample then return end
     setGlints(sample.shared, false)
+    sample.shared:SetScript("OnUpdate", nil)
     sample:Hide()
 end
 
@@ -152,13 +156,61 @@ local function inspect()
     return status, plate, soft, plateUnit, guid, shared
 end
 
+-- Blizzard reuses the interaction texture for other objects and NPCs.
+-- Save its original tint once and release it before the plate changes.
+local tinted
+local function vertexColor(icon)
+    local r, g, b, a = icon:GetVertexColor()
+    if secret(r) or secret(g) or secret(b) or secret(a) then return end
+    if r and g and b and a then return r, g, b, a end
+end
+
+local function restoreTint()
+    local saved = tinted
+    tinted = nil
+    if not saved or not usable(saved.icon) then return end
+    local icon = saved.icon
+    -- Leave later color changes alone. Allow for 8-bit color rounding.
+    local r, g, b, a = vertexColor(icon)
+    if r and math.abs(r - blue[1]) <= 1/255 and math.abs(g - blue[2]) <= 1/255 and b == blue[3] then
+        icon:SetVertexColor(saved.r, saved.g, saved.b, a)
+    end
+    local amount = icon:GetDesaturation()
+    if not secret(amount) and amount == 1 then icon:SetDesaturation(saved.amount) end
+end
+
+local function tint(icon)
+    if tinted and tinted.icon == icon then return end
+    restoreTint()
+    if not (icon and icon.GetVertexColor and icon.GetDesaturation and icon.SetDesaturation) then return end
+    local r, g, b, a = vertexColor(icon)
+    local amount = icon:GetDesaturation()
+    if not r or secret(amount) or not amount then return end
+    tinted = {icon = icon, r = r, g = g, b = b, amount = amount}
+    icon:SetDesaturation(1)
+    icon:SetVertexColor(blue[1], blue[2], blue[3], a)
+end
+
 local function detach()
+    pcall(restoreTint)
     if not attached then return end
     attached, token = nil, nil
     marker:Hide()
+    marker:SetScript("OnUpdate", nil)
+    marker.source, marker.native = nil, nil
     setGlints(marker, false)
     marker:ClearAllPoints()
     marker:SetParent(UIParent)
+end
+
+-- The game can show its cursor after our first draw without changing
+-- targets. Only watch this one texture, even with sparkles disabled.
+local redraw
+local function watchIcon(f, elapsed)
+    local ok, visible = pcall(f.source.IsVisible, f.source)
+    if not ok or secret(visible) then detach() return end
+    if visible ~= f.native then redraw() end
+    if f.glinting then animate(f, elapsed) end
 end
 
 local function draw()
@@ -174,17 +226,19 @@ local function draw()
         local level = soft:GetFrameLevel()
         if not secret(level) and type(level) == "number" then marker:SetFrameLevel(level + 2) end
     end
-    -- Match a visible cursor's bounds without changing the pooled Blizzard
-    -- texture. A hidden anchor can have a zero size.
+    -- Use the native gear when present. Only the glints need an overlay.
+    local icon = soft.Icon
+    local visible = icon:IsVisible()
+    if secret(visible) then detach() return end
+    marker.source, marker.native = icon, visible
     marker:ClearAllPoints()
-    if soft.Icon:IsVisible() then marker:SetAllPoints(soft.Icon)
-    else marker:SetPoint("CENTER", soft.Icon, "CENTER", 0, 0) end
-    -- A teammate can finish while this same object remains selected.
-    paint(marker, shared, ns.settings.objectSparkles)
+    if visible then marker:SetAllPoints(icon)
+    else marker:SetPoint("CENTER", icon, "CENTER", 0, 0) end
+    tint(visible and shared and icon or nil)
+    paint(marker, shared, ns.settings.objectSparkles, watchIcon)
 end
 
-local function redraw()
-    queued = nil
+redraw = function()
     local ok = pcall(draw)
     if not ok then
         pcall(detach)
@@ -195,7 +249,10 @@ end
 local function queue()
     if queued or not tracking then return end
     queued = true
-    C_Timer.After(.04, redraw) -- Give the client time to assign the new plate.
+    C_Timer.After(.04, function() -- Give the client time to assign the new plate.
+        queued = nil
+        redraw()
+    end)
 end
 
 local function update()

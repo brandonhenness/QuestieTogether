@@ -11,7 +11,9 @@ Starting with `0.2.0`, use separate counters for local tests and public betas. I
 | Local test | `0.2.0-local.1` | Increase the local number for each changed build installed locally or sent to testers. Rebuilding the same files keeps the same number. |
 | Public beta | `0.2.0-beta.1` | Increase the beta number only when preparing a public beta for GitHub and CurseForge. |
 
-For example, `0.2.0-local.1` and `0.2.0-local.2` can lead to `0.2.0-beta.1`. The next test build is `0.2.0-local.3`. The next public beta is `0.2.0-beta.2`. Compare numbers within each channel. Start both counters at 1 for a new base version.
+For example, `0.2.0-local.1` and `0.2.0-local.2` can lead to `0.2.0-beta.1`. For another build of the same version, advance the relevant counter to `0.2.0-local.3` or `0.2.0-beta.2`. Compare numbers within each channel.
+
+For a standalone bug fix, advance the patch number and keep the current release channel. For example, the single-gear fix after `0.2.0-beta.1` ships as `0.2.1-beta.1`. Start both counters at 1 for a new base version.
 
 Use the same version in both TOCs and the newest heading in `CHANGELOG.md`. Mark test builds **Local build**. The packager accepts these builds and the publisher rejects them. Local builds leave the README download link and published tags unchanged.
 

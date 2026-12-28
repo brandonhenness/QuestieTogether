@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1-beta.1 · December 28, 2026
+
+- Quest objects now show a single gear. It turns blue while you and a teammate both need the object and returns to gold when only you need it.
+
+## 0.2.0-local.7 · Local build
+
+- Fixed two gears appearing over the same quest object. QT now colors WoW's visible gear blue for shared objectives and draws a fallback only when the game hides its icon.
+
 ## 0.2.0-beta.1 · December 27, 2026
 
 - Click a party badge to focus the quest, even if only your teammate has it. Click again to return to your previous quest if it's still available.

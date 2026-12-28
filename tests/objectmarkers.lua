@@ -31,7 +31,10 @@ local function region()
     function t:SetAlpha(v) self.alpha = v end
     function t:SetBlendMode(v) self.blend = v end
     function t:SetDesaturated(v) self.desaturated = v end
-    function t:SetVertexColor(r,g,b) self.r, self.g, self.b = r,g,b end
+    function t:SetVertexColor(r,g,b,a) self.r, self.g, self.b, self.a = r,g,b,a or 1 end
+    function t:GetVertexColor() return self.r or 1, self.g or 1, self.b or 1, self.a or 1 end
+    function t:SetDesaturation(value) self.desaturation = value end
+    function t:GetDesaturation() return self.desaturation or 0 end
     t.SetTextColor = t.SetVertexColor
     function t:SetSize(x,y) self.width, self.height = x,y end
     function t:SetTexture(tex) self.tex = tex end
@@ -140,10 +143,17 @@ end
 local function checkGear(f, shared, glints)
     local gear = f.symbol
     assert(f.shown and gear.tex == "Interface\\CURSOR\\Interact" and not gear.coords)
-    assert(gear.desaturated == shared and gear.b == 1)
-    if shared then assert(blue(gear))
-    else assert(gear.r == 1 and gear.g == 1) end
-    assert((f.OnUpdate ~= nil) == glints)
+    local native = f.parent == plate and soft.Icon.shown
+    assert(gear.shown == not native, "Exactly one interaction gear should be visible")
+    if native then
+        if shared then assert(blue(soft.Icon) and soft.Icon:GetDesaturation() == 1)
+        else assert(not blue(soft.Icon)) end
+    else
+        assert(gear.desaturated == shared and gear.b == 1)
+        if shared then assert(blue(gear))
+        else assert(gear.r == 1 and gear.g == 1) end
+    end
+    assert(f.glinting == glints)
     if glints then
         local star = f.stars[1]
         for _, glint in ipairs(f.stars) do
@@ -157,7 +167,7 @@ local function checkGear(f, shared, glints)
     elseif f.stars then
         for _, star in ipairs(f.stars) do assert(not star.shown) end
     end
-    assert(not soft.Icon.tex and not soft.Icon.r and soft.Icon.desaturated == nil)
+    assert(not soft.Icon.tex and not soft.Icon.coords, "Replaced the game's cursor art")
 end
 fire("PLAYER_ENTERING_WORLD")
 assert(writes == 0 and scans == 0)
@@ -270,19 +280,43 @@ assert(messages[#messages]:find("630588") and messages[#messages]:find("Gold"))
 local beforeProgress = writes
 local other, mushrooms = {kind="item",have=12,need=15}, {kind="item",have=5,need=8}
 peer.status, peer.quests = "live", {[id]={objectives={other,mushrooms}}}
+soft.Icon:SetVertexColor(.8, .7, .6, .75)
+soft.Icon:SetDesaturation(.25)
+local function restored(icon)
+    local r,g,b,a = icon:GetVertexColor()
+    assert(r == .8 and g == .7 and b == .6 and a == .75 and icon:GetDesaturation() == .25,
+        "A reused nameplate kept the shared gear tint")
+end
 soft.Icon:Show()
 refresh()
 assert(f.anchor == soft.Icon and not f.point and soft.Icon.shown)
 checkGear(f, true, true)
+assert(soft.Icon.a == .75)
 config:Command("objects status")
 assert(messages[#messages]:find("Blue") and messages[#messages]:find("shared"))
 local stars = f.stars
+-- A layout can replace the texture without changing the target or plate.
+-- Leave a later tint from another addon intact when the texture is released.
+local original = soft.Icon
+soft.Icon = region()
+refresh()
+restored(original)
+checkGear(f, true, true)
+local replacement = soft.Icon
+replacement:SetVertexColor(.4, .7, .2, .9)
+replacement:SetDesaturation(.4)
+soft.Icon = original
+refresh()
+assert(replacement.r == .4 and replacement.g == .7 and replacement.b == .2 and replacement.a == .9)
+assert(replacement:GetDesaturation() == .4)
+checkGear(f, true, true)
 other.have = 15
 refresh()
 checkGear(f, true, true)
 other.have, mushrooms.have = 12, 8
 refresh()
 checkGear(f, false, false)
+restored(soft.Icon)
 soft.Icon:Hide()
 mushrooms.have = 7
 refresh()
@@ -292,19 +326,45 @@ config:Command("sparkles off")
 runTimers()
 checkGear(f, true, false)
 assert(not worldEffect)
+-- Blizzard may assign its cursor after QT paints the fallback. There
+-- isn't always another target change or party update to notify us.
+soft.Icon:Show()
+f:OnUpdate(.1)
+checkGear(f, true, false)
+soft.Icon:Hide()
+f:OnUpdate(.1)
+restored(soft.Icon)
+checkGear(f, true, false)
+soft.Icon:Show()
+f:OnUpdate(.1)
+checkGear(f, true, false)
 config:Command("sparkles on")
 runTimers()
+checkGear(f, true, true)
+face(vendor)
+restored(soft.Icon)
+-- A protected tint must never cause a second gear to appear.
+local readColor = soft.Icon.GetVertexColor
+function soft.Icon:GetVertexColor() return secret, secret, secret, secret end
+face(guid(1))
+runTimers()
+assert(f.shown and not f.symbol.shown and soft.Icon.shown and not markers.lastError)
+soft.Icon.GetVertexColor = readColor
+restored(soft.Icon)
+refresh()
 checkGear(f, true, true)
 leaveObject(vendor)
 checkGear(f, true, true)
 config:Command("icons off")
 runTimers()
+restored(soft.Icon)
 assert(worldEffect == "1" and not f.shown and not f.OnUpdate and not next(overrides))
 config:Command("objects on")
 runTimers()
 checkGear(f, true, true)
 fire("UNIT_SPELLCAST_CHANNEL_START","player","cast",7620)
 runTimers()
+restored(soft.Icon)
 assert(not f.shown and not f.OnUpdate and not next(overrides))
 fire("UNIT_SPELLCAST_CHANNEL_STOP","player","cast",7620)
 runTimers()
@@ -313,6 +373,7 @@ assert(f.shown)
 -- and targeting even if that removal event has not arrived yet.
 count.have = 8
 refresh()
+restored(soft.Icon)
 assert(not f.shown and not f.point and not f.OnUpdate and not next(overrides))
 whenFinished = writes
 me.quests = {}
@@ -322,6 +383,7 @@ me.quests[id],count.have = quest,7
 refresh()
 checkGear(f, true, true)
 fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+restored(soft.Icon)
 available = false
 runTimers()
 assert(not f.shown)
