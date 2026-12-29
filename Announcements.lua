@@ -99,6 +99,7 @@ function Announcements:Preview()
     ns:Print(formatLine("[It Takes Guts]", "Rotflesh Mushroom: 8/8", count, true))
     ns:Print(formatLine("[Pacify the Centaur]", "Everyone finished 10/10 Galak Wrangler slain", nil, true))
     ns:Print(formatLine("[It Takes Guts]", "Party caught up! 8/8 Rotflesh Mushroom", nil, true))
+    ns:Print(formatLine("[Troll Temper]", "2 teammates finished 40/40", nil, true))
     ns:Print(formatLine("[Pacify the Centaur]", nil, nil, true))
 end
 

@@ -35,7 +35,7 @@ local function client(size, selfIndex)
         UnitGUID = function(unit) return ns.units[unit] end,
         issecretvalue = function(v) return v == "secret" end,
         QuestieLoader = {_modules = {QuestieLink = {GetNativeQuestLinkStringById = function(q)
-            assert(q == id)
+            assert(q == id or q == 3042)
             return ns.link or link
         end}}},
         Enum = {TooltipDataLineType = {QuestPlayer = 1, QuestObjective = 2}},
@@ -51,7 +51,7 @@ local function client(size, selfIndex)
                 assert(channel == "PARTY" and prefix == "QTogether1")
                 if ns.throttled then return 3 end
                 if packet ~= "1?" then
-                    assert(packet:match("^1:8:123:%d+$"))
+                    assert(packet:match("^1:8:123:%d+$") or packet == "1:8:3042:0")
                     ns.sent[#ns.sent + 1] = packet
                 end
                 return 0
@@ -75,6 +75,13 @@ local function client(size, selfIndex)
         if self.native then
             peer.status = "questie"
             peer.quests = self.Adapter:NativeQuests(peer, self.members[1].quests)
+        end
+        if self.reports then
+            for i = 2, #self.members do
+                local m = self.members[i]
+                m.quests = self.Adapter:Fallback(m, self.members[1].quests, {})
+                m.status, m.complete = m.quests and "questie" or "waiting", false
+            end
         end
         self.rows, self.byID = self.Goals.Build(self.members, self.Adapter)
         self.PartyCompletions:Compare(self.byID)
@@ -210,6 +217,103 @@ assert(not n.chat[1], "posted after failed coordination")
 local function chatEvent(client, message, guid)
     client.PartyCompletions:Observe(message, "Friend", "", "", "", "", "", "", "", "", 42, guid)
 end
+
+-- In Zul'Farrak only the observer runs QT. Questie supplies two item
+-- counters, and the other two party members may have no report at all.
+local trollLink = "|cffffff00|Hquest:3042:0|h[Troll Temper]|h|r"
+local trollLine = "{rt1} Questie: 2 teammates finished 40/40 for " .. trollLink .. "! (via Questie Together)"
+local function temper(have)
+    return {{type = "i", id = 9523, fulfilled = have, required = 20, finished = have == 20}}
+end
+local function observer(size)
+    local s = client(size)
+    s.settings.partyready = true
+    s.members[1].quests = {}
+    s.link, s.reports = trollLink, {}
+    s.env.IsInInstance = function() return true end
+    local modules = s.env.QuestieLoader._modules
+    modules.QuestieComms = {remoteQuestLogs = {[3042] = s.reports},
+        GetQuest = function(_, q, key) assert(q == 3042) return s.reports[key] end}
+    modules.QuestieDB = {
+        QueryQuestSingle = function(_, field) if field == "name" then return "Troll Temper" end end,
+        GetQuest = function() return {Id = 3042, ObjectiveData = {
+            {Type = "item", Id = 9523, Needed = 20, Text = "Troll Temper"}}} end,
+    }
+    function s:temper(have)
+        self.reports[self.members[2].key] = temper(have)
+        self:scan()
+    end
+    if size >= 3 then s.reports[s.members[3].key] = temper(20) end
+    return s
+end
+for _, size in ipairs({3, 5}) do
+    n = observer(size)
+    n:temper(19)
+    assert(n.byID[3042].main.count == "39/40")
+    n:temper(20)
+    assert(n.byID[3042].main.count == "40/40" and n.byID[3042].partial and not n.byID[3042].ready)
+    n:run()
+    n:temper(20)
+    n:run()
+    assert(#n.sent == 1 and #n.chat == 1 and n.chat[1] == trollLine, n.chat[1] or n.PartyCompletions:Status())
+end
+
+n = observer(2)
+n:temper(19)
+n:temper(20)
+n:run()
+assert(#n.chat == 1 and n.chat[1]:find("1 teammate finished 20/20 for ", 1, true))
+
+for _, change in ipairs({
+    function(s) s.settings.partycomplete = false end,
+    function(s) s.members[1].complete = false end,
+    function(s) s.reports[s.members[3].key] = {} end,
+    function(s) s.reports[s.members[3].key] = nil end,
+    function(s) s.reports[s.members[3].key][1].id = 42 end,
+    function(s) s.reports[s.members[3].key][1].fulfilled = 17 end, -- finished flag alone
+}) do
+    n = observer(3)
+    n:temper(19)
+    change(n)
+    n:temper(20)
+    n:run()
+    assert(not n.chat[1], "announced an unconfirmed party count")
+end
+for _, change in ipairs({
+    function(s) s:temper(19) end,
+    function(s) s.reports[s.members[3].key] = nil s:scan() end,
+    function(s) s.disconnected = "party1" end,
+    function(s) chatEvent(s, trollLine, s.units.party1) end,
+}) do
+    n = observer(3)
+    n:temper(19)
+    n:temper(20)
+    n:step()
+    assert(n.sent[1] and not n.chat[1])
+    change(n)
+    n:run()
+    assert(not n.chat[1], "failed to recheck the reported completion")
+end
+n = observer(3)
+n:temper(20)
+n:temper(20)
+n:run()
+assert(not n.sent[1] and not n.chat[1], "announced a pre-existing Questie total")
+
+-- A teammate's earlier finish must not silence our own quest later.
+n = client()
+n.members[1].quests = {}
+n:scan(quest(9))
+n:scan(quest(10))
+n:run()
+assert(n.chat[1] == branded("1 teammate finished 10/10 for"))
+n.members[1].quests[id] = quest(9)
+n:scan()
+n.members[1].quests[id] = quest(10)
+n:scan()
+n:run()
+assert(#n.chat == 2 and n.chat[2] == sharedLine, "our later completion was suppressed")
+
 local function extended(count)
     return "{rt1} Questie: 10/10 Galak Wrangler slain (Party " .. count .. " via Questie Together) for " .. link .. "!"
 end

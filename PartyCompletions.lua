@@ -66,16 +66,43 @@ function PartyCompletions:QueuePersonal(id, index, need, label, fallback)
     return true
 end
 
--- Joining, losing a report, switching sources or turning in a quest must
--- never count as the final credit. Everyone must be accounted for.
-local function comparable(old, row)
-    if not old or not row or old.partial or row.partial or #row.players ~= #ns.members
-        or #old.players ~= #row.players or old.holders ~= row.holders then return false end
+-- Shared lines speak for the whole group. When helping on a quest outside
+-- our log we can instead report the count for just the observed holders.
+local function scope(old, row)
+    if not old or not row or #row.players ~= #ns.members
+        or #old.players ~= #row.players or old.holders ~= row.holders then return end
+    local reported = old.partial or row.partial
     for i, p in ipairs(row.players) do
         local a = old.players[i]
         if a.key ~= p.key or p.key ~= ns.members[i].key or a.source ~= p.source
-            or a.turnedIn ~= p.turnedIn or not (p.turnedIn or (p.verified and a.quest and p.quest)) then
-            return false
+            or a.status ~= p.status or a.turnedIn ~= p.turnedIn or (not a.quest) ~= (not p.quest) then return end
+        if p.quest then
+            if not p.verified and (p.status ~= "questie" or p.source ~= "questie") then return end
+        elseif not p.turnedIn then
+            -- A bystander may have no addon. Never skip a known holder,
+            -- an unreadable local log or a stale QT peer.
+            if a.state ~= p.state or (p.state ~= "Not in log" and
+                (i == 1 or (p.status ~= "waiting" and p.status ~= "questie"))) then return end
+            reported = true
+        end
+    end
+    if not reported then return "shared" end
+    if not row.mine and ns.settings.partycomplete then return "reported" end
+end
+
+-- Questie can mark a slot finished without a full numeric counter, or
+-- compact a different objective into the same slot. Check the raw reports
+-- both when the total changes and after settling the sender claim.
+local function confirmedCounts(old, row, index)
+    local sourceID
+    for i, p in ipairs(row.players) do
+        if p.quest then
+            local prior, current = old.players[i].quest.objectives, p.quest.objectives
+            local a, b = prior[index], current[index]
+            if #prior ~= #current or not a or not b or a.kind ~= b.kind or a.need ~= b.need
+                or not b.need or b.need <= 0 or not a.have or a.have > a.need or b.have ~= b.need
+                or a.sourceID ~= b.sourceID or (sourceID and b.sourceID and sourceID ~= b.sourceID) then return false end
+            sourceID = sourceID or b.sourceID
         end
     end
     return true
@@ -97,7 +124,7 @@ local function finished(row)
     return true
 end
 
-local function completed(old, row, now)
+local function completed(old, row, now, mode)
     local id = row.id
     -- A local kill can precede the matching party update by a sync tick.
     -- Count it as a simultaneous finish rather than a teammate catching up.
@@ -106,38 +133,53 @@ local function completed(old, row, now)
         local before = old.objectives[i]
         if before and not before.incomplete and not obj.incomplete and before.kind == obj.kind
             and before.need == obj.need and #old.objectives == #row.objectives then
-            if not personal(old, i) and personal(row, i) then
+            if mode == "shared" and not personal(old, i) and personal(row, i) then
                 mine[i] = now + PERSONAL_WAIT
             end
-            if ns.settings.partycomplete and not before.complete and obj.complete then
+            if ns.settings.partycomplete and not before.complete and obj.complete
+                and (mode == "shared" or confirmedCounts(old, row, i)) then
                 candidate = i
-                caughtUp = personal(old, i) and (not mine[i] or now >= mine[i])
+                caughtUp = mode == "shared" and personal(old, i) and (not mine[i] or now >= mine[i])
             end
         end
     end
     if next(mine) then recent[id] = mine end
-    if ns.settings.partyready and row.ready and not old.ready then return 0 end
+    if mode == "shared" and ns.settings.partyready and row.ready and not old.ready then return 0 end
     return candidate, caughtUp
 end
 
 local function valid(event, row)
-    if not comparable(event.row, row) then return false end
+    if scope(event.row, row) ~= event.mode then return false end
     if event.slot == 0 then return row.ready end
     local obj, before = row.objectives[event.slot], event.row.objectives[event.slot]
     return obj and obj.complete and not obj.incomplete and obj.kind == before.kind and obj.need == before.need
+        and (event.mode == "shared" or confirmedCounts(event.row, row, event.slot))
 end
 
 local function compare(current)
     if blocked() then previous, pending = {}, {} return end
     local now = GetTime()
-    for id in pairs(previous) do
-        if not current[id] then pending[id], seen[id], claims[id], recent[id] = nil, nil, nil, nil end
+    for id, old in pairs(previous) do
+        local row = current[id]
+        if not row then
+            pending[id], seen[id], claims[id], recent[id] = nil, nil, nil, nil
+        elseif not old.mine and (seen[id] or claims[id]) then
+            -- A previous report did not cover someone who just picked
+            -- up the quest, including us. Start their progress afresh.
+            for i, p in ipairs(row.players) do
+                if p.quest and not old.players[i].quest then
+                    seen[id], claims[id] = nil, nil
+                    break
+                end
+            end
+        end
     end
     for id, row in pairs(current) do
         local old, event = previous[id], pending[id]
         if event and not valid(event, row) then pending[id], event = nil, nil end
-        if comparable(old, row) then
-            local slot, caughtUp = completed(old, row, now)
+        local mode = scope(old, row)
+        if mode then
+            local slot, caughtUp = completed(old, row, now, mode)
             if slot and not (seen[id] and (seen[id][0] or seen[id][slot])) then
                 -- A readiness flag can follow the last counter. Upgrade
                 -- the queued objective instead of sending both messages.
@@ -145,7 +187,7 @@ local function compare(current)
                     event.slot, event.caughtUp = slot, caughtUp
                     if event.claim ~= 0 then event.claim, event.claimed = 0, nil end
                 elseif not event then
-                    pending[id] = {row = row, slot = slot, caughtUp = caughtUp,
+                    pending[id] = {row = row, slot = slot, caughtUp = caughtUp, mode = mode,
                         claim = finished(row) and 0 or slot, expires = now + EXPIRE}
                 end
             end
@@ -185,7 +227,8 @@ function PartyCompletions:Observe(message, ...)
     local body = ns.ChatLogo:Body(message)
     local have, need = message:match("%(Party (%d+)/(%d+) via Questie Together%)")
     if body then have, need = body:match(" · Party (%d+)/(%d+) for ") end
-    local shared = body and (body:find("^Everyone ") or body:find("^Party caught up!") or body:find("^All remaining players "))
+    local shared = body and (body:find("^Everyone ") or body:find("^Party caught up!") or body:find("^All remaining players ")
+        or body:find("^%d+ teammates? finished "))
     if not shared and not (have and have == need and tonumber(need) > 0)
         and not message:find("^Questie Together: ") then return end
     local id = tonumber(message:match("|Hquest:(%d+):") or message:match("|Hquestie:(%d+):") or "")
@@ -213,6 +256,16 @@ local function text(row, event)
     local slot = event.slot
     if slot == 0 then
         return ns.Announcements:Message(row.id, nil, nil, nil, row.hasTurnIns)
+    end
+    if event.mode == "reported" then
+        local count = row.objectives[slot].count
+        local label = ns.Adapter:ObjectiveLabels(row)[slot]
+        if not label or label:find("[|%c]") or label == row.title then
+            label = count and #row.objectives == 1 and "" or "objective " .. slot
+        end
+        if count then label = count .. (label ~= "" and " " .. label or "") end
+        local who = row.holders == 1 and "1 teammate" or row.holders .. " teammates"
+        return ns.Announcements:Message(row.id, who .. " finished " .. label)
     end
     -- Only use a local objective label. The wire supplies numbers only.
     local me = row.players[1].quest

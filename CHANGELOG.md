@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2-beta.1 · December 28, 2026
+
+- QT now announces when teammates finish an objective outside your quest log, even if you're the only one running QT. Try `/qtg chatpreview` to see the **Troll Temper** example privately.
+
+## 0.2.1-local.1 · Local build
+
+- Fixed missing party objective announcements for quests outside your log. QT can now announce a final pickup like 40/40 on **Troll Temper** even when your teammates only use Questie.
+
 ## 0.2.1-beta.1 · December 28, 2026
 
 - Quest objects now show a single gear. It turns blue while you and a teammate both need the object and returns to gold when only you need it.

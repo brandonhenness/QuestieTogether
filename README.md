@@ -4,12 +4,12 @@
 
 **See who still needs credit in Questie's tracker, on the map and beside a mob's health bar.** Your own objective stays on the first line. A short party update appears underneath. Hover a quest for a summary or right-click it and choose **Party progress** to compare players, pin a goal or share the quest. Questie keeps its own fonts, colors, shortcuts, item buttons and normal zone sorting.
 
-**[Download 0.2.1-beta.1](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.2.1-beta.1)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/0.2.1-beta.1.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
+**[Download 0.2.2-beta.1](https://github.com/brandonhenness/QuestieTogether/releases/tag/v0.2.2-beta.1)** for World of Warcraft: Forever (interface `16001`). [CurseForge](https://www.curseforge.com/wow/addons/questie-together) users can choose the Beta channel once the file is approved. See the [beta notes](docs/0.2.2-beta.1.md) and [testing checklist](docs/testing.md). Please [report problems](https://github.com/brandonhenness/QuestieTogether/issues) with the quest ID and tracker you use.
 
 ## Installation
 
 1. Enable [Questie](https://www.curseforge.com/wow/addons/questie) and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) for WoW Forever. You can update them normally. DaylightUI and OpenMap are optional.
-2. Extract `QuestieTogether-0.2.1-beta.1.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
+2. Extract `QuestieTogether-0.2.2-beta.1.zip` into `_forever_/Interface/AddOns/`. The folders `QuestieTogether` and `QuestieTogether_DaylightUI` should sit side by side. Restart the game and enable **Questie Together**. If you're upgrading from Beta 26, log in first on the character whose preferences you want to keep. The bundled settings plugin loads only with DaylightUI.
 3. Open **Esc → Settings → AddOns → Questie Together**. While solo, choose **Party tools → Solo tracker preview** to try the tracker and map. Use the same button again or join a party to exit. Preview never sends data or offers.
 4. Have your friends install the same version for full comparisons. Join a party of two to five.
 
@@ -153,11 +153,15 @@ Turn on **Announce Party Objective Completions** with `/qtg partycomplete on`. Q
 
 > Party caught up! 10/10 Galak Wrangler slain for [Pacify the Centaur]! (via Questie Together)
 
+This also works when you're helping with a quest outside your log and you're the only one running QT. If two teammates using Questie go from a combined `39/40` to `40/40`, QT reports how many teammates finished. It counts only the players reporting that quest.
+
+> 2 teammates finished 40/40 for [Troll Temper]! (via Questie Together)
+
 Turn on **Announce Party Ready to Turn In** with `/qtg partyready on`. When everyone is ready, this line takes priority over the final objective and personal lines.
 
 > Everyone is ready to turn in [Pacify the Centaur]! (via Questie Together)
 
-QT waits briefly to combine simultaneous updates. WoW can supply objective counts for teammates using Questie alone. Readiness needs explicit confirmation from the group. Missing reports, cached Questie counts, joining a party or enabling the option won't trigger group announcements. Other players' own Questie settings still control their messages.
+QT waits briefly to combine simultaneous updates. For quests in your log, WoW can supply objective counts for teammates using Questie alone. Outside your log, QT must see the same players' counters reach the goal and confirm the total again before posting. An already full count when you join or enable announcements stays silent. Readiness still needs explicit confirmation from the group. Other players' own Questie settings control their messages.
 
 **Upgrading from Beta 30 or earlier** keeps the old counts-only option until you use `/qtg announce on` or `/qtg announce off`. Turning off QT's personal messages restores Questie's original behavior. The previous **Announce Party Completions** preference carries over to both group switches. You can change either independently.
 

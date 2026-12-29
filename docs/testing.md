@@ -12,7 +12,7 @@ Run `python -m unittest discover -s tests -p "test_*.py" -v` to check the glow's
 | `tests/announcements.lua` | Fresh party counters, missing credit, changed roster, channel restrictions, message length and disabling the integration |
 | `tests/chatlogo.lua` | Compass display, native and Questie links, localized prefixes, recipient muting, restricted text and filter registration |
 | `tests/classquests.lua` | Brutal Armor, class-specific tooltips, multi-class quests, unknown data, completion history and stale share requests |
-| `tests/partycompletions.lua` | Captured party chat, native counts for Questie-only peers, simultaneous senders, delayed credit, interrupted sync, opt-out, chat restrictions and duplicate suppression |
+| `tests/partycompletions.lua` | Captured party chat, native counts and Questie reports outside your own log, simultaneous senders, delayed credit, interrupted sync, opt-out, chat restrictions and duplicate suppression |
 | `tests/blizzardpins.lua` | WoW Quest Objectives, shared and single-holder badges, Elixir of Pain across zones, nearby waypoints, Screecher Spirits and its extra targets, turn-in priority, Warsong Supplies, delayed map updates, Malcin's patrol, separate camps, late Questie icons, zoom, focus, OpenMap projection and cleanup |
 | `tests/compatibility.lua` | Four-part hotfixes, unfamiliar or missing version metadata, late Questie availability, stale callbacks, single registration and optional DaylightUI media |
 | `tests/config.lua` | Account migration, conflicting character settings, explicit import, Questie Party tab and Blizzard category, cross-menu updates, optional DaylightUI loading, previews, disabled controls and actions |
@@ -82,6 +82,7 @@ In the reproduction, one shared quest was tracked under a folded zone, another w
 3. Repeat with Questie's announcements on. Confirm one public line, plus a private echo only if configured. After `/qtg announce off`, Questie's original line should return. With all outgoing options off, neither addon should post.
 4. At 10/10 Galak Wrangler with a Questie-only player at 9/10, use `/qtg partycomplete on`. Check for silence until WoW confirms the last credit, followed by a single catch-up message. A disconnected player or missing report should prevent a group announcement.
 5. With multiple QT clients, enable all three message types. Finish together. Look for one shared objective line or one turn-in line if everyone is ready. Switch `/qtg partyready off` and check that the objective line still appears. Disable QT before the next final credit and confirm no QT posts.
+6. In a regular party, run QT only on a character without **Troll Temper**. Use `/qtg partycomplete on` and let two Questie teammates go from a combined 39/40 to 40/40. Expect one linked message naming two teammates as finished. Confirm there is no ready message and reloading at 40/40 stays silent.
 
 **All checks below are pending.** Use a test party with three consenting players. Record the game build, Questie and QuestieDB versions, optional UI versions, roster, UI scale and observed results. Capture Lua errors and a screenshot of any incorrect progress. Use fictional labels or redact character names before sharing reports.
 

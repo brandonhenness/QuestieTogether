@@ -54,7 +54,7 @@ local options = {
     {"personalannounce", "Announce Personal Objective Completions",
         "Post when you finish an objective. QT replaces your matching Questie party message to avoid duplicates." .. chatHint},
     {"partycomplete", "Announce Party Objective Completions",
-        "Post when everyone finishes an objective, including when a teammate catches up. QT users coordinate one message." .. chatHint},
+        "Post when everyone finishes an objective or a teammate catches up. For quests outside your log, QT announces how many teammates finished based on their reported counts. QT users coordinate one message." .. chatHint},
     {"partyready", "Announce Party Ready to Turn In",
         "Post when everyone is ready to turn in a quest. This takes priority over the final objective message." .. chatHint},
     {"partycounts", "Include Party Progress",

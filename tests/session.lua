@@ -1017,7 +1017,8 @@ do
         lines = {}
         local sentBefore = #sent
         command("chatpreview")
-        assert(#lines == 5 and lines[1]:find("Only you"))
+        assert(#lines == 6 and lines[1]:find("Only you"))
+        assert(lines[5]:find("2 teammates finished 40/40 for [Troll Temper]", 1, true))
         for i = 2, #lines do
             assert(lines[i]:find(ns.ChatLogo.texture, 1, true) and lines[i]:find(ns.ChatLogo.signature, 1, true))
         end
