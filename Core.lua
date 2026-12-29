@@ -233,6 +233,7 @@ local function tick()
     ns.Sync:Tick()
     ns.Sharing:Tick()
     ns.Alerts:Tick()
+    if not pending and ns.PartyLocation:CourtyardChanged(now) then ns:RequestRefresh() end
     if not pending and ns.PartyCompletions then ns.PartyCompletions:Tick(now) end
     if not pending and ns.Priority:Tick(now) then
         updateDisplays(true)

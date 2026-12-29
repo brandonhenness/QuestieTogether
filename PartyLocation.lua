@@ -14,29 +14,56 @@ local function area(id)
     if not (issecretvalue and issecretvalue(id)) and type(id) == "number" and id > 0 then return id end
 end
 
--- Forever can report just Kalimdor (UI map 1414) in the pre-instance
--- cave. "The Wailing Caverns" then misses Questie's exact zone lookup
--- for "Wailing Caverns". The entrance area has no map in QuestieDB.
-local function wailingEntrance(zones, id, real)
-    local ids = zones.zoneIDs or {}
-    local dungeon, cave = ids.WAILING_CAVERNS or 718, ids.WAILING_CAVERNS_ENTRANCE or 6511
-    local barrens = ids.THE_BARRENS or 17
-    local parent = id and (area(read(zones.GetParentZoneId, zones, id)) or id)
-    if parent and parent ~= barrens and parent ~= dungeon and id ~= cave
-        and parent ~= (ids.KALIMDOR or 10073) and parent ~= (ids.AZEROTH or 10089) then return end
-
+-- Forever sometimes reports only the continent in a dungeon approach.
+-- The entrance and dungeon can have different localized names.
+local function namedEntrance(zones, real, cave, dungeon, name, alias, extra)
     local caveName = read(C_Map and C_Map.GetAreaInfo, cave)
     local dungeonName = read(zones.GetLocalizedDungeonName, zones, dungeon)
     local function named(text)
         if type(text) ~= "string" or text == "" then return false end
-        return text == caveName or text == dungeonName or text == "The Wailing Caverns"
-            or text == "Wailing Caverns" or text == "Cavern of Mists"
+        return text == caveName or text == dungeonName or text == name or text == alias or text == extra
     end
+    return named(real) or named(read(GetSubZoneText)) or named(read(GetMinimapZoneText))
+end
+
+local function wailingEntrance(zones, id, parent, real)
+    local ids = zones.zoneIDs or {}
+    local dungeon, cave = ids.WAILING_CAVERNS or 718, ids.WAILING_CAVERNS_ENTRANCE or 6511
+    local barrens = ids.THE_BARRENS or 17
+    if parent and parent ~= barrens and parent ~= dungeon and id ~= cave
+        and parent ~= (ids.KALIMDOR or 10073) and parent ~= (ids.AZEROTH or 10089) then return end
+
     -- UI map 11 is the entrance cave. Instance 43 is handled separately.
     if id == cave or id == dungeon or read(C_Map and C_Map.GetBestMapForUnit, "player") == 11
-        or named(real) or named(read(GetSubZoneText)) or named(read(GetMinimapZoneText)) then
+        or namedEntrance(zones, real, cave, dungeon, "Wailing Caverns", "The Wailing Caverns", "Cavern of Mists") then
         return parent == barrens and id or cave, dungeon
     end
+end
+
+-- The outdoor courtyard and four portals extend northeast of Questie's
+-- entrance pin. Use the player's Tirisfal coordinates even on a continent
+-- map. Keep the meeting stone and Scarlet Watch Post to the south out.
+local function inCourtyard()
+    local pos = read(C_Map and C_Map.GetPlayerMapPosition, 1420, "player")
+    if not pos or (issecrettable and issecrettable(pos)) then return end
+    local x, y
+    if pos.GetXY then x, y = pos:GetXY() else x, y = pos.x, pos.y end
+    return area(x) and area(y) and x >= .82 and x <= .865 and y >= .29 and y <= .35
+end
+
+local function scarletEntrance(zones, id, parent, real)
+    local ids = zones.zoneIDs or {}
+    local dungeon, gate = ids.SCARLET_MONASTERY or 796, ids.SCARLET_MONASTERY_ENTRANCE or 5511
+    local tirisfal = ids.TIRISFAL_GLADES or 85
+    if parent and parent ~= tirisfal and parent ~= dungeon and id ~= gate
+        and parent ~= (ids.EASTERN_KINGDOMS or 10074) and parent ~= (ids.AZEROTH or 10089) then return id end
+    local exterior = parent == tirisfal and id or gate
+    if id == gate or parent == dungeon or read(C_Map and C_Map.GetBestMapForUnit, "player") == 19
+        or namedEntrance(zones, real, gate, dungeon, "Scarlet Monastery", "Scarlet Monastery Entrance") then
+        return exterior, dungeon
+    end
+    -- Defer the coordinate check until a quest actually uses this dungeon.
+    return id, dungeon, true
 end
 
 local function current(zones, inside)
@@ -57,8 +84,10 @@ local function current(zones, inside)
     local name = read(GetRealZoneText)
     if not id and name then id = area(read(zones.GetAreaIdByName, zones, name)) end
     if inside == false then
-        local exterior, dungeon = wailingEntrance(zones, id, name)
+        local parent = id and (area(read(zones.GetParentZoneId, zones, id)) or id)
+        local exterior, dungeon = wailingEntrance(zones, id, parent, name)
         if exterior then return exterior, dungeon end
+        return scarletEntrance(zones, id, parent, name)
     end
     return id
 end
@@ -102,7 +131,7 @@ local function matches(row, here, db, tracker, active, zones, sites, acrossBorde
             -- Barrens coordinates. They can contribute distance without
             -- turning the whole Barrens into the current area.
             if sites and not skipDistance and type(points) == "table"
-                and (localArea or (row.entranceQuest and key == 17)
+                and (localArea or (row.entranceQuest and key == 17 and Location.zone == 6511)
                     or (acrossBorder and area(key) and read(zones.IsDungeonZone, key) == false)) then
                 sites[#sites + 1] = {area = key, points = points, index = objectiveIndex,
                     kind = objectiveType, finish = finish}
@@ -207,7 +236,7 @@ end
 -- Showing all zones should never allow offers of distant quests. Automation
 -- requires a positive location match, even when the display filter is off.
 function Location:Apply(rows)
-    self.zone, self.lastError = nil, nil
+    self.zone, self.lastError, self.courtyard = nil, nil, nil
     local filter = ns.settings.localPartyQuests
     local nearby = ns.settings.nearby and ns.Priority
     -- Even when viewing all party areas, a player's own unshared quests
@@ -216,20 +245,26 @@ function Location:Apply(rows)
     local zones, db = ns:Module("ZoneDB"), ns:Module("QuestieDB")
     if not zones or not db then return end
     local inside = read(IsInInstance)
-    local zone, entrance = current(zones, inside)
+    local zone, entrance, checkCourtyard = current(zones, inside)
     if not zone then return end
     local tracker, active = ns:Module("TrackerData"), ns:Module("ActiveQuests")
     local parent = area(read(zones.GetParentZoneId, zones, zone)) or zone
     self.zone = parent
-    local memo = {[zone] = true, [parent] = true}
+    local memo = {[zone] = parent, [parent] = parent}
     local acrossBorder = not filter and inside == false and read(zones.IsDungeonZone, parent) == false
     local function here(id, row)
         if not area(id) then return false end
+        -- Wings such as the Armory can use a separate Questie area ID.
+        if memo[id] == nil then memo[id] = area(read(zones.GetParentZoneId, zones, id)) or id end
+        local root = memo[id]
         -- Display dungeon work in the approach without treating the portal
         -- as an objective, a turn-in point or permission to auto-share.
-        if id == entrance then row.entranceQuest = true return false end
-        if memo[id] == nil then memo[id] = read(zones.GetParentZoneId, zones, id) == parent end
-        return memo[id]
+        if root == entrance then
+            if checkCourtyard and self.courtyard == nil then self.courtyard = read(inCourtyard) == true end
+            if not checkCourtyard or self.courtyard then row.entranceQuest = true end
+            return false
+        end
+        return root == parent
     end
     for _, row in ipairs(rows) do
         row.entranceQuest = nil
@@ -247,4 +282,12 @@ function Location:Apply(rows)
             self.lastError = tostring(localQuest)
         end
     end
+end
+
+-- Crossing the courtyard need not fire a zone event. Only check while a
+-- Scarlet Monastery quest depends on position, and refresh on changes.
+function Location:CourtyardChanged(now)
+    if self.courtyard == nil or now < (self.nextCheck or 0) or (InCombatLockdown and InCombatLockdown()) then return end
+    self.nextCheck = now + 1
+    return self.courtyard ~= (read(inCourtyard) == true)
 end

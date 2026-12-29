@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3-beta.1 · December 29, 2026
+
+- Fixed the missing **Party quests** section outside Scarlet Monastery. The tracker and map log now include dungeon quests while you're in the courtyard or waiting at the wing portals with **Only Show Local Party Quests** enabled.
+
+## 0.2.2-local.1 · Local build
+
+- **Party quests** now shows Scarlet Monastery quests in the courtyard and outside the wing portals, including quests ready to turn in. The entrance alone never triggers automatic sharing.
+
 ## 0.2.2-beta.1 · December 28, 2026
 
 - QT now announces when teammates finish an objective outside your quest log, even if you're the only one running QT. Try `/qtg chatpreview` to see the **Troll Temper** example privately.

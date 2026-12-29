@@ -116,6 +116,95 @@ do
     assert(ns.byID[4].localQuest and not ns.byID[4].entranceQuest)
     C_Map, issecretvalue, GetRealZoneText, GetSubZoneText, GetMinimapZoneText = oldMap, oldSecrets, nil, nil, nil
 end
+-- Scarlet Monastery's four wings share an exterior in Tirisfal. The
+-- approach is useful for grouping even with no work left outdoors.
+do
+    local previousMap, previousSecrets = C_Map, issecretvalue
+    local db = modules.ZoneDB
+    local sub, minimap, real, map, pos = "", "", "Tirisfal Glades", 1420
+    function GetRealZoneText() return real end
+    function GetSubZoneText() return sub end
+    function GetMinimapZoneText() return minimap end
+    function issecretvalue(v) return v == "restricted" end
+    C_Map = {
+        GetBestMapForUnit = function(unit) assert(unit == "player") return map end,
+        GetPlayerMapPosition = function(id, unit) assert(id == 1420 and unit == "player") return pos end,
+        GetAreaInfo = function(id) if id == 5511 then return "Entrée du monastère" end end,
+    }
+    function db:GetLocalizedDungeonName(id) if id == 796 then return "Monastère écarlate" end end
+    db.instanceIdToAreaId[189] = 796
+    parents[10008], parents[10009], parents[459] = 796, 796, 85
+    local own, other = {}, {}
+    local group = {
+        {key = "me", unit = "player", status = "live", complete = true, quests = own},
+        {key = "friend", name = "Friend", unit = "party1", status = "live", complete = true, quests = other},
+    }
+    local ids = {1048, 1049, 1051, 1113}
+    for _, id in ipairs(ids) do
+        local ready = id == 1049 or id == 1113
+        local q = {header = "Scarlet Monastery", ready = ready, objectives = {
+            {kind = "item", have = ready and 1 or 0, need = 1}}}
+        zones[id] = 796
+        if id ~= 1049 then own[id] = q end
+        if id ~= 1051 then other[id] = q end
+    end
+    data[1048] = {Objectives = {objective(10009)}}
+    data[1051] = {Objectives = {objective(36)}}
+    data[1113] = {Objectives = {objective(85)}}
+    ns.settings.nearby, ns.Priority = true, {Candidate = function() return true end}
+    local function check(expected)
+        local rows, index = ns.Goals.Build(group, ns.Adapter, "shared")
+        ns.PartyLocation:Apply(rows)
+        assert(not ns.PartyLocation.lastError, ns.PartyLocation.lastError)
+        for _, id in ipairs(ids) do
+            local row = index[id]
+            local visible = row.mine and ns.PartyFocus:ShouldGroup(row) or ns.PartyFocus:IsPeerQuest(row)
+            assert(visible == (expected ~= "hidden"), "Unexpected Scarlet Monastery visibility for " .. id)
+            assert(row.localQuest == (expected == "inside"))
+            assert((row.entranceQuest == true) == (expected == "approach"))
+            if not instance then assert(#row.sites == 0, "Entrance became a distance target") end
+        end
+    end
+    instance, current = nil, 85
+    pos = {x = .8492, y = .3090}
+    check("approach")
+    pos = {GetXY = function() return .826, .338 end}
+    check("approach")
+    current, sub, pos = 459, "Scarlet Watch Post", {x = .8214, y = .3922}
+    check("hidden")
+    pos, sub, current = {x = "restricted", y = .31}, "restricted", 85
+    check("hidden")
+    pos, sub = nil, "Scarlet Monastery"
+    check("approach")
+    sub, current, real, map = "Entrée du monastère", 10074, "Eastern Kingdoms", 1415
+    check("approach")
+    sub, minimap = "", "Monastère écarlate"
+    check("approach")
+    minimap, real = "", "Scarlet Monastery Entrance"
+    check("approach")
+    real = "Eastern Kingdoms"
+    check("hidden")
+    map, current = 19, nil
+    check("approach")
+    map, current = 1420, 5511
+    check("approach")
+    current = 796
+    check("approach")
+    current, sub = 130, "Scarlet Monastery"
+    check("hidden")
+    current, zones[1048], zones[1049], zones[1051] = 85, 10009, 10008, 10010
+    check("approach")
+    instance = 189
+    check("inside")
+    -- A real exterior objective still counts as local before its final credit.
+    instance, own[1113].ready, own[1113].objectives[1].have = nil, false, 0
+    local rows, index = ns.Goals.Build(group, ns.Adapter)
+    ns.PartyLocation:Apply(rows)
+    assert(index[1113].localQuest and index[1113].sites[1].area == 85)
+    for _, id in ipairs(ids) do zones[id], data[id] = nil, nil end
+    ns.settings.nearby, ns.Priority, db.GetLocalizedDungeonName = nil, nil, nil
+    C_Map, issecretvalue, GetRealZoneText, GetSubZoneText, GetMinimapZoneText = previousMap, previousSecrets, nil, nil, nil
+end
 instance, name = 999, "Ragefire Chasm"
 refresh("1,7,10")
 mine[7].objectives[1].done = true

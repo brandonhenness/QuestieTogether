@@ -2,7 +2,7 @@
 ## Title: Questie Together
 ## Notes: Compare party progress in Questie's tracker, map, quest log and nameplate icons.
 ## Author: Brandon Henness and contributors
-## Version: 0.2.2-beta.1
+## Version: 0.2.3-beta.1
 ## OptionalDeps: Questie, QuestieDB, DaylightUI, DaylightUI_Quests
 ## SavedVariables: QuestieTogetherAccountDB
 ## SavedVariablesPerCharacter: QuestieTogetherDB

@@ -646,6 +646,31 @@ here, GetRealZoneText, GetSubZoneText, IsInInstance = 17, nil, nil, previousInst
 fire("ZONE_CHANGED")
 advance(.4)
 assert(ns.byID[2].outOfArea and not ns.byID[2].entranceQuest and ns:IsPriority(ns.byID[1]))
+-- The player can walk between the monastery and the meeting stone while
+-- WoW reports Tirisfal throughout. The optional sort is independent.
+do
+    local previousMap, previousNearby = C_Map, ns.settings.nearby
+    local pos = {x = .8214, y = .3922}
+    here, ns.settings.nearby = 85, false
+    function IsInInstance() return false end
+    C_Map = {GetPlayerMapPosition = function(id, unit) assert(id == 1420 and unit == "player") return pos end}
+    modules.QuestieDB.QueryQuestSingle = function(id, key)
+        if id == 2 and key == "zoneOrSort" then return 796 end
+        return previousZone(id, key)
+    end
+    fire("ZONE_CHANGED")
+    advance(.4)
+    assert(ns.byID[2].outOfArea)
+    pos = {x = .8492, y = .309}
+    advance(1.8)
+    assert(ns.PartyFocus:ShouldGroup(ns.byID[2]) and ns.byID[2].entranceQuest)
+    assert(not ns.byID[2].localQuest and ns.pins[1] and ns.byID[1].outOfArea)
+    assert(questStatus(2):find("Dungeon entrance", 1, true))
+    pos = {x = .8214, y = .3922}
+    advance(1.8)
+    assert(ns.byID[2].outOfArea and not ns.byID[2].entranceQuest and ns.session == session)
+    here, C_Map, IsInInstance, ns.settings.nearby = 17, previousMap, previousInstance, previousNearby
+end
 modules.ZoneDB, modules.QuestiePlayer, modules.QuestieDB = nil, nil, nil
 -- An incomplete scan retried without another event must settle, even
 -- after a zone crossing. A permanent hole must not start a busy loop.
